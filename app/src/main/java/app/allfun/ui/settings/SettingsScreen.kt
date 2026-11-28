@@ -766,6 +766,7 @@ private fun SettingsPageContent(
                     } else {
                         StatRow("Temporary files", SettingsViewModel.formatBytes(stats.cacheBytes))
                         StatRow("Installed extensions", SettingsViewModel.formatBytes(stats.extensionBytes))
+                        StatRow("Downloads and partial files", SettingsViewModel.formatBytes(stats.downloadBytes))
                         StatRow("Library database", SettingsViewModel.formatBytes(stats.databaseBytes))
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         StatRow("Total", SettingsViewModel.formatBytes(stats.totalBytes))
@@ -787,7 +788,7 @@ private fun SettingsPageContent(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Clearing cached files removes downloaded images and repository " +
+                        text = "Clearing cached files removes temporary images and repository " +
                             "scratch files. Installed extensions, books and your library are " +
                             "kept.",
                         style = MaterialTheme.typography.bodySmall,
@@ -804,6 +805,14 @@ private fun SettingsPageContent(
                             "seconds to connect and 30 seconds to read.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AllFun.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "HTTPS protects source traffic. AllFun still supports HTTP-only " +
+                            "servers and addons; choose the unencrypted connection only on a " +
+                            "network you trust.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AllFun.colors.danger
                     )
                     Spacer(Modifier.height(10.dp))
                     AllFunButton(
@@ -826,7 +835,8 @@ private fun SettingsPageContent(
                 SettingsSection("Backup") {
                     Text(
                         text = "A backup is a JSON file with your settings, repository URLs, " +
-                            "library, chapters or episodes, and reading/watching progress.",
+                            "library, chapters or episodes, reading progress, novel notes and " +
+                            "collections.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AllFun.colors.textSecondary
                     )

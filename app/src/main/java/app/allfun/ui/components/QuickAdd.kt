@@ -22,6 +22,8 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -77,6 +79,10 @@ fun QuickAddButton(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(vm::importNovelPlugin) }
 
+    val bookPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(vm::importBook) }
+
     LaunchedEffect(Unit) {
         vm.messages.collect { snackbar.showSnackbar(it) }
     }
@@ -127,6 +133,15 @@ fun QuickAddButton(
                     arrayOf("text/javascript", "application/javascript", "text/plain", "*/*")
                 )
             }
+            QuickAddItem(
+                icon = Icons.Outlined.MenuBook,
+                title = "EPUB book",
+                subtitle = "Import a book stored on this device",
+                hint = ".epub"
+            ) {
+                expanded = false
+                bookPicker.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+            }
         }
     }
 
@@ -136,6 +151,7 @@ fun QuickAddButton(
             label = "Manifest URL",
             placeholder = "https://example.com/manifest.json",
             confirmLabel = "Add",
+            warnOnHttp = true,
             onConfirm = { vm.addStremio(it); dialog = QuickAddDialog.NONE },
             onDismiss = { dialog = QuickAddDialog.NONE }
         )
@@ -212,10 +228,12 @@ private fun TextPromptDialog(
     label: String,
     placeholder: String,
     confirmLabel: String,
+    warnOnHttp: Boolean = false,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var value by remember { mutableStateOf("") }
+    var allowHttp by remember { mutableStateOf(false) }
     AllFunSheet(title = title, onDismiss = onDismiss) {
         AllFunTextField(
             value = value,
@@ -223,6 +241,16 @@ private fun TextPromptDialog(
             label = label,
             placeholder = placeholder
         )
+        if (warnOnHttp && value.trim().startsWith("http://", ignoreCase = true)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = allowHttp, onCheckedChange = { allowHttp = it })
+                Text(
+                    text = "Use unencrypted HTTP. This addon can observe requests on the network.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AllFun.colors.danger
+                )
+            }
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -238,7 +266,8 @@ private fun TextPromptDialog(
             AllFunButton(
                 text = confirmLabel,
                 onClick = { onConfirm(value.trim()) },
-                enabled = value.isNotBlank(),
+                enabled = value.isNotBlank() &&
+                    (!warnOnHttp || !value.trim().startsWith("http://", ignoreCase = true) || allowHttp),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -253,6 +282,7 @@ private fun JellyfinDialog(
     var url by remember { mutableStateOf("") }
     var user by remember { mutableStateOf("") }
     var pass by remember { mutableStateOf("") }
+    var allowHttp by remember { mutableStateOf(false) }
     AllFunSheet(title = "Connect Jellyfin", onDismiss = onDismiss) {
         AllFunTextField(
             value = url,
@@ -261,6 +291,16 @@ private fun JellyfinDialog(
             placeholder = "http://192.168.1.10:8096",
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)
         )
+        if (url.trim().startsWith("http://", ignoreCase = true)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = allowHttp, onCheckedChange = { allowHttp = it })
+                Text(
+                    text = "Use unencrypted HTTP. Your password and server token can be seen on this network.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AllFun.colors.danger
+                )
+            }
+        }
         Spacer(Modifier.height(12.dp))
         AllFunTextField(
             value = user,
@@ -289,7 +329,8 @@ private fun JellyfinDialog(
             AllFunButton(
                 text = "Connect",
                 onClick = { onConfirm(url.trim(), user.trim(), pass) },
-                enabled = url.isNotBlank() && user.isNotBlank(),
+                enabled = url.isNotBlank() && user.isNotBlank() &&
+                    (!url.trim().startsWith("http://", ignoreCase = true) || allowHttp),
                 modifier = Modifier.weight(1f)
             )
         }
@@ -329,6 +370,19 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _messages.send("Could not install that plugin: ${t.userMessage("the plugin")}")
+            }
+        }
+    }
+
+    fun importBook(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val id = container.bookImporter.importUri(uri)
+                val title = container.library.media(id)?.title ?: "EPUB"
+                _messages.send("Imported $title to the Library")
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _messages.send("Could not import that EPUB: ${t.userMessage("the book")}")
             }
         }
     }

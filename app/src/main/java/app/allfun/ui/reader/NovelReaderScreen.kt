@@ -2,6 +2,8 @@ package app.allfun.ui.reader
 
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -24,18 +26,22 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -47,6 +53,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -79,7 +86,10 @@ import app.allfun.data.AppContainer
 import app.allfun.data.net.UserError
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.Settings
+import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.ui.components.AllFunChip
+import app.allfun.ui.components.AllFunButton
+import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.ChapterPickerDialog
 import app.allfun.ui.components.Overline
@@ -88,6 +98,7 @@ import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import java.io.ByteArrayInputStream
 
 /** Chrome derived from the reader palette, so the bars belong to the page they frame. */
 private data class NovelChrome(
@@ -129,9 +140,14 @@ fun NovelReaderScreen(
     val fontSize = rememberUpdatedState(state.fontSize)
     val lineSpacing = rememberUpdatedState(state.lineSpacing)
     val theme = rememberUpdatedState(state.theme)
+    val paged = rememberUpdatedState(state.paged)
     var chrome by rememberSaveable { mutableStateOf(true) }
     var showChapters by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showMarks by rememberSaveable { mutableStateOf(false) }
+    var showAddMark by rememberSaveable { mutableStateOf(false) }
+    var markNote by rememberSaveable { mutableStateOf("") }
+    var selectedQuote by rememberSaveable { mutableStateOf("") }
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
@@ -155,11 +171,11 @@ fun NovelReaderScreen(
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
                     Key.VolumeUp -> {
-                        webView?.evaluateJavascript("window.scrollBy(0, -Math.round(window.innerHeight * 0.75));", null)
+                        webView?.evaluateJavascript(if (state.paged) "window.scrollBy(-Math.round(window.innerWidth * 0.75), 0);" else "window.scrollBy(0, -Math.round(window.innerHeight * 0.75));", null)
                         true
                     }
                     Key.VolumeDown -> {
-                        webView?.evaluateJavascript("window.scrollBy(0, Math.round(window.innerHeight * 0.75));", null)
+                        webView?.evaluateJavascript(if (state.paged) "window.scrollBy(Math.round(window.innerWidth * 0.75), 0);" else "window.scrollBy(0, Math.round(window.innerHeight * 0.75));", null)
                         true
                     }
                     else -> false
@@ -172,22 +188,69 @@ fun NovelReaderScreen(
                     setBackgroundColor(android.graphics.Color.parseColor(palette.background))
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.allowFileAccess = true
-                    settings.allowFileAccessFromFileURLs = true
-                    settings.allowUniversalAccessFromFileURLs = true
+                    settings.allowFileAccess = false
+                    settings.allowFileAccessFromFileURLs = false
+                    settings.allowUniversalAccessFromFileURLs = false
                     settings.defaultTextEncodingName = "utf-8"
                     webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView,
+                            request: WebResourceRequest
+                        ): WebResourceResponse? {
+                            val localBook = view.tag?.toString()?.startsWith("file:") == true
+                            val scheme = request.url.scheme?.lowercase()
+                            if (localBook && request.url.host == "allfun.local") {
+                                val segments = request.url.pathSegments
+                                if (segments.size >= 3 && segments[0] == "books") {
+                                    val mediaId = segments[1]
+                                    val relativePath = segments.drop(2).joinToString("/")
+                                    val file = container.bookImporter.resource(mediaId, relativePath)
+                                    if (file != null) {
+                                        val mime = java.net.URLConnection
+                                            .guessContentTypeFromName(file.name)
+                                            ?: "application/octet-stream"
+                                        val encoding = if (mime.startsWith("text/") ||
+                                            mime == "application/xhtml+xml") "UTF-8" else null
+                                        return WebResourceResponse(mime, encoding, file.inputStream())
+                                    }
+                                }
+                                return WebResourceResponse(
+                                    "text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))
+                                )
+                            }
+                            if (localBook && (scheme == "http" || scheme == "https")) {
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    ByteArrayInputStream(ByteArray(0))
+                                )
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest
+                        ): Boolean {
+                            val localBook = view.tag?.toString()?.startsWith("file:") == true
+                            val scheme = request.url.scheme?.lowercase()
+                            return localBook && (scheme == "http" || scheme == "https")
+                        }
+
                         override fun onPageFinished(view: WebView, url: String?) {
                             super.onPageFinished(view, url)
                             // The loading page is not the chapter; only wire up the theme
                             // and scroll bridge once the chapter's own document is in.
-                            if (view.tag != "html:" + (vm.state.value.chapter?.id ?: "")) return
+                            val chapterId = vm.state.value.chapter?.id.orEmpty()
+                            if (view.tag != "html:$chapterId" && view.tag != "file:$chapterId") return
                             injectReaderTheme(
                                 view = view,
                                 fontSize = fontSize.value,
                                 lineSpacing = lineSpacing.value,
                                 theme = theme.value,
-                                restore = vm.consumeRestore()
+                                paged = paged.value,
+                                restore = vm.consumeRestore(),
+                                restoreQuote = vm.consumeRestoreQuote()
                             )
                         }
                     }
@@ -195,7 +258,8 @@ fun NovelReaderScreen(
                         ScrollBridge(
                             scrollHandler = { fraction -> vm.onScroll(fraction) },
                             tapHandler = { scope.launch { chrome = !chrome } },
-                            scrollingHandler = { scope.launch { chrome = false } }
+                            scrollingHandler = { scope.launch { chrome = false } },
+                            selectionHandler = { text -> scope.launch { selectedQuote = text.take(2000) } }
                         ),
                         "AllFun"
                     )
@@ -206,8 +270,21 @@ fun NovelReaderScreen(
                 view.setBackgroundColor(android.graphics.Color.parseColor(palette.background))
                 val chapterId = state.chapter?.id.orEmpty()
                 val html = state.chapterHtml
+                val localUri = state.chapterUri
                 if (chapterId.isEmpty()) return@AndroidView
-                if (html != null) {
+                if (localUri != null && html != null) {
+                    val tag = "file:$chapterId"
+                    if (view.tag != tag) {
+                        view.tag = tag
+                        view.loadDataWithBaseURL(
+                            localUri,
+                            html,
+                            "application/xhtml+xml",
+                            "utf-8",
+                            null
+                        )
+                    }
+                } else if (html != null) {
                     val tag = "html:$chapterId"
                     if (view.tag != tag) {
                         view.tag = tag
@@ -233,9 +310,9 @@ fun NovelReaderScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        LaunchedEffect(state.fontSize, state.lineSpacing, state.theme) {
+        LaunchedEffect(state.fontSize, state.lineSpacing, state.theme, state.paged) {
             webView?.let { view ->
-                injectReaderTheme(view, state.fontSize, state.lineSpacing, state.theme, 0f)
+                injectReaderTheme(view, state.fontSize, state.lineSpacing, state.theme, state.paged, state.fraction)
             }
         }
 
@@ -266,9 +343,11 @@ fun NovelReaderScreen(
                 title = state.title,
                 chapterTitle = state.chapter?.title.orEmpty(),
                 theme = state.theme,
+                paged = state.paged,
                 onBack = onBack,
                 onOpenSettings = { showSettings = true },
-                onOpenChapters = { showChapters = true }
+                onOpenChapters = { showChapters = true },
+                onOpenMarks = { showMarks = true }
             )
         }
 
@@ -370,10 +449,100 @@ fun NovelReaderScreen(
             theme = state.theme,
             fontSize = state.fontSize,
             lineSpacing = state.lineSpacing,
+            paged = state.paged,
             onSetTheme = { value -> scope.launch { container.settings.setNovelTheme(value) } },
             onSetFontSize = { value -> scope.launch { container.settings.setNovelFontSize(value) } },
             onSetLineSpacing = { value -> scope.launch { container.settings.setNovelLineSpacing(value) } },
+            onSetPaged = vm::setPaged,
             onDismiss = { showSettings = false }
+        )
+    }
+
+    if (showMarks) {
+        AllFunSheet(title = "Bookmarks & notes", onDismiss = { showMarks = false }) {
+            AllFunButton(
+                text = "Add note at this position",
+                onClick = {
+                    selectedQuote = ""
+                    webView?.evaluateJavascript(
+                        "window.AllFun && window.AllFun.onSelection(String(window.getSelection() || ''));",
+                        null
+                    )
+                    markNote = ""
+                    showAddMark = true
+                },
+                variant = app.allfun.ui.components.AllFunButtonVariant.SECONDARY,
+                fullWidth = true
+            )
+            Spacer(Modifier.height(12.dp))
+            if (state.marks.isEmpty()) {
+                Text("No bookmarks yet", color = AllFun.colors.textSecondary)
+            } else {
+                androidx.compose.foundation.lazy.LazyColumn(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(state.marks, key = { it.id }) { mark ->
+                        val chapterName = state.chapters.firstOrNull { it.id == mark.episodeId }?.title
+                            ?: "Saved position"
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(
+                                Modifier.weight(1f).clickable {
+                                    vm.openMark(mark)
+                                    showMarks = false
+                                }.padding(vertical = 10.dp)
+                            ) {
+                                Text(chapterName, color = AllFun.colors.textPrimary)
+                                Text(
+                                    mark.note?.takeIf(String::isNotBlank)
+                                        ?: mark.quote?.takeIf(String::isNotBlank)
+                                        ?: "${mark.position / 10}%",
+                                    color = AllFun.colors.textSecondary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            TextButton(onClick = { vm.deleteMark(mark.id) }) { Text("Delete") }
+                        }
+                        HorizontalDivider(color = AllFun.colors.hairline)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddMark) {
+        AlertDialog(
+            onDismissRequest = { showAddMark = false },
+            title = { Text("Add reading note") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (selectedQuote.isNotBlank()) {
+                        Text(
+                            text = "“$selectedQuote”",
+                            color = AllFun.colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedTextField(
+                        value = markNote,
+                        onValueChange = { markNote = it },
+                        label = { Text("Note (optional)") },
+                        minLines = 2,
+                        maxLines = 4
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.saveMark(markNote, selectedQuote.takeIf(String::isNotBlank))
+                    showAddMark = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { showAddMark = false }) { Text("Cancel") } }
         )
     }
 
@@ -391,9 +560,11 @@ private fun NovelTopBar(
     title: String,
     chapterTitle: String,
     theme: NovelTheme,
+    paged: Boolean,
     onBack: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenChapters: () -> Unit
+    onOpenChapters: () -> Unit,
+    onOpenMarks: () -> Unit
 ) {
     val chromeColors = novelChrome(theme)
     Surface(color = chromeColors.bg, contentColor = chromeColors.text) {
@@ -433,7 +604,14 @@ private fun NovelTopBar(
                 IconButton(onClick = onOpenSettings) {
                     Icon(
                         Icons.Outlined.Settings,
-                        contentDescription = "Reader settings",
+                        contentDescription = if (paged) "Reader settings, paged layout" else "Reader settings, scroll layout",
+                        tint = chromeColors.text
+                    )
+                }
+                IconButton(onClick = onOpenMarks) {
+                    Icon(
+                        Icons.Outlined.Bookmarks,
+                        contentDescription = "Bookmarks and notes",
                         tint = chromeColors.text
                     )
                 }
@@ -456,15 +634,25 @@ private fun NovelReaderSettingsSheet(
     theme: NovelTheme,
     fontSize: Int,
     lineSpacing: Float,
+    paged: Boolean,
     onSetTheme: (NovelTheme) -> Unit,
     onSetFontSize: (Int) -> Unit,
     onSetLineSpacing: (Float) -> Unit,
+    onSetPaged: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var fontValue by remember(theme, fontSize) { mutableStateOf(fontSize.toFloat()) }
     var spacingValue by remember(theme, lineSpacing) { mutableStateOf(lineSpacing) }
 
     AllFunSheet(title = "Reader settings", onDismiss = onDismiss) {
+        Overline("Layout")
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
+        ) {
+            AllFunChip("Scroll", selected = !paged, onClick = { onSetPaged(false) })
+            AllFunChip("Pages", selected = paged, onClick = { onSetPaged(true) })
+        }
         Overline("Theme")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -631,7 +819,8 @@ private fun NovelReaderButton(
 private class ScrollBridge(
     private val scrollHandler: (Float) -> Unit,
     private val tapHandler: () -> Unit,
-    private val scrollingHandler: () -> Unit
+    private val scrollingHandler: () -> Unit,
+    private val selectionHandler: (String) -> Unit
 ) {
     @JavascriptInterface
     fun onScroll(fraction: String) {
@@ -643,6 +832,9 @@ private class ScrollBridge(
 
     @JavascriptInterface
     fun onScrolling() = scrollingHandler()
+
+    @JavascriptInterface
+    fun onSelection(text: String) = selectionHandler(text)
 }
 
 private data class ReaderPalette(
@@ -694,22 +886,34 @@ private fun injectReaderTheme(
     fontSize: Int,
     lineSpacing: Float,
     theme: NovelTheme,
-    restore: Float
+    paged: Boolean,
+    restore: Float,
+    restoreQuote: String? = null
 ) {
     val palette = paletteFor(theme)
     val css = "html,body{background:${palette.background} !important;" +
         "color:${palette.text} !important;}" +
+        if (paged) {
+            "html,body{height:100%;overflow-x:auto !important;overflow-y:hidden !important;}" +
+                "body{height:100vh;column-width:calc(100vw - 40px);column-gap:40px;" +
+                "column-fill:auto;box-sizing:border-box;}"
+        } else {
+            "html,body{height:auto;overflow-x:hidden !important;overflow-y:auto !important;}" +
+                "body{height:auto;column-count:auto;column-width:auto;column-gap:normal;}"
+        } +
         "body{font-size:${fontSize}% !important;line-height:${lineSpacing} !important;" +
         // The reader's own bars float over the WebView, so the document needs top and
         // bottom padding tall enough to clear them; 132px/96px work at this bar height.
         "padding:132px 20px 96px !important;max-width:none !important;margin:0 !important;}" +
         "p{margin:0 0 1.2em !important;color:${palette.text} !important;}" +
         "h1,h2,h3,h4{color:${palette.heading} !important;line-height:1.3 !important;}" +
+        "::selection{background:${palette.link} !important;color:${palette.background} !important;}" +
         "a{color:${palette.link} !important;}" +
         "img{max-width:100% !important;height:auto !important;}" +
         "blockquote{border-left:3px solid ${palette.link} !important;margin-left:0 !important;" +
         "padding-left:14px !important;color:${palette.quote} !important;}"
 
+    val quoteLiteral = org.json.JSONObject.quote(restoreQuote.orEmpty())
     val js = """
         (function() {
           var style = document.getElementById('allfun-reader-style');
@@ -719,15 +923,29 @@ private fun injectReaderTheme(
             (document.head || document.documentElement).appendChild(style);
           }
           style.innerHTML = '$css';
-          var max = document.documentElement.scrollHeight - window.innerHeight;
-          if (max > 0 && $restore > 0) { window.scrollTo(0, max * $restore); }
+          var paged = $paged;
+          var max = paged
+            ? document.documentElement.scrollWidth - window.innerWidth
+            : document.documentElement.scrollHeight - window.innerHeight;
+          var restoredQuote = false;
+          var quote = $quoteLiteral;
+          if (quote) {
+            try { restoredQuote = window.find(quote, false, false, true, false, true, false); }
+            catch (_) { restoredQuote = false; }
+          }
+          if (!restoredQuote && max > 0 && $restore > 0) {
+            window.scrollTo(paged ? max * $restore : 0, paged ? 0 : max * $restore);
+          }
           if (!window.allfunHooked) {
             window.allfunHooked = true;
             var scrollTimer = null;
             var lastScroll = 0;
             window.addEventListener('scroll', function() {
-              var m = document.documentElement.scrollHeight - window.innerHeight;
-              var f = m > 0 ? (window.scrollY / m) : 0;
+              var m = paged
+                ? document.documentElement.scrollWidth - window.innerWidth
+                : document.documentElement.scrollHeight - window.innerHeight;
+              var pos = paged ? window.scrollX : window.scrollY;
+              var f = m > 0 ? (pos / m) : 0;
               if (window.AllFun) { window.AllFun.onScroll(String(f)); }
               lastScroll = Date.now();
               // Only a real finger scroll hides the bars; the restore scroll above and

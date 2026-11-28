@@ -9,6 +9,7 @@ import app.allfun.data.download.DownloadManager
 import app.allfun.data.extension.ExtensionManager
 import app.allfun.data.extension.ExtensionRepository
 import app.allfun.data.extension.NovelPluginHost
+import app.allfun.data.importer.BookImporter
 import app.allfun.data.net.Http
 import app.allfun.data.repo.LibraryRepository
 import app.allfun.data.repo.ProgressRepository
@@ -16,7 +17,7 @@ import app.allfun.data.repo.SourceRepository
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
 import app.allfun.data.torrent.TorrentEngine
-import app.allfun.data.source.SourceIds
+import app.allfun.data.torrent.TorrentDownloadEngine
 import app.allfun.data.update.ApkInspector
 import app.allfun.data.update.ApkInstaller
 import app.allfun.data.update.UpdateApi
@@ -65,6 +66,8 @@ class AppContainer(context: Context) {
         mediaDao = database.mediaDao(),
         episodeDao = database.episodeDao(),
         progressDao = database.progressDao(),
+        readingMarkDao = database.readingMarkDao(),
+        collectionDao = database.collectionDao(),
         settingsStore = settings
     )
 
@@ -74,6 +77,7 @@ class AppContainer(context: Context) {
     val library = LibraryRepository(database.mediaDao(), database.episodeDao())
     val progress = ProgressRepository(database.progressDao())
     val sources = SourceRepository(database.sourceDao())
+    val bookImporter = BookImporter(app, database)
 
     val extensions: ExtensionManager
 
@@ -89,6 +93,7 @@ class AppContainer(context: Context) {
 
     /** libtorrent playback for Stremio addons that only return info hashes. */
     val torrents = TorrentEngine(app)
+    val torrentDownloads = TorrentDownloadEngine(app)
 
     init {
         // Extensions link against the eu.kanade.tachiyomi.* API implemented by this app,
@@ -117,6 +122,7 @@ class AppContainer(context: Context) {
             mediaDao = database.mediaDao(),
             episodeDao = database.episodeDao(),
             sourceHub = sourceHub,
+            torrentDownloads = torrentDownloads,
             settings = settings,
             scope = appScope
         )
@@ -133,17 +139,6 @@ class AppContainer(context: Context) {
         scope.launch {
             sourceHub.ensureSeeded()
             runCatching { sourceHub.reconcileInstalledExtensions() }
-
-            // 0.7 removed local media browsing. Delete the source rows older builds seeded
-            // and the media/progress that only those sources could open, then remove the
-            // extracted EPUB copies. Downloaded AllFun content is untouched.
-            runCatching {
-                database.mediaDao().deleteBySource(SourceIds.LOCAL_VIDEO)
-                database.mediaDao().deleteBySource(SourceIds.LOCAL_NOVEL)
-                database.sourceDao().delete(SourceIds.LOCAL_VIDEO)
-                database.sourceDao().delete(SourceIds.LOCAL_NOVEL)
-                File(filesDir, "books").deleteRecursively()
-            }
 
             runCatching { downloads.restore() }
 

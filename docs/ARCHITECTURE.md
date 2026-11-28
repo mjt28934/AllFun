@@ -358,6 +358,31 @@ The queue is a schedule, not a list of wishes, and it is persisted:
   title the user sees. `clearQueue` deletes unfinished rows and their partial files but
   keeps completed downloads, because the Library's offline filter depends on those files.
 
+Torrent video downloads use a second libtorrent session from playback. Each queue item gets
+a deterministic private staging directory derived from its destination, so pausing or
+process shutdown preserves its pieces for the next run. The selected video file is moved to
+the normal downloads tree only after it is complete. Cancel/remove clears both the staged
+pieces and any completed file; temporary torrent files are not included in backups.
+
+Active transfers are observed by `DownloadForegroundService`, which posts a low-priority
+ongoing notification and survives normal process reclamation. The queue remains the source
+of truth; startup recovery can requeue in-progress work after the service or process exits.
+
+Android cloud backup and device transfer exclude private app, database, preferences and
+external-file domains. The user-controlled JSON export is the supported way to move library
+data; it omits credentials and executable extension files. Room has no destructive fallback:
+every schema change needs a migration, with migration SQL covered by unit tests.
+
+## Reading marks and collections
+
+`reading_marks` stores private novel chapter positions, selected text and optional notes.
+Paged mode is a WebView CSS multi-column layout; progress and saved positions remain a
+0–1000 fraction so changing between vertical and paged layout does not invalidate them.
+`collections` and `collection_media` store user-created library groups and their membership.
+Bulk shelf actions update the existing media rows rather than copying titles. Backup export
+includes reading marks and collection membership; restore is additive and ignores references
+to media that was not included in the backup.
+
 ## Release builds and dynamic code
 
 Anything loaded at runtime (extension APKs) resolves classes **by name**, so R8 must keep
@@ -387,15 +412,18 @@ lands even when the screen (and its `viewModelScope`) is being torn down.
 2. `EpubParser.extract` unzips into `filesDir/books/<mediaId>/` with zip-slip protection,
    reads `META-INF/container.xml` → OPF, spine, nav/NCX titles and cover.
 3. Media + chapter rows are written; `episodes.url` is the href relative to the book dir.
-4. The reader renders that file in its WebView (see below), so EPUB and network chapters
-   share one screen, one theme and one progress model.
+4. Chapter markup is sanitized and rendered from a private `allfun.local` origin; requests
+   to remote resources are blocked while an imported book is open.
+5. The reader uses the same screen, typography and progress model for EPUB and network
+   chapters.
 
 ## Novel reader pipeline
 
 Two shapes, one screen:
 
-- **Imported EPUB** — `episodes.url` is a relative href; the reader loads
-  `file://…/books/<id>/<href>` and injects the theme.
+- **Imported EPUB** — `episodes.url` is a relative href; the reader loads it from the
+  `https://allfun.local/books/<id>/<href>` origin. The WebView intercepts these requests to
+  serve private files and blocks network requests while a local book is open.
 - **Network source** (`MediaSource.chaptersAreRemote`) — the chapter body is fetched through
   `chapterBody` (HTML) or `chapterText` (plain text), sanitised, wrapped in a minimal
   document and rendered with `loadDataWithBaseURL(null, …)`. Remote markup is untrusted: the
@@ -443,10 +471,8 @@ buffer percentage, peers and speed; only `onReady` hands the pseudo-URL to the p
 - No Hilt: `AppContainer` is small and explicit. Moving to Hilt later is a mechanical
   translation of its constructor.
 - No multi-module split yet: package boundaries already match the future modules.
-- No DRM, no scraping of unlicensed catalogues, no offline torrent storage (torrents stream
-  only; direct HTTP files still download).
-- Unit tests cover version comparison, release parsing, mapping helpers, the torrent helpers,
-  Stremio resource support, the download queue's pure state rules and chapter sort/filter
-  (`app/src/test/.../`). Room migrations are still covered by real upgrade installs during
-  development (including the v5 → v6 download-queue migration), not by instrumentation
-  tests, and the UI is verified manually on the emulator.
+- No DRM or scraping of unlicensed catalogues. Tracker account sync is not implemented yet.
+- Unit tests cover version comparison, release parsing, mapping helpers, torrent helpers,
+  Stremio resource support, download queue rules, EPUB parsing, backup compatibility and the
+  v7 → v8 migration SQL (`app/src/test/.../`). Compose/UI and instrumentation tests are not
+  written yet.

@@ -167,8 +167,10 @@ class SourceHub(
         return entities
     }
 
-    suspend fun sourceFor(sourceId: String): MediaSource? =
-        sourceDao.byId(sourceId)?.let { instance(it) }
+    suspend fun sourceFor(sourceId: String): MediaSource? = when (sourceId) {
+        SourceIds.LOCAL_NOVEL -> LocalNovelSource(mediaDao, episodeDao)
+        else -> sourceDao.byId(sourceId)?.let { instance(it) }
+    }
 
     /**
      * A Stremio addon with no catalogs is a stream provider (Torrentio and similar). It

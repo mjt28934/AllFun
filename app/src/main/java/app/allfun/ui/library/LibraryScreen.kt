@@ -1,6 +1,7 @@
 package app.allfun.ui.library
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.CheckBox
+import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NewReleases
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.outlined.SortByAlpha
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -74,6 +79,10 @@ fun LibraryScreen(
     val reduceMotion = LocalReduceMotion.current
     var sortMenu by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<String?>(null) }
+    var createCollection by remember { mutableStateOf(false) }
+    var manageCollections by remember { mutableStateOf(false) }
+    var chooseCollection by remember { mutableStateOf(false) }
+    var collectionName by remember { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -105,6 +114,11 @@ fun LibraryScreen(
                             else LibraryView.GRID
                         )
                     }
+                )
+                TopBarAction(
+                    icon = if (state.selectionMode) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
+                    contentDescription = if (state.selectionMode) "Exit selection" else "Select library items",
+                    onClick = { vm.setSelectionMode(!state.selectionMode) }
                 )
                 Box {
                     TopBarAction(
@@ -179,6 +193,47 @@ fun LibraryScreen(
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                item {
+                    AllFunChip("Collections", state.collectionId == null, { vm.setCollection(null) })
+                }
+                items(state.collections, key = { it.id }) { collection ->
+                    AllFunChip(
+                        collection.name,
+                        state.collectionId == collection.id,
+                        { vm.setCollection(if (state.collectionId == collection.id) null else collection.id) }
+                    )
+                }
+                item { AllFunChip("+ New", false, { collectionName = ""; createCollection = true }) }
+            }
+            TextButton(onClick = { manageCollections = true }) { Text("Manage") }
+        }
+
+        if (state.selectionMode) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item { AllFunChip("${state.selectedIds.size} selected", true, {}) }
+                item { AllFunChip("Select all", false, vm::selectVisible) }
+                item { AllFunChip("Add to collection", false, { chooseCollection = true }) }
+                if (state.collectionId != null) {
+                    item { AllFunChip("Remove from collection", false, vm::removeSelectionFromCollection) }
+                }
+                item { AllFunChip("Remove from shelf", false, vm::removeSelectedFromLibrary) }
+                item { AllFunChip("Done", false, vm::clearSelection) }
+            }
+        }
+
         Box(Modifier.weight(1f)) {
             if (state.items.isEmpty()) {
                 EmptyState(
@@ -207,36 +262,63 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     itemsIndexed(state.items, key = { _, row -> row.media.id }) { index, row ->
-                        MediaCard(
-                            media = row.media,
-                            progress = row.fraction,
-                            onClick = { onOpenMedia(row.media.id) },
-                            fillWidth = true,
-                            downloadLabel = state.downloads[row.media.id]?.badge(),
-                            caption = state.downloads[row.media.id]?.detail(),
-                            modifier = Modifier
-                                .staggeredReveal(index)
-                                .then(if (reduceMotion) Modifier else Modifier.animateItem())
-                        )
+                        Box(Modifier.fillMaxWidth()) {
+                            MediaCard(
+                                media = row.media,
+                                progress = row.fraction,
+                                onClick = {
+                                    if (state.selectionMode) vm.toggleSelection(row.media.id)
+                                    else onOpenMedia(row.media.id)
+                                },
+                                fillWidth = true,
+                                downloadLabel = state.downloads[row.media.id]?.badge(),
+                                caption = state.downloads[row.media.id]?.detail(),
+                                modifier = Modifier
+                                    .staggeredReveal(index)
+                                    .then(if (reduceMotion) Modifier else Modifier.animateItem())
+                            )
+                            if (row.media.id in state.selectedIds) {
+                                Icon(
+                                    Icons.Outlined.Check,
+                                    contentDescription = "Selected",
+                                    tint = AllFun.colors.onAccent,
+                                    modifier = Modifier
+                                        .padding(8.dp)
+                                        .background(AllFun.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                        .padding(4.dp)
+                                )
+                            }
+                        }
                     }
                 }
             } else {
                 LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                     itemsIndexed(state.items, key = { _, row -> row.media.id }) { index, row ->
                         val download = state.downloads[row.media.id]
-                        MediaListRow(
-                            media = row.media,
-                            progress = row.fraction,
-                            onClick = { onOpenMedia(row.media.id) },
-                            onToggleFavorite = { vm.toggleFavorite(row.media.id) },
-                            downloadLabel = download?.detail(),
-                            onRemoveDownload = download
-                                ?.takeIf { it.completed > 0 }
-                                ?.let { { pendingRemove = row.media.id } },
-                            modifier = Modifier
-                                .staggeredReveal(index)
-                                .then(if (reduceMotion) Modifier else Modifier.animateItem())
-                        )
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            MediaListRow(
+                                media = row.media,
+                                progress = row.fraction,
+                                onClick = {
+                                    if (state.selectionMode) vm.toggleSelection(row.media.id)
+                                    else onOpenMedia(row.media.id)
+                                },
+                                onToggleFavorite = { vm.toggleFavorite(row.media.id) },
+                                downloadLabel = download?.detail(),
+                                onRemoveDownload = download
+                                    ?.takeIf { it.completed > 0 }
+                                    ?.let { { pendingRemove = row.media.id } },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .staggeredReveal(index)
+                                    .then(if (reduceMotion) Modifier else Modifier.animateItem())
+                            )
+                            if (state.selectionMode) {
+                                TextButton(onClick = { vm.toggleSelection(row.media.id) }) {
+                                    Text(if (row.media.id in state.selectedIds) "Selected" else "Select")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -278,6 +360,95 @@ fun LibraryScreen(
                 )
             }
         }
+    }
+
+    if (createCollection) {
+        AlertDialog(
+            onDismissRequest = { createCollection = false },
+            title = { Text("New collection") },
+            text = {
+                OutlinedTextField(
+                    value = collectionName,
+                    onValueChange = { collectionName = it },
+                    label = { Text("Name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.createCollection(collectionName)
+                    createCollection = false
+                }, enabled = collectionName.isNotBlank()) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { createCollection = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (manageCollections) {
+        AlertDialog(
+            onDismissRequest = { manageCollections = false },
+            title = { Text("Collections") },
+            text = {
+                Column {
+                    if (state.collections.isEmpty()) Text("No collections yet")
+                    state.collections.forEach { collection ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = {
+                                    vm.setCollection(collection.id)
+                                    manageCollections = false
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text(collection.name, maxLines = 1) }
+                            TextButton(onClick = { vm.deleteCollection(collection.id) }) {
+                                Text("Delete")
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { manageCollections = false }) { Text("Done") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    manageCollections = false
+                    collectionName = ""
+                    createCollection = true
+                }) { Text("New") }
+            }
+        )
+    }
+
+    if (chooseCollection) {
+        AlertDialog(
+            onDismissRequest = { chooseCollection = false },
+            title = { Text("Add ${state.selectedIds.size} titles to") },
+            text = {
+                Column {
+                    if (state.collections.isEmpty()) Text("Create a collection first.")
+                    state.collections.forEach { collection ->
+                        TextButton(
+                            onClick = {
+                                vm.addSelectionToCollection(collection.id)
+                                chooseCollection = false
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(collection.name) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    chooseCollection = false
+                    collectionName = ""
+                    createCollection = true
+                }) { Text("New collection") }
+            },
+            dismissButton = {
+                TextButton(onClick = { chooseCollection = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

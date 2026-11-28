@@ -91,6 +91,7 @@ data class Settings(
     val novelFontSize: Int = 100,
     val novelLineSpacing: Float = 1.72f,
     val novelTheme: NovelTheme = NovelTheme.DARK,
+    val novelPaged: Boolean = false,
     val dynamicColor: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
     /** True-black backgrounds and cards for OLED displays. */
@@ -133,6 +134,7 @@ class SettingsStore(private val context: Context) {
         val novelFontSize = intPreferencesKey("novel_font_size")
         val novelLineSpacing = floatPreferencesKey("novel_line_spacing")
         val novelTheme = stringPreferencesKey("novel_theme")
+        val novelPaged = booleanPreferencesKey("novel_paged")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val themeMode = stringPreferencesKey("theme_mode")
         val amoledBlack = booleanPreferencesKey("amoled_black")
@@ -168,6 +170,7 @@ class SettingsStore(private val context: Context) {
                 novelFontSize = prefs[Keys.novelFontSize] ?: 100,
                 novelLineSpacing = (prefs[Keys.novelLineSpacing] ?: 1.72f).coerceIn(1.2f, 2.4f),
                 novelTheme = prefs[Keys.novelTheme].toEnum(NovelTheme.DARK),
+                novelPaged = prefs[Keys.novelPaged] ?: false,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 themeMode = prefs[Keys.themeMode].toEnum(ThemeMode.DARK),
                 amoledBlack = prefs[Keys.amoledBlack] ?: false,
@@ -210,6 +213,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setNovelTheme(theme: NovelTheme) {
         context.dataStore.edit { it[Keys.novelTheme] = theme.name }
+    }
+
+    suspend fun setNovelPaged(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.novelPaged] = enabled }
     }
 
     suspend fun setDynamicColor(enabled: Boolean) {
@@ -350,6 +357,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.novelFontSize] = settings.novelFontSize.coerceIn(70, 180)
             prefs[Keys.novelLineSpacing] = settings.novelLineSpacing.coerceIn(1.2f, 2.4f)
             prefs[Keys.novelTheme] = settings.novelTheme.name
+            prefs[Keys.novelPaged] = settings.novelPaged
             prefs[Keys.dynamicColor] = settings.dynamicColor
             prefs[Keys.themeMode] = settings.themeMode.name
             prefs[Keys.amoledBlack] = settings.amoledBlack

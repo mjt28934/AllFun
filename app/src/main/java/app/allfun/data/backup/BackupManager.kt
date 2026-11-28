@@ -2,10 +2,15 @@ package app.allfun.data.backup
 
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.EpisodeEntity
+import app.allfun.data.db.CollectionDao
+import app.allfun.data.db.CollectionEntity
+import app.allfun.data.db.CollectionMediaEntity
 import app.allfun.data.db.MediaDao
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.db.ProgressDao
 import app.allfun.data.db.ProgressEntity
+import app.allfun.data.db.ReadingMarkDao
+import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.model.MediaKind
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
@@ -35,7 +40,10 @@ data class BackupFile(
     val settings: BackupSettings? = null,
     val media: List<BackupMedia> = emptyList(),
     val episodes: List<BackupEpisode> = emptyList(),
-    val progress: List<BackupProgress> = emptyList()
+    val progress: List<BackupProgress> = emptyList(),
+    val readingMarks: List<BackupReadingMark> = emptyList(),
+    val collections: List<BackupCollection> = emptyList(),
+    val collectionMedia: List<BackupCollectionMedia> = emptyList()
 )
 
 @Serializable
@@ -44,6 +52,7 @@ data class BackupSettings(
     val novelFontSize: Int = 100,
     val novelLineSpacing: Float = 1.72f,
     val novelTheme: String = NovelTheme.DARK.name,
+    val novelPaged: Boolean = false,
     val dynamicColor: Boolean = true,
     val themeMode: String = ThemeMode.DARK.name,
     val libraryView: String = LibraryView.GRID.name,
@@ -111,10 +120,29 @@ data class BackupProgress(
     val updatedAt: Long = 0L
 )
 
+@Serializable
+data class BackupReadingMark(
+    val id: String,
+    val mediaId: String,
+    val episodeId: String,
+    val position: Int,
+    val quote: String? = null,
+    val note: String? = null,
+    val createdAt: Long = 0L
+)
+
+@Serializable
+data class BackupCollection(val id: String, val name: String, val createdAt: Long = 0L, val updatedAt: Long = 0L)
+
+@Serializable
+data class BackupCollectionMedia(val collectionId: String, val mediaId: String, val addedAt: Long = 0L)
+
 data class ImportSummary(
     val media: Int,
     val episodes: Int,
     val progress: Int,
+    val readingMarks: Int,
+    val collections: Int,
     val repositories: Int,
     val settingsRestored: Boolean,
     /** Entries skipped because this version cannot read them (unknown kind, orphaned rows). */
@@ -125,6 +153,8 @@ data class ImportSummary(
             add("$media ${if (media == 1) "title" else "titles"}")
             if (episodes > 0) add("$episodes chapters/episodes")
             if (progress > 0) add("$progress progress entries")
+            if (readingMarks > 0) add("$readingMarks bookmarks or notes")
+            if (collections > 0) add("$collections collections")
             if (repositories > 0) add("$repositories repositories")
             if (settingsRestored) add("your settings")
         }
@@ -140,7 +170,7 @@ data class ImportSummary(
 
 /**
  * Exports and restores the data that is AllFun's own: preferences, repository URLs, the
- * library, its chapters/episodes and reading/watching progress.
+ * library, its chapters/episodes, reading/watching progress, novel marks and collections.
  *
  * Deliberately excluded: extension code and Jellyfin/Stremio credentials. Those belong to
  * the user's accounts or to signed packages, so a backup cannot smuggle credentials into a
@@ -153,6 +183,8 @@ class BackupManager(
     private val mediaDao: MediaDao,
     private val episodeDao: EpisodeDao,
     private val progressDao: ProgressDao,
+    private val readingMarkDao: ReadingMarkDao,
+    private val collectionDao: CollectionDao,
     private val settingsStore: SettingsStore
 ) {
 
@@ -169,6 +201,9 @@ class BackupManager(
         val ids = media.mapTo(HashSet()) { it.id }
         val episodes = episodeDao.all().filter { it.mediaId in ids }
         val progress = progressDao.all().filter { it.mediaId in ids }
+        val marks = readingMarkDao.all().filter { it.mediaId in ids }
+        val collections = collectionDao.all()
+        val memberships = collectionDao.allMembers().filter { it.mediaId in ids }
 
         val file = BackupFile(
             appVersion = appVersion,
@@ -176,7 +211,10 @@ class BackupManager(
             settings = settings.toBackup(),
             media = media.map { it.toBackup() },
             episodes = episodes.map { it.toBackup() },
-            progress = progress.map { it.toBackup() }
+            progress = progress.map { it.toBackup() },
+            readingMarks = marks.map { it.toBackup() },
+            collections = collections.map { it.toBackup() },
+            collectionMedia = memberships.map { it.toBackup() }
         )
         return json.encodeToString(file)
     }
@@ -237,6 +275,25 @@ class BackupManager(
             }
         }.distinctBy { it.mediaId }
 
+        val parsedMarks = file.readingMarks.mapNotNull { item ->
+            if (item.id.isBlank() || item.mediaId.isBlank() || item.episodeId.isBlank()) {
+                skipped++
+                null
+            } else item.toEntity()
+        }.distinctBy { it.id }
+        val parsedCollections = file.collections.mapNotNull { item ->
+            if (item.id.isBlank() || item.name.isBlank()) {
+                skipped++
+                null
+            } else item.toEntity()
+        }.distinctBy { it.id }
+        val parsedMemberships = file.collectionMedia.mapNotNull { item ->
+            if (item.collectionId.isBlank() || item.mediaId.isBlank()) {
+                skipped++
+                null
+            } else item.toEntity()
+        }.distinctBy { "${it.collectionId}\u0000${it.mediaId}" }
+
         file.settings?.let { settingsStore.apply(it.toSettings()) }
 
         // Media first: episodes and progress carry a foreign key to media.id.
@@ -249,6 +306,15 @@ class BackupManager(
         skipped += parsedProgress.size - progress.size
         progress.forEach { progressDao.upsert(it) }
 
+        val marks = parsedMarks.filter { it.mediaId in knownIds }
+        skipped += parsedMarks.size - marks.size
+        if (marks.isNotEmpty()) readingMarkDao.upsertAll(marks)
+        if (parsedCollections.isNotEmpty()) collectionDao.upsertAll(parsedCollections)
+        val collectionIds = parsedCollections.mapTo(HashSet()) { it.id }
+        val memberships = parsedMemberships.filter { it.collectionId in collectionIds && it.mediaId in knownIds }
+        skipped += parsedMemberships.size - memberships.size
+        if (memberships.isNotEmpty()) collectionDao.upsertMembers(memberships)
+
         val repositories = file.settings?.repositories.orEmpty()
             .mapNotNull { repo ->
                 val kind = RepositoryKind.entries.firstOrNull { it.name == repo.kind } ?: return@mapNotNull null
@@ -260,6 +326,8 @@ class BackupManager(
             media = parsedMedia.size,
             episodes = episodes.size,
             progress = progress.size,
+            readingMarks = marks.size,
+            collections = parsedCollections.size,
             repositories = repositories.size,
             settingsRestored = file.settings != null,
             skipped = skipped
@@ -271,6 +339,7 @@ class BackupManager(
         novelFontSize = novelFontSize,
         novelLineSpacing = novelLineSpacing,
         novelTheme = novelTheme.name,
+        novelPaged = novelPaged,
         dynamicColor = dynamicColor,
         themeMode = themeMode.name,
         libraryView = libraryView.name,
@@ -292,6 +361,7 @@ class BackupManager(
             novelFontSize = novelFontSize.coerceIn(70, 180),
             novelLineSpacing = novelLineSpacing.coerceIn(1.2f, 2.4f),
             novelTheme = novelTheme.enumOr(NovelTheme.entries, current.novelTheme),
+            novelPaged = novelPaged,
             dynamicColor = dynamicColor,
             themeMode = themeMode.enumOr(ThemeMode.entries, current.themeMode),
             libraryView = libraryView.enumOr(LibraryView.entries, current.libraryView),
@@ -402,6 +472,35 @@ class BackupManager(
         position = position.coerceAtLeast(0L),
         total = total.coerceAtLeast(0L),
         updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+    )
+
+    private fun ReadingMarkEntity.toBackup() = BackupReadingMark(
+        id, mediaId, episodeId, position, quote, note, createdAt
+    )
+
+    private fun BackupReadingMark.toEntity() = ReadingMarkEntity(
+        id = id,
+        mediaId = mediaId,
+        episodeId = episodeId,
+        position = position.coerceIn(0, 1000),
+        quote = quote,
+        note = note,
+        createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+    )
+
+    private fun CollectionEntity.toBackup() = BackupCollection(id, name, createdAt, updatedAt)
+
+    private fun BackupCollection.toEntity() = CollectionEntity(
+        id = id,
+        name = name.trim(),
+        createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
+        updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
+    )
+
+    private fun CollectionMediaEntity.toBackup() = BackupCollectionMedia(collectionId, mediaId, addedAt)
+
+    private fun BackupCollectionMedia.toEntity() = CollectionMediaEntity(
+        collectionId, mediaId, addedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
     )
 
     private inline fun <reified T : Enum<T>> String.enumOr(values: List<T>, fallback: T): T =

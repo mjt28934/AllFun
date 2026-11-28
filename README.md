@@ -15,8 +15,8 @@ Settings  ─ Appearance · Library · Reading · Playback · Downloads (queue a
             Extensions · Storage · Network · App Updates · Backup · About
 Detail    ─ metadata, stream providers, favourite, chapter/episode list, resume,
             per-chapter download controls
-Reader    ─ vertical / paged / right-to-left manga with zoom;
-            offline pages, or a network novel reader with live typography
+Reader    ─ manga and novels with scroll/paged layouts, progress, bookmarks and notes;
+            offline chapters, network sources or imported EPUB books
 Player    ─ Media3 with Compose controls, resume, subtitles, next episode, offline files,
             torrent streams with a stream picker, readable errors
 Extensions─ full screen marketplace opened from a category toolbar:
@@ -43,8 +43,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.12.2-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.12.2-release.apk.sha256
+(Get-FileHash .\AllFun-0.12.3-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.12.3-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -58,14 +58,15 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **66 tests pass** — serialization compatibility (generic, polymorphic, defaults, unknown fields), semantic version comparison, release JSON parsing, checksum-file parsing, category/dedupe/format mapping, category sorting, provider-description Markdown flattening, Tachiyomi page conversion, magnet/infohash identity, torrent quality ranking and tracker fallback, Stremio resource support, download queue order/pause/grouping, chapter sort/filter |
-| APK metadata | `app.allfun`, `versionCode 1202`, `versionName 0.12.2`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **70 tests pass** — includes migration SQL, backup compatibility, and EPUB parsing tests |
+| APK metadata | `app.allfun`, `versionCode 1203`, `versionName 0.12.3`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
 | 0.12.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug`, `:app:assembleDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
 | 0.12.1 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified |
 | 0.12.2 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug`, signed `:app:assembleRelease`, APK metadata and v2 signer verification pass locally |
+| 0.12.3 verification | `:app:testDebugUnitTest` (70 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | More than `concurrentDownloads` queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -76,8 +77,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Download queue order | Persisted `queueOrder` survives restart; newest chapter first on enqueue; move item/title to top or bottom and the sort menu rewrite the same order |
 | Unified content layer | Three categories are built from every enabled source of the matching kind: staged arrival, round-robin shelves, title dedupe with provider merging, per-request timeouts and a feed budget, provider state reporting with Retry and diagnostics, pagination, global search grouped by category, and a remembered preferred source per title |
 | Manga category, end to end | Weeb Central (real Keiyoushi extension installed from Discover) → Popular shelf with real covers → One Piece detail (1198 chapters, author, genres) → reader loads real page images → progress on the shelf |
-| Offline downloads | Manga chapters saved as page folders + `pages.json`, novels as saved chapter HTML, direct HTTP video streamed with progress; chapter 1055 (11,087,549 bytes) and chapter 24 (4,968,054 bytes) completed, opened with Wi-Fi and mobile data off, and survived a force-stop; HLS/DASH manifests are refused honestly |
-| Download manager | Settings → Downloads: grouped **Download queue** with a count badge and sort order, per-title and per-item menus, real progress, one **Pause** for the whole engine that survives leaving the screen, resume from the same bytes, three retries with backoff per transfer, cancel/remove, clear finished, Wi-Fi-only, concurrency limit, confirmations |
+| Offline downloads | Manga pages, novel chapters, direct HTTP video and torrent video files; torrent pieces survive pause/restart and transfers use a foreground notification |
+| Download manager | Settings → Downloads: grouped **Download queue** with a count badge and sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, Wi-Fi-only, concurrency limit and storage use |
 | Library | All / Movies / Books / Manga with download count, size and completion date on the cards, remove-download with confirmation; the Continue strip was removed so the grid starts at the top |
 | Search | Opens as an animated overlay inside the category: the grid blurs behind a translucent panel, results stay in place, and Back returns to the same scroll position; a full cross-category search is one tap away |
 | Extension marketplace | Real Keiyoushi and LNReader indexes; category scopes All / Movies / Books / Manga; Discover / Installed / Updates / Repositories; install, update, update all, enable, disable, uninstall, permissions |
@@ -87,22 +88,21 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Modern extension compatibility | Keiyoushi extensions built with Kotlin 2.4 / kotlinx-serialization 1.13 load and browse without `AbstractMethodError`: Asura Scans (feed, search, details, 2 chapters, 16-page reader), MangaFire, Vortex Scans, Flame Comics and Drake Scans (feed, 190 titles), plus an in-app repository install; Comick fails only on the site's Cloudflare 403 and is reported per source |
 | Stremio addon, end to end | Manifest → catalogue → details → direct HTTP stream with proxy headers → sidecar subtitles → season/episode mapping |
 | Torrent addons, end to end | Torrent-only addon installs and answers: metadata → file selection → sequential download → playback (Big Buck Bunny, 43 seeds, ~1.5 MB/s) with seeking and progress saving; a stale infohash fails with a readable message and the picker offers the remaining releases |
-| Backup and restore | 371 KB JSON export → restore reported 5 titles, 927 chapters/episodes, 5 progress entries and settings; a non-backup file is refused with a readable message |
+| Backup and restore | User-created JSON export includes settings, library, progress, reading marks and collections; Android cloud backup and device transfer exclude private app data |
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.12.0](https://github.com/mjt28934/AllFun/releases/tag/v0.12.0) — `AllFun-0.12.0-release.apk`, SHA-256 `925f13f3c34ad46490b32abe81b2b118433256eba2d97d9c99b86cb711b341a3` |
-| Current release | [v0.12.2](https://github.com/mjt28934/AllFun/releases/tag/v0.12.2) — `AllFun-0.12.2-release.apk`, 61,997,109 bytes, SHA-256 `926a8f577a8113974e007819c0876fef13052f7a034f6c9e7d7fc70ab32011c2` |
-| Version | `0.12.2` (versionCode 1202) |
+| Current release | Update after v0.12.3 publication |
+| Version | `0.12.3` (versionCode 1203) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
 There is no bundled sample content: a fresh install has an empty shelf and no sources at
 all until you add a provider or install an extension. Nothing is seeded, pre-filled or
-recommended behind your back. Builds up to 0.2 shipped a demo manga and a demo EPUB; 0.3
-removed both from the APK, an upgrade deletes the library rows those builds had seeded, and
-0.7.0 removes the local EPUB/video importers entirely (startup cleanup drops any rows they
-left behind).
+recommended behind your back. Builds up to 0.2 shipped demo content. Local EPUB import was
+removed in 0.7 and returns in 0.12.3 as an explicit file-picker action. Nothing is imported
+without the user's choice.
 
 Screenshots from the emulator run live in `docs/screenshots/`:
 
@@ -204,8 +204,9 @@ busy label, and failures leave the previous installation untouched.
   fit width / fit height / whole page, pinch-to-zoom and pan, a page slider, and a searchable
   chapter picker. Errors show a readable sentence and a separate technical-details disclosure.
 - **Novel reader** — downloaded chapters and network chapters share one WebView. Font size,
-  line spacing and Dark/Sepia/Light themes apply live without reloading the chapter, and the
-  chapter picker is searchable.
+  line spacing, Dark/Sepia/Light themes and vertical or paged layout apply in the reader.
+  Save chapter positions, selected passages and private notes; reopen or delete them later.
+  The chapter picker is searchable.
 - **Player** — Media3/ExoPlayer, resume where you stopped, live subtitle on/off, next
   episode, periodic progress saves and guidance buttons on failure. A downloaded direct-HTTP
   file plays from app storage without a network. Torrent releases play in the same player
@@ -224,8 +225,9 @@ Downloads are real files owned by AllFun, not bookmarks:
 - **Novels** — the chapter HTML is saved and rendered by the same sanitiser as the live text.
 - **Video** — direct HTTP files are streamed to disk with byte progress. HLS and DASH
   manifests (`.m3u8`, `.mpd`) are refused with a plain explanation instead of a fake entry.
-  A torrent-only release can be streamed in the player but not saved: the download reports
-  that instead of attempting an HTTP request for a magnet.
+  Torrent-only releases download through a dedicated libtorrent session, select one video
+  file, retain pieces when paused, and resume from those pieces. Removing the queue item
+  deletes its partial data.
 - **Queue** — `Settings → Downloads` is a grouped **Download queue** with an explicit order
   that is saved in the database: a count of unfinished items, sort by newest/oldest/chapter,
   move an item or a whole title to top/bottom, items grouped under their title with a
@@ -234,9 +236,9 @@ Downloads are real files owned by AllFun, not bookmarks:
   engine. Pausing is remembered; resuming continues from the same bytes, and failed
   transfers are retried three times with backoff before they are reported. The overflow menu
   holds Wi-Fi-only and the concurrency limit. Removal asks before deleting files.
-- **Library** — a completed download appears immediately under **Downloaded** with its size,
-  completion date and a badge on the card. Rows and files survive a restart; missing files
-  are reported rather than silently listed as available.
+- **Library** — custom collections, multi-select, add/remove from a collection, and bulk
+  shelf removal. A completed download appears under **Downloaded** with its size, completion
+  date and a badge on the card. Rows and files survive a restart; missing files are reported.
 
 ## Settings, backup and storage
 
@@ -256,11 +258,12 @@ Settings has eleven sections, and every control writes a real preference that th
 | Backup | JSON export/restore through the system file picker |
 | About | Version, what the source layer runs, built-in repositories, unsupported features |
 
-**Backup** contains settings, repository URLs, the library, chapters/episodes and progress.
-It deliberately excludes extension code and Jellyfin/Stremio credentials, so it cannot
-smuggle secrets onto another device. Import parses the whole file before writing, refuses a
-newer schema, and is additive: rows are upserted by id, nothing currently in the library is
-deleted. Export and import use SAF, so the file can live in Downloads or cloud storage.
+**Backup** contains settings, repository URLs, the library, chapters/episodes, progress,
+novel reading marks and collections. It excludes extension code and credentials. Android
+Auto Backup and device-to-device transfer are disabled for AllFun's private app data because
+credentials live in the source database; use the explicit JSON backup for user data. Import
+parses the whole file before writing, refuses a newer schema, and is additive. Export and
+import use SAF, so the file can live in Downloads or cloud storage.
 
 ## In-app updates
 
@@ -585,29 +588,22 @@ verifies, checksums, drafts, verifies the draft, publishes, and confirms the res
 | A source answers with `Content-Encoding: zstd` and the app stops | Fixed in 0.5.0 by keeping `com.squareup.zstd.**` in `proguard-rules.pro`; R8 had stripped the JNI compressor that OkHttp 5 needs. |
 | Local build cannot reach `dl.google.com` | The Aliyun Google mirror in `settings.gradle.kts` is already a fallback after `google()`. |
 | A torrent stays at `Buffering torrent 0%` and then fails | The infohash has no reachable peers, or the addon returned a stale hash. Use **Choose another stream** to pick another release; the message and **Technical details** name the libtorrent error. |
-| Download button says the release is torrent-only | Saving torrents for offline playback is not implemented; they stream in the player only. Pick a direct HTTP release to download. |
+| A torrent download is slow or stays queued | Torrent downloads need reachable peers and enough free storage. The queue keeps partial pieces when paused; try another release if the torrent has no peers. |
 
 ## Not built yet
 
 Honest list, roughly in priority order:
 
-1. **Torrent offline downloads** — torrent releases stream in the player, but they are not
-   saved to device storage; the download button says so. Manga, novel and direct video
-   downloads already exist.
-2. **Tracking** — AniList/MAL/Shikimori sync for manga and novels, Trakt for video.
-3. **Paged EPUB and annotations** — the novel reader is a themed scrollable WebView;
-   pagination, highlights and bookmarks are not there yet.
-4. **Categories and bulk library actions** — kind filters, search, sort and favourites work;
-   user-defined categories and multi-select actions do not.
-5. **Declarative sources** — a JSON extension format (`{ "search": "/s?q={query}",
+1. **Cross-device tracking** — AniList/MAL for manga and novels and Trakt for video, with
+   explicit per-provider and per-action sync controls. No tracker account is connected today.
+2. **Declarative sources** — a JSON extension format (`{ "search": "/s?q={query}",
    "selectors": … }`) for sites that need no code, since `MediaSource` is already the
    boundary.
-6. **UI and instrumentation tests** — 60 JVM unit tests cover version comparison, release
+3. **UI and instrumentation tests** — JVM unit tests cover version comparison, release
    parsing, category/dedupe/format mapping, Tachiyomi page conversion, the torrent helpers,
-   Stremio resource support and download queue rules. Compose/UI tests, Room tests and an
-   on-device instrumentation suite are not written yet; those paths are still verified
-   manually on the emulator.
-7. **Immersive player** — playback uses Media3's controller; fullscreen/gesture controls and
+   Stremio resource support, download queue rules, EPUB parsing, backup compatibility and
+   Room migration SQL. Compose/UI and on-device instrumentation tests are not written yet.
+4. **Immersive player** — playback uses Media3's controller; fullscreen/gesture controls and
    background audio are not implemented.
 
 ## Legal note

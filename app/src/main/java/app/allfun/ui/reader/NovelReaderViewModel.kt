@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
 import app.allfun.data.db.EpisodeEntity
+import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.model.MediaKind
+import app.allfun.data.source.SourceIds
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
 import app.allfun.data.settings.NovelTheme
@@ -28,11 +30,15 @@ class NovelReaderViewModel(
         val chapters: List<EpisodeEntity> = emptyList(),
         val index: Int = 0,
         val chapter: EpisodeEntity? = null,
+        /** File URL for a chapter from a locally imported EPUB. */
+        val chapterUri: String? = null,
         /** Set for network sources; rendered directly instead of a file URL. */
         val chapterHtml: String? = null,
         val fontSize: Int = 100,
         val lineSpacing: Float = 1.72f,
         val theme: NovelTheme = NovelTheme.DARK,
+        val paged: Boolean = false,
+        val marks: List<ReadingMarkEntity> = emptyList(),
         /** Scroll position within the chapter, 0..1, for the reader's progress bar. */
         val fraction: Float = 0f,
         val loading: Boolean = true,
@@ -44,6 +50,7 @@ class NovelReaderViewModel(
 
     /** Consumed by the WebView once the chapter has been laid out. */
     private var pendingRestore: Float = 0f
+    private var pendingRestoreQuote: String? = null
 
     private var saveJob: Job? = null
     private var loadJob: Job? = null
@@ -56,9 +63,15 @@ class NovelReaderViewModel(
                     it.copy(
                         fontSize = settings.novelFontSize,
                         lineSpacing = settings.novelLineSpacing,
-                        theme = settings.novelTheme
+                        theme = settings.novelTheme,
+                        paged = settings.novelPaged
                     )
                 }
+            }
+        }
+        viewModelScope.launch {
+            container.database.readingMarkDao().observeForMedia(mediaId).collect { marks ->
+                _state.update { it.copy(marks = marks) }
             }
         }
         load()
@@ -88,14 +101,16 @@ class NovelReaderViewModel(
         }
     }
 
-    fun openChapter(index: Int, restore: Float = 0f) {
+    fun openChapter(index: Int, restore: Float = 0f, restoreQuote: String? = null) {
         val chapter = _state.value.chapters.getOrNull(index) ?: return
         pendingRestore = restore
+        pendingRestoreQuote = restoreQuote
         lastFraction = restore
         _state.update {
             it.copy(
                 index = index,
                 chapter = chapter,
+                chapterUri = null,
                 chapterHtml = null,
                 loading = true,
                 error = null,
@@ -122,6 +137,17 @@ class NovelReaderViewModel(
                             chapterHtml = htmlDocument(chapter.title, downloaded, looksLikeMarkup),
                             loading = false
                         )
+                    }
+                    return@launch
+                }
+                if (item.sourceId == SourceIds.LOCAL_NOVEL) {
+                    val href = chapter.url ?: chapter.sourceUnitId
+                        ?: error("This EPUB chapter has no file location")
+                    val uri = container.bookImporter.chapterUri(mediaId, href)
+                    val html = container.bookImporter.chapterHtml(mediaId, href)
+                    if (!isCurrent(chapter)) return@launch
+                    _state.update {
+                        it.copy(chapterUri = uri, chapterHtml = html, loading = false)
                     }
                     return@launch
                 }
@@ -167,6 +193,37 @@ class NovelReaderViewModel(
         val value = pendingRestore
         pendingRestore = 0f
         return value
+    }
+
+    fun consumeRestoreQuote(): String? = pendingRestoreQuote.also { pendingRestoreQuote = null }
+
+    fun setPaged(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setNovelPaged(enabled) }
+    }
+
+    fun saveMark(note: String, quote: String? = null) {
+        val chapter = _state.value.chapter ?: return
+        viewModelScope.launch {
+            container.database.readingMarkDao().upsert(
+                ReadingMarkEntity(
+                    id = java.util.UUID.randomUUID().toString(),
+                    mediaId = mediaId,
+                    episodeId = chapter.id,
+                    position = (lastFraction.coerceIn(0f, 1f) * 1000).toInt(),
+                    quote = quote?.trim()?.takeIf(String::isNotEmpty),
+                    note = note.trim().takeIf(String::isNotEmpty)
+                )
+            )
+        }
+    }
+
+    fun deleteMark(id: String) {
+        viewModelScope.launch { container.database.readingMarkDao().delete(id) }
+    }
+
+    fun openMark(mark: ReadingMarkEntity) {
+        val index = _state.value.chapters.indexOfFirst { it.id == mark.episodeId }
+        if (index >= 0) openChapter(index, mark.position / 1000f, mark.quote)
     }
 
     fun onScroll(fraction: Float) {

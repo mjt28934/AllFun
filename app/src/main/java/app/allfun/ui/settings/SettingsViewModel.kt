@@ -44,9 +44,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     data class StorageStats(
         val cacheBytes: Long = 0L,
         val extensionBytes: Long = 0L,
+        val downloadBytes: Long = 0L,
         val databaseBytes: Long = 0L
     ) {
-        val totalBytes: Long get() = cacheBytes + extensionBytes + databaseBytes
+        val totalBytes: Long get() = cacheBytes + extensionBytes + downloadBytes + databaseBytes
     }
 
     val settings = container.settings.settings.stateIn(
@@ -145,11 +146,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 StorageStats(
                     cacheBytes = sizeOf(container.cacheDir),
                     extensionBytes = sizeOf(File(container.filesDir, "extensions")),
+                    downloadBytes = container.downloads.usedBytes(),
                     // Room keeps allfun.db beside files/, not inside it, so asking for
                     // files/databases always reported 0 B. Ask for the real path.
-                    databaseBytes = sizeOf(
-                        container.appContext.getDatabasePath("allfun.db").parentFile
-                    )
+                    databaseBytes = container.appContext.getDatabasePath("allfun.db")
+                        .parentFile?.let(::sizeOf) ?: 0L
                 )
             }
         }
@@ -222,8 +223,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }.onSuccess {
                 _messages.emit(
-                    "Backup written. It contains settings, repository URLs, your library, " +
-                        "chapters/episodes and progress."
+                    "Backup written. It contains settings, repositories, your library, progress, " +
+                        "reading notes and collections."
                 )
             }.onFailure { error ->
                 _messages.emit(

@@ -1,12 +1,15 @@
 package app.allfun.data.download
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.core.content.ContextCompat
 import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
+import app.allfun.data.download.DownloadForegroundService
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.MediaDao
 import app.allfun.data.model.MediaKind
@@ -15,6 +18,7 @@ import app.allfun.data.net.ImageHeaders
 import app.allfun.data.net.userMessage
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
+import app.allfun.data.torrent.TorrentDownloadEngine
 import eu.kanade.tachiyomi.HostServices
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -47,13 +51,13 @@ enum class QueueOrder(val label: String) {
 }
 
 /**
- * Real offline downloads for content the provider actually serves over HTTP.
+ * Real offline downloads for provider content and torrent-backed video files.
  *
  * Manga chapters are stored as an ordered folder of page images plus a `pages.json`
  * manifest; novel chapters as one HTML document; films and episodes as a single file.
  * A row is only marked COMPLETED after the bytes exist on disk and are non-empty, and
- * completed rows put the title into the Library. Torrent-only or browser-only streams are
- * rejected with the provider's real limitation instead of pretending to download.
+ * completed rows put the title into the Library. Browser-only streams are rejected with
+ * the provider's real limitation instead of pretending to download.
  */
 class DownloadManager(
     context: Context,
@@ -62,6 +66,7 @@ class DownloadManager(
     private val mediaDao: MediaDao,
     private val episodeDao: EpisodeDao,
     private val sourceHub: SourceHub,
+    private val torrentDownloads: TorrentDownloadEngine,
     private val settings: SettingsStore,
     private val scope: CoroutineScope
 ) {
@@ -134,6 +139,9 @@ class DownloadManager(
                 else -> Unit
             }
         }
+        if (!settings.current().downloadQueuePaused && dao.active().any { it.note != "Paused" }) {
+            startDownloadService()
+        }
         pump()
     }
 
@@ -188,7 +196,10 @@ class DownloadManager(
             )
             queued++
         }
-        if (queued > 0) pump()
+        if (queued > 0) {
+            startDownloadService()
+            pump()
+        }
         return queued
     }
 
@@ -306,6 +317,7 @@ class DownloadManager(
                     completedAt = null
                 )
             }
+        if (dao.active().any { it.note != "Paused" }) startDownloadService()
         pump()
     }
 
@@ -328,6 +340,7 @@ class DownloadManager(
         running.remove(key)?.cancelAndJoin()
         val row = dao.all().firstOrNull { it.key == key } ?: return
         deleteFiles(row)
+        if (row.kind.isVideo) row.path?.let { torrentDownloads.discardPartial(File(it)) }
         dao.update(
             key = key,
             status = DownloadStatus.CANCELED,
@@ -372,6 +385,7 @@ class DownloadManager(
             note = wifiBlockedNote(),
             completedAt = null
         )
+        startDownloadService()
         pump()
     }
 
@@ -382,6 +396,7 @@ class DownloadManager(
         running.remove(key)?.cancelAndJoin()
         val row = dao.all().firstOrNull { it.key == key } ?: return
         deleteFiles(row)
+        if (row.kind.isVideo) row.path?.let { torrentDownloads.discardPartial(File(it)) }
         dao.delete(key)
     }
 
@@ -395,12 +410,11 @@ class DownloadManager(
             }
     }
 
-    /** Bytes actually on disk for every completed row. */
-    suspend fun usedBytes(): Long = dao.all().sumOf { row ->
-        row.path?.let(::File)?.let { file ->
-            if (file.isDirectory) file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
-            else file.length()
-        } ?: 0L
+    /** All owned download bytes on disk, including partial files and staged torrent pieces. */
+    suspend fun usedBytes(): Long {
+        val saved = root.takeIf { it.exists() }
+            ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        return saved + torrentDownloads.stagedBytes()
     }
 
     // ------------------------------------------------------------------ offline reads
@@ -506,6 +520,15 @@ class DownloadManager(
         }
     }
 
+    private fun startDownloadService() {
+        runCatching {
+            ContextCompat.startForegroundService(
+                appContext,
+                Intent(appContext, DownloadForegroundService::class.java)
+            )
+        }
+    }
+
     private suspend fun run(row: DownloadEntity) {
         val media = mediaDao.byId(row.mediaId)
         if (media == null) {
@@ -607,13 +630,24 @@ class DownloadManager(
                 "be saved by AllFun."
         )
         if (stream.torrent != null) {
-            // The player streams torrents through libtorrent, but writing a complete
-            // torrent to offline storage is not implemented. Say so instead of attempting
-            // an HTTP request for a magnet link and failing with a network error.
-            throw IOException(
-                "This release is torrent-only. AllFun can stream it, but saving torrents " +
-                    "for offline playback is not supported yet. Pick a direct stream to download."
-            )
+            val directory = File(root, safe(row.mediaTitle))
+            directory.mkdirs()
+            val base = File(directory, safe(row.unitTitle))
+            // Persist the stable destination before metadata lookup; a pause during peer
+            // discovery must still know which retained piece directory belongs to this row.
+            publish(row, row.progress, 100, row.downloadedBytes, base.path)
+            val downloaded = torrentDownloads.download(stream.torrent, base) { progress ->
+                publish(
+                    row,
+                    progress.percent,
+                    0,
+                    progress.bytes,
+                    base.path,
+                    progress.total
+                )
+            }
+            complete(row, downloaded.path, downloaded.length())
+            return
         }
         if (!stream.url.startsWith("http://", true) && !stream.url.startsWith("https://", true)) {
             throw IOException("This provider returned a link AllFun cannot download.")

@@ -99,6 +99,59 @@ data class ProgressEntity(
         get() = if (total <= 0L) 0f else (position.toFloat() / total.toFloat()).coerceIn(0f, 1f)
 }
 
+/** A saved reading position, quoted passage, or private annotation in a novel chapter. */
+@Entity(
+    tableName = "reading_marks",
+    indices = [Index("mediaId"), Index(value = ["mediaId", "episodeId"])],
+    foreignKeys = [
+        ForeignKey(
+            entity = MediaEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mediaId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class ReadingMarkEntity(
+    @PrimaryKey val id: String,
+    val mediaId: String,
+    val episodeId: String,
+    /** Scroll fraction in thousandths; maps to a page index in paged mode. */
+    val position: Int,
+    val quote: String? = null,
+    val note: String? = null,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "collections")
+data class CollectionEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "collection_media",
+    primaryKeys = ["collectionId", "mediaId"],
+    indices = [Index("mediaId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = CollectionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["collectionId"],
+            onDelete = ForeignKey.CASCADE
+        ),
+        ForeignKey(
+            entity = MediaEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["mediaId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ]
+)
+data class CollectionMediaEntity(val collectionId: String, val mediaId: String, val addedAt: Long = System.currentTimeMillis())
+
 @Entity(tableName = "sources")
 data class SourceEntity(
     @PrimaryKey val id: String,

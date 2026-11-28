@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
+import app.allfun.data.db.CollectionEntity
+import app.allfun.data.db.CollectionMediaEntity
 import app.allfun.data.db.LibraryRow
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.MediaKind
@@ -16,9 +18,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
+import java.util.UUID
 
 /** The four content groups the Library offers. */
 enum class LibraryFilter(val label: String) {
@@ -59,13 +65,20 @@ data class LibraryUiState(
     val query: String = "",
     val sort: LibrarySort = LibrarySort.RECENTLY_UPDATED,
     val view: LibraryView = LibraryView.GRID,
-    val grid: LibraryGrid = LibraryGrid.COMPACT
+    val grid: LibraryGrid = LibraryGrid.COMPACT,
+    val collections: List<CollectionEntity> = emptyList(),
+    val collectionId: String? = null,
+    val selectedIds: Set<String> = emptySet(),
+    val selectionMode: Boolean = false
 )
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     private val filter = MutableStateFlow(LibraryFilter.ALL)
     private val query = MutableStateFlow("")
+    private val collectionId = MutableStateFlow<String?>(null)
+    private val selectedIds = MutableStateFlow<Set<String>>(emptySet())
+    private val selectionMode = MutableStateFlow(false)
 
     private val settingsFlow = container.settings.settings.stateIn(
         scope = viewModelScope,
@@ -73,17 +86,28 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         initialValue = Settings()
     )
 
-    private val filters = combine(filter, query) { f, q ->
-        f to q
+    private val collectionDao = container.database.collectionDao()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val collectionMembers = collectionId.flatMapLatest { id ->
+        if (id == null) flowOf(emptySet())
+        else collectionDao.observeMediaIds(id).map { it.toSet() }
+    }
+    private val selections = combine(filter, query, collectionId, selectedIds, selectionMode) { f, q, c, ids, selecting ->
+        Selection(f, q, c, ids, selecting)
+    }
+    private val filters = combine(selections, collectionMembers) { selection, members ->
+        selection.copy(memberIds = members)
     }
 
     val state: StateFlow<LibraryUiState> = combine(
         container.library.observeLibraryWithProgress(),
         container.downloads.downloads,
         filters,
-        settingsFlow
-    ) { rows, downloadRows, selection, settings ->
-        val (selectedFilter, search) = selection
+        settingsFlow,
+        collectionDao.observeAll()
+    ) { rows, downloadRows, selection, settings, collections ->
+        val selectedFilter = selection.filter
+        val search = selection.query
         val downloads = summarise(downloadRows)
         val counts = LibraryFilter.entries.associateWith { option ->
             rows.count { option.matches(it.media) }
@@ -91,6 +115,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         val needle = search.trim().lowercase(Locale.ROOT)
         val filtered = rows.filter { row ->
             selectedFilter.matches(row.media) &&
+                (selection.collectionId == null || row.media.id in selection.memberIds) &&
                 (needle.isBlank() || row.media.matches(needle))
         }.sortedWith(settings.librarySort.comparator())
         LibraryUiState(
@@ -102,7 +127,11 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             query = search,
             sort = settings.librarySort,
             view = settings.libraryView,
-            grid = settings.libraryGrid
+            grid = settings.libraryGrid,
+            collections = collections,
+            collectionId = selection.collectionId,
+            selectedIds = selection.selectedIds,
+            selectionMode = selection.selectionMode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -116,6 +145,73 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setQuery(value: String) {
         query.value = value
+    }
+
+    fun setCollection(id: String?) { collectionId.value = id }
+
+    fun setSelectionMode(enabled: Boolean) {
+        selectionMode.value = enabled
+        if (!enabled) selectedIds.value = emptySet()
+    }
+
+    fun toggleSelection(mediaId: String) {
+        selectedIds.value = selectedIds.value.let { current ->
+            if (mediaId in current) current - mediaId else current + mediaId
+        }
+    }
+
+    fun selectVisible() { selectedIds.value = state.value.items.map { it.media.id }.toSet() }
+    fun clearSelection() { selectedIds.value = emptySet(); selectionMode.value = false }
+
+    fun createCollection(name: String) {
+        val title = name.trim().take(60)
+        if (title.isBlank()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val collection = CollectionEntity(UUID.randomUUID().toString(), title, now, now)
+            collectionDao.upsert(collection)
+            if (selectionMode.value) {
+                selectedIds.value.forEach { mediaId ->
+                    collectionDao.addMedia(CollectionMediaEntity(collection.id, mediaId))
+                }
+                clearSelection()
+            }
+            collectionId.value = collection.id
+        }
+    }
+
+    fun deleteCollection(id: String) {
+        viewModelScope.launch {
+            collectionDao.delete(id)
+            if (collectionId.value == id) collectionId.value = null
+        }
+    }
+
+    fun addSelectionToCollection(id: String) {
+        val chosen = selectedIds.value.toList()
+        viewModelScope.launch {
+            chosen.forEach { mediaId ->
+                collectionDao.addMedia(CollectionMediaEntity(id, mediaId))
+            }
+            clearSelection()
+        }
+    }
+
+    fun removeSelectionFromCollection() {
+        val id = collectionId.value ?: return
+        val chosen = selectedIds.value.toList()
+        viewModelScope.launch {
+            chosen.forEach { mediaId -> collectionDao.removeMedia(id, mediaId) }
+            clearSelection()
+        }
+    }
+
+    fun removeSelectedFromLibrary() {
+        val chosen = selectedIds.value.toList()
+        viewModelScope.launch {
+            chosen.forEach { container.library.setInLibrary(it, false) }
+            clearSelection()
+        }
     }
 
     fun setSort(sort: LibrarySort) {
@@ -174,4 +270,13 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         LibrarySort.TITLE -> compareBy { it.media.title.lowercase(Locale.ROOT) }
         LibrarySort.AUTHOR -> compareBy { it.media.author?.lowercase(Locale.ROOT) ?: "\uFFFF" }
     }
+
+    private data class Selection(
+        val filter: LibraryFilter,
+        val query: String,
+        val collectionId: String?,
+        val selectedIds: Set<String>,
+        val selectionMode: Boolean,
+        val memberIds: Set<String> = emptySet()
+    )
 }

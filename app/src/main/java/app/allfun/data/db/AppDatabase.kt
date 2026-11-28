@@ -13,9 +13,12 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         EpisodeEntity::class,
         ProgressEntity::class,
         SourceEntity::class,
-        DownloadEntity::class
+        DownloadEntity::class,
+        ReadingMarkEntity::class,
+        CollectionEntity::class,
+        CollectionMediaEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -24,6 +27,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun progressDao(): ProgressDao
     abstract fun sourceDao(): SourceDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun readingMarkDao(): ReadingMarkDao
+    abstract fun collectionDao(): CollectionDao
 
     companion object {
         /** v2 adds extension-private memo columns; existing rows keep working with NULL. */
@@ -99,6 +104,53 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v8 adds novel reading marks and user collections without touching saved progress. */
+        internal val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reading_marks` (
+                        `id` TEXT NOT NULL,
+                        `mediaId` TEXT NOT NULL,
+                        `episodeId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `quote` TEXT,
+                        `note` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_marks_mediaId` ON `reading_marks` (`mediaId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reading_marks_mediaId_episodeId` ON `reading_marks` (`mediaId`, `episodeId`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collections` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `collection_media` (
+                        `collectionId` TEXT NOT NULL,
+                        `mediaId` TEXT NOT NULL,
+                        `addedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`collectionId`, `mediaId`),
+                        FOREIGN KEY(`collectionId`) REFERENCES `collections`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(`mediaId`) REFERENCES `media`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_media_mediaId` ON `collection_media` (`mediaId`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "allfun.db")
                 .addMigrations(
@@ -107,9 +159,9 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
-                    MIGRATION_6_7
+                    MIGRATION_6_7,
+                    MIGRATION_7_8
                 )
-                .fallbackToDestructiveMigration()
                 .build()
     }
 }

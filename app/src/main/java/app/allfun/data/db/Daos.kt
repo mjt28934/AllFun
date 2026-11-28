@@ -166,6 +166,69 @@ interface ProgressDao {
 }
 
 @Dao
+interface ReadingMarkDao {
+    @Upsert
+    suspend fun upsert(mark: ReadingMarkEntity)
+
+    @Query("SELECT * FROM reading_marks WHERE mediaId = :mediaId ORDER BY createdAt DESC")
+    fun observeForMedia(mediaId: String): Flow<List<ReadingMarkEntity>>
+
+    @Query("SELECT * FROM reading_marks WHERE mediaId = :mediaId AND episodeId = :episodeId ORDER BY position")
+    suspend fun forChapter(mediaId: String, episodeId: String): List<ReadingMarkEntity>
+
+    @Query("SELECT * FROM reading_marks")
+    suspend fun all(): List<ReadingMarkEntity>
+
+    @Upsert
+    suspend fun upsertAll(marks: List<ReadingMarkEntity>)
+
+    @Query("DELETE FROM reading_marks WHERE id = :id")
+    suspend fun delete(id: String)
+}
+
+@Dao
+interface CollectionDao {
+    @Upsert
+    suspend fun upsert(collection: CollectionEntity)
+
+    @Query("SELECT * FROM collections ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<CollectionEntity>>
+
+    @Query("SELECT * FROM collections WHERE id = :id")
+    suspend fun one(id: String): CollectionEntity?
+
+    @Query("SELECT * FROM collections")
+    suspend fun all(): List<CollectionEntity>
+
+    @Query("DELETE FROM collections WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Upsert
+    suspend fun addMedia(membership: CollectionMediaEntity)
+
+    @Query("DELETE FROM collection_media WHERE collectionId = :collectionId AND mediaId = :mediaId")
+    suspend fun removeMedia(collectionId: String, mediaId: String)
+
+    @Query("SELECT mediaId FROM collection_media WHERE collectionId = :collectionId ORDER BY addedAt DESC")
+    fun observeMediaIds(collectionId: String): Flow<List<String>>
+
+    @Query("SELECT collectionId FROM collection_media WHERE mediaId = :mediaId")
+    fun observeCollectionsForMedia(mediaId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM collection_media WHERE collectionId = :collectionId")
+    suspend fun members(collectionId: String): List<CollectionMediaEntity>
+
+    @Query("SELECT * FROM collection_media")
+    suspend fun allMembers(): List<CollectionMediaEntity>
+
+    @Upsert
+    suspend fun upsertMembers(members: List<CollectionMediaEntity>)
+
+    @Upsert
+    suspend fun upsertAll(collections: List<CollectionEntity>)
+}
+
+@Dao
 interface SourceDao {
     @Upsert
     suspend fun upsert(source: SourceEntity)

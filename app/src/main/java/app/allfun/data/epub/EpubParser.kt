@@ -22,12 +22,19 @@ data class EpubBook(
  */
 object EpubParser {
 
+    private const val MAX_ARCHIVE_ENTRIES = 20_000
+    private const val MAX_EXPANDED_BYTES = 512L * 1024 * 1024
+
     fun extract(epubFile: File, targetDir: File): EpubBook {
         targetDir.deleteRecursively()
         targetDir.mkdirs()
 
         ZipFile(epubFile).use { zip ->
+            var expandedBytes = 0L
+            var entryCount = 0
             for (entry in zip.entries()) {
+                entryCount++
+                if (entryCount > MAX_ARCHIVE_ENTRIES) error("This EPUB contains too many files")
                 if (entry.isDirectory) continue
                 val name = entry.name.replace('\\', '/')
                 if (name.contains("..")) continue
@@ -36,7 +43,18 @@ object EpubParser {
                 if (!out.canonicalPath.startsWith(root)) continue
                 out.parentFile?.mkdirs()
                 zip.getInputStream(entry).use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
+                    out.outputStream().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            expandedBytes += count
+                            if (expandedBytes > MAX_EXPANDED_BYTES) {
+                                error("This EPUB expands beyond the 512 MB import limit")
+                            }
+                            output.write(buffer, 0, count)
+                        }
+                    }
                 }
             }
         }
