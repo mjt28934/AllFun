@@ -93,7 +93,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.12.0](https://github.com/mjt28934/AllFun/releases/tag/v0.12.0) — `AllFun-0.12.0-release.apk`, SHA-256 `925f13f3c34ad46490b32abe81b2b118433256eba2d97d9c99b86cb711b341a3` |
-| Current release | Update after v0.12.3 publication |
+| Current release | [v0.12.3](https://github.com/mjt28934/AllFun/releases/tag/v0.12.3) — `AllFun-0.12.3-release.apk`, 62,031,229 bytes, SHA-256 `a9a80629ccef4fc152efaad289d4e0adf33609df4571a1ede29171ba75fd3d87` |
 | Version | `0.12.3` (versionCode 1203) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
