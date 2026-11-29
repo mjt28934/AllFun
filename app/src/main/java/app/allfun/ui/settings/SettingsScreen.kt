@@ -96,6 +96,7 @@ import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
+import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.AppTopBar
@@ -150,6 +151,7 @@ fun SettingsScreen(
     val vm = rememberViewModel { SettingsViewModel(container) }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val storage by vm.storage.collectAsStateWithLifecycle()
+    val storageReport by vm.storageReport.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
@@ -199,6 +201,7 @@ fun SettingsScreen(
                 vm = vm,
                 settings = settings,
                 storage = storage,
+                storageReport = storageReport,
                 busy = busy,
                 onBack = { page = null },
                 onOpenDownloads = onOpenDownloads,
@@ -460,6 +463,7 @@ private fun SettingsPageContent(
     vm: SettingsViewModel,
     settings: Settings,
     storage: SettingsViewModel.StorageStats?,
+    storageReport: app.allfun.data.download.StorageReport?,
     busy: String?,
     onBack: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -469,6 +473,7 @@ private fun SettingsPageContent(
 ) {
     val uriHandler = LocalUriHandler.current
     var builtWithExpanded by rememberSaveable { mutableStateOf(false) }
+    var storageAction by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(bottom = 32.dp)
@@ -771,6 +776,71 @@ private fun SettingsPageContent(
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))
                         StatRow("Total", SettingsViewModel.formatBytes(stats.totalBytes))
                     }
+                    val report = storageReport
+                    if (report != null) {
+                        Spacer(Modifier.height(14.dp))
+                        Overline("Downloads on disk")
+                        Spacer(Modifier.height(6.dp))
+                        if (report.entries.isEmpty()) {
+                            Text(
+                                text = "No completed downloads are stored on this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AllFun.colors.textSecondary
+                            )
+                        } else {
+                            report.entries.take(8).forEach { entry ->
+                                StatRow(
+                                    "${entry.title} · ${entry.files} " +
+                                        (if (entry.files == 1) "file" else "files"),
+                                    SettingsViewModel.formatBytes(entry.bytes)
+                                )
+                            }
+                        }
+                        if (report.orphanFiles > 0) {
+                            StatRow(
+                                "${report.orphanFiles} orphaned " +
+                                    (if (report.orphanFiles == 1) "file" else "files"),
+                                SettingsViewModel.formatBytes(report.orphanBytes)
+                            )
+                        }
+                        if (report.partialFiles > 0) {
+                            StatRow(
+                                "${report.partialFiles} partial " +
+                                    (if (report.partialFiles == 1) "file" else "files") +
+                                    " from failed downloads",
+                                SettingsViewModel.formatBytes(report.partialBytes)
+                            )
+                        }
+                        if (report.unsafeRows > 0) {
+                            Text(
+                                text = "${report.unsafeRows} queue row(s) point outside " +
+                                    "AllFun's downloads folder and were not touched.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = AllFun.colors.danger
+                            )
+                        }
+                        if (report.hasCleanup) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (report.orphanFiles > 0) {
+                                    AllFunButton(
+                                        text = "Clean orphaned files",
+                                        onClick = { storageAction = "orphans" },
+                                        variant = AllFunButtonVariant.SECONDARY,
+                                        enabled = busy == null
+                                    )
+                                }
+                                if (report.partialFiles > 0) {
+                                    AllFunButton(
+                                        text = "Remove failed downloads",
+                                        onClick = { storageAction = "partials" },
+                                        variant = AllFunButtonVariant.SECONDARY,
+                                        enabled = busy == null
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         AllFunButton(
@@ -808,9 +878,9 @@ private fun SettingsPageContent(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "HTTPS protects source traffic. AllFun still supports HTTP-only " +
-                            "servers and addons; choose the unencrypted connection only on a " +
-                            "network you trust.",
+                        text = "AllFun requires HTTPS. Plain HTTP is refused for remote " +
+                            "servers; only loopback and the Android emulator host may use it. " +
+                            "Enable HTTPS on a LAN Jellyfin or Stremio server before adding it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AllFun.colors.danger
                     )
@@ -920,6 +990,33 @@ private fun SettingsPageContent(
                 }
             }
         }
+    }
+
+    when (storageAction) {
+        "orphans" -> AllFunDialog(
+            title = "Clean orphaned files?",
+            message = "These files are inside AllFun's downloads folder but no download " +
+                "references them. Completed downloads and your library are not touched.",
+            confirmLabel = "Remove files",
+            destructive = true,
+            onConfirm = {
+                storageAction = null
+                vm.cleanOrphanDownloads()
+            },
+            onDismiss = { storageAction = null }
+        )
+        "partials" -> AllFunDialog(
+            title = "Remove failed downloads?",
+            message = "This deletes the failed or cancelled queue entries and their partial " +
+                "files. Completed downloads stay available offline.",
+            confirmLabel = "Remove",
+            destructive = true,
+            onConfirm = {
+                storageAction = null
+                vm.removeStalePartials()
+            },
+            onDismiss = { storageAction = null }
+        )
     }
 }
 

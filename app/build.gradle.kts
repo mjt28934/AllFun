@@ -23,9 +23,9 @@ val keystoreProperties = Properties().apply {
 // matches the release it is published under. Local builds use the defaults below.
 val appVersionName = (project.findProperty("appVersionName") as String?)
     ?.removePrefix("v")
-    ?: "0.12.3"
+    ?: "0.12.4"
 val appVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull()
-    ?: 1203
+    ?: 1204
 
 android {
     namespace = "app.allfun"
@@ -86,6 +86,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
@@ -94,6 +98,11 @@ android {
             "META-INF/versions/9/module-info.class"
         )
     }
+}
+
+ksp {
+    // Commit the schema so every future migration has a checked-in starting point.
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 kotlin {
@@ -168,6 +177,8 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    // Background playback and the system media notification/controls.
+    implementation("androidx.media3:media3-session:1.5.1")
 
     // Torrent-only Stremio streams: libtorrent session with sequential piece
     // prioritisation. The Android native libraries ship as JNI jars, so the APK grows
@@ -175,4 +186,6 @@ dependencies {
     implementation("com.github.TorrentStream:TorrentStream-Android:3.0.0")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

@@ -9,6 +9,7 @@ import app.allfun.data.model.MediaKind
 import app.allfun.data.source.SourceIds
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
+import app.allfun.data.reading.TextAnchor
 import app.allfun.data.settings.NovelTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -132,6 +133,7 @@ class NovelReaderViewModel(
                 if (!downloaded.isNullOrBlank()) {
                     val looksLikeMarkup = downloaded.trimStart().startsWith("<")
                     if (!isCurrent(chapter)) return@launch
+                    refineRestoreFromQuote(downloaded)
                     _state.update {
                         it.copy(
                             chapterHtml = htmlDocument(chapter.title, downloaded, looksLikeMarkup),
@@ -146,6 +148,7 @@ class NovelReaderViewModel(
                     val uri = container.bookImporter.chapterUri(mediaId, href)
                     val html = container.bookImporter.chapterHtml(mediaId, href)
                     if (!isCurrent(chapter)) return@launch
+                    refineRestoreFromQuote(html ?: "")
                     _state.update {
                         it.copy(chapterUri = uri, chapterHtml = html, loading = false)
                     }
@@ -160,6 +163,7 @@ class NovelReaderViewModel(
                     if (text.isNullOrBlank()) {
                         error("This chapter returned no text. The site may need a browser.")
                     }
+                    refineRestoreFromQuote(text.orEmpty())
                     _state.update {
                         it.copy(
                             chapterHtml = htmlDocument(chapter.title, text.orEmpty(), body != null),
@@ -193,6 +197,23 @@ class NovelReaderViewModel(
         val value = pendingRestore
         pendingRestore = 0f
         return value
+    }
+
+    /**
+     * A saved quote is the stable anchor: when the provider has re-published the chapter
+     * with extra text, the stored permille points at the wrong paragraph. Locate the
+     * quote in the text we actually loaded and fall back to the stored position when it
+     * is gone.
+     */
+    private fun refineRestoreFromQuote(chapterText: String) {
+        val quote = pendingRestoreQuote ?: return
+        if (chapterText.isBlank()) return
+        val stored = (pendingRestore * 1000f).toInt().coerceIn(0, 1000)
+        pendingRestore = TextAnchor.resolve(
+            quote,
+            TextAnchor.plainText(chapterText),
+            stored
+        ) / 1000f
     }
 
     fun consumeRestoreQuote(): String? = pendingRestoreQuote.also { pendingRestoreQuote = null }

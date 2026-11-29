@@ -14,6 +14,7 @@ import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
+import app.allfun.data.security.SecretStore
 import app.allfun.data.net.arr
 import app.allfun.data.net.obj
 import app.allfun.data.net.str
@@ -50,7 +51,8 @@ class SourceHub(
     private val episodeDao: EpisodeDao,
     private val sourceDao: SourceDao,
     private val extensions: ExtensionManager,
-    private val novelHost: NovelPluginHost
+    private val novelHost: NovelPluginHost,
+    private val secrets: SecretStore
 ) {
     private val appContext = context.applicationContext
 
@@ -89,7 +91,7 @@ class SourceHub(
         }.getOrNull()
         return when (kind) {
             "stremio" -> StremioSource(entity, http)
-            "jellyfin" -> JellyfinSource(entity, http)
+            "jellyfin" -> JellyfinSource(entity, http, secrets)
             "lnreader" -> {
                 val config = runCatching {
                     Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject
@@ -427,6 +429,7 @@ class SourceHub(
     /** Installs a Stremio addon from its manifest URL (or the addon's base URL). */
     suspend fun addStremio(rawUrl: String): Result<SourceEntity> = runCatching {
         val base = normalize(rawUrl)
+        http.policy?.requireAllowed(base)
         val manifest = http.getJson("$base/manifest.json").jsonObject
         val name = manifest.str("name") ?: error("That addon has no manifest name")
         val catalogs = manifest.arr("catalogs").orEmpty()
@@ -477,6 +480,7 @@ class SourceHub(
         password: String
     ): Result<SourceEntity> = runCatching {
         val base = normalize(rawUrl)
+        http.policy?.requireAllowed(base)
         val authHeader =
             """MediaBrowser Client="AllFun", Device="Android", DeviceId="allfun-android", Version="${BuildConfig.VERSION_NAME}""""
         val body = buildJsonObject {
@@ -499,7 +503,7 @@ class SourceHub(
         val config = buildJsonObject {
             put("kind", "jellyfin")
             put("base", base)
-            put("token", token)
+            put("token", secrets.seal(token))
             put("userId", userId)
         }.toString()
 

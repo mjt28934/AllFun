@@ -87,6 +87,7 @@ import app.allfun.ui.category.CategoryScreen
 import app.allfun.ui.detail.DetailScreen
 import app.allfun.ui.extensions.ExtensionsScreen
 import app.allfun.ui.library.LibraryScreen
+import app.allfun.ui.library.ReadingActivityScreen
 import app.allfun.ui.player.PlayerScreen
 import app.allfun.ui.reader.MangaReaderScreen
 import app.allfun.ui.reader.NovelReaderScreen
@@ -104,6 +105,7 @@ object Routes {
     const val BOOKS = "books"
     const val MANGA = "manga-library"
     const val LIBRARY = "library"
+    const val READING = "reading"
     const val SETTINGS = "settings"
     const val EXTENSIONS = "extensions?category={category}"
     const val UPDATES = "updates"
@@ -412,7 +414,23 @@ fun AllFunRoot(container: AppContainer) {
                     LibraryScreen(
                         container = container,
                         onOpenMedia = { nav.navigate(Routes.detail(it)) },
-                        onBrowse = { nav.navigate(Routes.extensions()) }
+                        onBrowse = { nav.navigate(Routes.extensions()) },
+                        onOpenActivity = { nav.navigate(Routes.READING) }
+                    )
+                }
+
+                composable(Routes.READING) {
+                    ReadingActivityScreen(
+                        container = container,
+                        onBack = { nav.popBackStack() },
+                        onOpen = { mediaId, kind, episodeId ->
+                            val route = when {
+                                kind.isVideo -> Routes.player(mediaId, episodeId)
+                                kind == MediaKind.MANGA -> Routes.manga(mediaId, episodeId)
+                                else -> Routes.novel(mediaId, episodeId)
+                            }
+                            nav.navigate(route)
+                        }
                     )
                 }
 

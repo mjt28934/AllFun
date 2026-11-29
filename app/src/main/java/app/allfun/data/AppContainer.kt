@@ -11,9 +11,11 @@ import app.allfun.data.extension.ExtensionRepository
 import app.allfun.data.extension.NovelPluginHost
 import app.allfun.data.importer.BookImporter
 import app.allfun.data.net.Http
+import app.allfun.data.net.NetworkPolicy
 import app.allfun.data.repo.LibraryRepository
 import app.allfun.data.repo.ProgressRepository
 import app.allfun.data.repo.SourceRepository
+import app.allfun.data.security.SecretStore
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
 import app.allfun.data.torrent.TorrentEngine
@@ -52,8 +54,12 @@ class AppContainer(context: Context) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database = AppDatabase.build(app)
-    val http = Http()
+    /** Default-deny HTTP policy shared by every OkHttp client the app derives. */
+    val networkPolicy = NetworkPolicy(app)
+    val http = Http(policy = networkPolicy)
     val settings = SettingsStore(app)
+    /** Jellyfin tokens are sealed with an Android Keystore key before hitting Room. */
+    val secrets = SecretStore.android(app)
 
     /** Scratch space for repository downloads; cleaned up immediately after install. */
     val cacheDir: File = app.cacheDir
@@ -63,6 +69,7 @@ class AppContainer(context: Context) {
 
     /** JSON export/import of settings, repositories, library and progress. */
     val backups = BackupManager(
+        database = database,
         mediaDao = database.mediaDao(),
         episodeDao = database.episodeDao(),
         progressDao = database.progressDao(),
@@ -108,7 +115,8 @@ class AppContainer(context: Context) {
             episodeDao = database.episodeDao(),
             sourceDao = database.sourceDao(),
             extensions = extensions,
-            novelHost = novelHost
+            novelHost = novelHost,
+            secrets = secrets
         )
         content = ContentRepository(
             sourceHub = sourceHub,

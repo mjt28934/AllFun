@@ -40,7 +40,6 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +51,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
@@ -95,7 +93,9 @@ import app.allfun.data.settings.RepositoryKind
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
+import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunTabs
+import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
@@ -406,38 +406,27 @@ fun ExtensionsScreen(
     }
 
     if (pendingRemove != null) {
-        AlertDialog(
-            onDismissRequest = { pendingRemoveKey = null },
-            title = { Text("Remove ${pendingRemove.name}?") },
-            text = {
-                Text(
-                    when (pendingRemove.kind) {
-                        ExtensionKind.MANGA, ExtensionKind.NOVEL ->
-                            "The extension file is deleted. Titles already in your library stay on " +
-                                "the shelf, but their chapters and pages cannot load until you " +
-                                "install the extension again."
-                        ExtensionKind.STREMIO ->
-                            "The addon is removed from Browse. Library entries from it stay, but " +
-                                "streams cannot load until you add it again."
-                        ExtensionKind.JELLYFIN ->
-                            "The server connection and its stored token are removed. Library " +
-                                "entries stay, but playback stops working until you reconnect."
-                    }
-                )
+        AllFunDialog(
+            title = "Remove ${pendingRemove.name}?",
+            message = when (pendingRemove.kind) {
+                ExtensionKind.MANGA, ExtensionKind.NOVEL ->
+                    "The extension file is deleted. Titles already in your library stay on " +
+                        "the shelf, but their chapters and pages cannot load until you " +
+                        "install the extension again."
+                ExtensionKind.STREMIO ->
+                    "The addon is removed from Browse. Library entries from it stay, but " +
+                        "streams cannot load until you add it again."
+                ExtensionKind.JELLYFIN ->
+                    "The server connection and its stored token are removed. Library " +
+                        "entries stay, but playback stops working until you reconnect."
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.uninstall(pendingRemove)
-                        pendingRemoveKey = null
-                    }
-                ) {
-                    Text("Remove", color = AllFun.colors.danger)
-                }
+            confirmLabel = "Remove",
+            destructive = true,
+            onConfirm = {
+                vm.uninstall(pendingRemove)
+                pendingRemoveKey = null
             },
-            dismissButton = {
-                TextButton(onClick = { pendingRemoveKey = null }) { Text("Cancel") }
-            }
+            onDismiss = { pendingRemoveKey = null }
         )
     }
 }
@@ -1449,80 +1438,61 @@ private fun AddRepositoryDialog(
     var url by remember { mutableStateOf("") }
     var showTechnical by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = { if (!adding) onDismiss() },
-        title = { Text("Add repository") },
-        text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RepositoryKind.entries.forEach { option ->
-                        AllFunChip(
-                            label = when (option) {
-                                RepositoryKind.MANGA -> "Manga"
-                                RepositoryKind.NOVEL -> "Novel"
-                            },
-                            selected = kind == option,
-                            onClick = { kind = option }
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Index URL") },
-                    placeholder = {
-                        Text(
-                            if (kind == RepositoryKind.MANGA) {
-                                "https://example.com/index.json"
-                            } else {
-                                "https://example.com/plugins.min.json"
-                            }
-                        )
+    AllFunDialog(
+        title = "Add repository",
+        confirmLabel = if (adding) "Checking…" else "Add",
+        onConfirm = if (adding || url.isBlank()) null else ({ onConfirm(kind, url) }),
+        onDismiss = { if (!adding) onDismiss() }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RepositoryKind.entries.forEach { option ->
+                AllFunChip(
+                    label = when (option) {
+                        RepositoryKind.MANGA -> "Manga"
+                        RepositoryKind.NOVEL -> "Novel"
                     },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    selected = kind == option,
+                    onClick = { kind = option }
                 )
-                if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = error.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AllFun.colors.danger
-                    )
-                    if (!error.technical.isNullOrBlank()) {
-                        TextButton(onClick = { showTechnical = !showTechnical }) {
-                            Text(if (showTechnical) "Hide technical details" else "Technical details")
-                        }
-                        if (showTechnical) {
-                            Text(
-                                text = error.technical,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AllFun.colors.textSecondary
-                            )
-                        }
-                    }
-                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(kind, url) },
-                enabled = !adding && url.isNotBlank()
-            ) {
-                if (adding) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Checking")
-                } else {
-                    Text("Add")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !adding) { Text("Cancel") }
         }
-    )
+        Spacer(Modifier.height(12.dp))
+        AllFunTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = "Index URL",
+            placeholder = if (kind == RepositoryKind.MANGA) {
+                "https://example.com/index.json"
+            } else {
+                "https://example.com/plugins.min.json"
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (adding) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = error.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = AllFun.colors.danger
+            )
+            if (!error.technical.isNullOrBlank()) {
+                TextButton(onClick = { showTechnical = !showTechnical }) {
+                    Text(if (showTechnical) "Hide technical details" else "Technical details")
+                }
+                if (showTechnical) {
+                    Text(
+                        text = error.technical,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AllFun.colors.textSecondary
+                    )
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1536,66 +1506,46 @@ private fun AddStremioDialog(
     var url by remember { mutableStateOf("") }
     var showTechnical by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = { if (!adding) onDismiss() },
-        title = { Text("Install Stremio addon") },
-        text = {
-            Column {
-                Text(
-                    text = "Enter the addon's manifest URL, for example a Stremio addon " +
-                        "page's Install link, or the addon's base URL.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AllFun.colors.textSecondary
-                )
-                Spacer(Modifier.height(10.dp))
-                OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    label = { Text("Addon URL") },
-                    placeholder = { Text("https://addon.example.com/manifest.json") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (error != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = error.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AllFun.colors.danger
-                    )
-                    if (!error.technical.isNullOrBlank()) {
-                        TextButton(onClick = { showTechnical = !showTechnical }) {
-                            Text(if (showTechnical) "Hide technical details" else "Technical details")
-                        }
-                        if (showTechnical) {
-                            Text(
-                                text = error.technical,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = AllFun.colors.textSecondary
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(url) },
-                enabled = !adding && url.isNotBlank()
-            ) {
-                if (adding) {
-                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Checking")
-                } else {
-                    Text("Install")
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !adding) { Text("Cancel") }
+    AllFunDialog(
+        title = "Install Stremio addon",
+        message = "Enter the addon's manifest URL, for example a Stremio addon page's " +
+            "Install link, or the addon's base URL.",
+        confirmLabel = if (adding) "Checking…" else "Install",
+        onConfirm = if (adding || url.isBlank()) null else ({ onConfirm(url) }),
+        onDismiss = { if (!adding) onDismiss() }
+    ) {
+        AllFunTextField(
+            value = url,
+            onValueChange = { url = it },
+            label = "Addon URL",
+            placeholder = "https://addon.example.com/manifest.json",
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (adding) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth())
         }
-    )
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = error.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = AllFun.colors.danger
+            )
+            if (!error.technical.isNullOrBlank()) {
+                TextButton(onClick = { showTechnical = !showTechnical }) {
+                    Text(if (showTechnical) "Hide technical details" else "Technical details")
+                }
+                if (showTechnical) {
+                    Text(
+                        text = error.technical,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AllFun.colors.textSecondary
+                    )
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

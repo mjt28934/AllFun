@@ -340,7 +340,9 @@ class DownloadManager(
         running.remove(key)?.cancelAndJoin()
         val row = dao.all().firstOrNull { it.key == key } ?: return
         deleteFiles(row)
-        if (row.kind.isVideo) row.path?.let { torrentDownloads.discardPartial(File(it)) }
+        if (row.kind.isVideo) {
+            StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
+        }
         dao.update(
             key = key,
             status = DownloadStatus.CANCELED,
@@ -396,7 +398,9 @@ class DownloadManager(
         running.remove(key)?.cancelAndJoin()
         val row = dao.all().firstOrNull { it.key == key } ?: return
         deleteFiles(row)
-        if (row.kind.isVideo) row.path?.let { torrentDownloads.discardPartial(File(it)) }
+        if (row.kind.isVideo) {
+            StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
+        }
         dao.delete(key)
     }
 
@@ -415,6 +419,49 @@ class DownloadManager(
         val saved = root.takeIf { it.exists() }
             ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
         return saved + torrentDownloads.stagedBytes()
+    }
+
+    /** Per-title usage plus orphan/partial detection, reconciled against the queue rows. */
+    suspend fun storageReport(): StorageReport = StorageInspector.inspect(root, dao.all())
+
+    /**
+     * Deletes files under the downloads directory that no queue row references. Returns
+     * the bytes freed. The caller confirms with the user first.
+     */
+    suspend fun cleanupOrphans(): Long {
+        val orphans = StorageInspector.orphanFiles(root, dao.all())
+        val freed = orphans.sumOf { it.length() }
+        orphans.forEach { runCatching { it.delete() } }
+        pruneEmptyDirectories()
+        return freed
+    }
+
+    /**
+     * Drops failed/cancelled rows and their partial files, so a long queue cannot keep
+     * half-downloaded chapters forever. Completed downloads are never touched.
+     */
+    suspend fun removeStalePartials(): Int {
+        val stale = dao.all().filter {
+            it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
+        }
+        stale.forEach { row ->
+            deleteFiles(row)
+            if (row.kind.isVideo) {
+                StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
+            }
+            dao.delete(row.key)
+        }
+        pruneEmptyDirectories()
+        return stale.size
+    }
+
+    private fun pruneEmptyDirectories() {
+        val rootDir = runCatching { root.canonicalFile }.getOrNull() ?: return
+        runCatching {
+            rootDir.walkBottomUp()
+                .filter { it != rootDir && it.isDirectory && it.listFiles()?.isEmpty() == true }
+                .forEach { it.delete() }
+        }
     }
 
     // ------------------------------------------------------------------ offline reads
@@ -794,7 +841,10 @@ class DownloadManager(
     }
 
     private fun deleteFiles(row: DownloadEntity) {
-        val path = row.path?.let(::File) ?: return
+        // A row's path comes from the database, which is not a trust boundary. Only
+        // delete inside the app's own downloads directory; a corrupted/imported path
+        // must never turn "remove download" into an arbitrary file delete.
+        val path = StorageInspector.ownedPath(root, row.path) ?: return
         runCatching {
             if (path.isDirectory) path.deleteRecursively() else path.delete()
         }

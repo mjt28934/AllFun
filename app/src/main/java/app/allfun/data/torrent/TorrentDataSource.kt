@@ -8,6 +8,9 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import app.allfun.data.net.NetworkPolicy
 import androidx.media3.datasource.TransferListener
 import java.io.IOException
 import java.io.InputStream
@@ -119,10 +122,46 @@ class TorrentDataSource(
 class TorrentDataSourceFactory(
     private val context: Context,
     private val engine: TorrentEngine,
-    private val httpFactory: DefaultHttpDataSource.Factory
+    private val httpFactory: HttpDataSource.Factory,
+    private val policy: NetworkPolicy? = null
 ) : DataSource.Factory {
-    override fun createDataSource(): DataSource = TorrentDataSource(
-        DefaultDataSource.Factory(context, httpFactory).createDataSource(),
-        engine
-    )
+    override fun createDataSource(): DataSource {
+        val upstream = DefaultDataSource.Factory(context, httpFactory)
+        // Media3 opens its own sockets for HTTP(S) playback and subtitles, so the
+        // OkHttp interceptor never sees them. Validate the URI here instead.
+        val guarded = if (policy == null) {
+            upstream
+        } else {
+            ResolvingDataSource.Factory(upstream) { spec ->
+                val scheme = spec.uri.scheme?.lowercase()
+                if (scheme == "http" || scheme == "https") {
+                    policy.requireAllowed(spec.uri.toString())
+                }
+                spec
+            }
+        }
+        return TorrentDataSource(guarded.createDataSource(), engine)
+    }
+}
+
+/**
+ * An HTTP factory whose request headers are read when each source is created. The
+ * playback service outlives the screen that chose the stream, so per-stream Referer,
+ * User-Agent and authorization headers are published through [headers] instead of being
+ * frozen into a factory at screen creation time.
+ */
+@UnstableApi
+class DynamicHeadersFactory(
+    private val headers: () -> Map<String, String>
+) : HttpDataSource.Factory {
+
+    override fun createDataSource(): HttpDataSource =
+        DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setDefaultRequestProperties(headers())
+            .createDataSource()
+
+    override fun setDefaultRequestProperties(
+        defaultRequestProperties: Map<String, String>
+    ): HttpDataSource.Factory = this
 }

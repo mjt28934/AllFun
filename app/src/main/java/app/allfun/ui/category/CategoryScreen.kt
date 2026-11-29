@@ -177,6 +177,7 @@ fun CategoryScreen(
     val vm = rememberViewModel(key = category.name) { CategoryViewModel(category, container) }
     val state by vm.state.collectAsStateWithLifecycle()
     val libraryRows by vm.libraryRows.collectAsStateWithLifecycle()
+    val continueRows by vm.continueRows.collectAsStateWithLifecycle()
     val downloadedMedia by vm.downloadedMedia.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val searchFocus = remember { FocusRequester() }
@@ -344,6 +345,7 @@ fun CategoryScreen(
                         state = state,
                         favorites = favorites,
                         watchlist = watchlist,
+                        continueRows = continueRows,
                         visibleItems = visibleItems,
                         downloadedMedia = downloadedMedia,
                         unmatched = issues,
@@ -733,6 +735,7 @@ private fun CategorySections(
     state: CategoryViewModel.UiState,
     favorites: List<LibraryRow>,
     watchlist: List<LibraryRow>,
+    continueRows: List<app.allfun.data.db.ContinueRow>,
     visibleItems: List<ContentItem>,
     downloadedMedia: Set<String>,
     unmatched: List<ProviderStatus>,
@@ -765,6 +768,51 @@ private fun CategorySections(
                 onRefresh = onRetry,
                 onManageExtensions = onManageExtensions
             )
+        }
+
+        item(span = { GridItemSpan(maxLineSpan) }, key = "provider-identity") {
+            ProviderIdentityRow(
+                statuses = state.feed?.statuses.orEmpty(),
+                onManageExtensions = onManageExtensions
+            )
+        }
+
+        // Issues belong at the top: a source that failed is the reason the grid is
+        // shorter than expected, and burying that below hundreds of cards hid it.
+        if (unmatched.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "issues-top") {
+                ProviderIssueSection(
+                    unmatched = unmatched,
+                    expanded = statusExpanded,
+                    onToggle = onToggleStatuses,
+                    onRetry = onRetry,
+                    onManageExtensions = onManageExtensions
+                )
+            }
+        }
+
+        if (continueRows.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "continue-header") {
+                SectionHeader(
+                    title = "Continue",
+                    subtitle = if (category.isVideo) {
+                        "Pick up where you stopped watching"
+                    } else {
+                        "Pick up where you stopped reading"
+                    }
+                )
+            }
+            items(continueRows.take(LIBRARY_PREVIEW), key = { "continue:" + it.media.id }) { row ->
+                MediaCard(
+                    media = row.media,
+                    progress = row.fraction,
+                    onClick = { onOpenLibraryMedia(row.media.id) },
+                    fillWidth = true,
+                    modifier = Modifier
+                        .staggeredReveal(0)
+                        .animateItem()
+                )
+            }
         }
 
         if (state.feed?.sources.isNullOrEmpty()) {
@@ -869,17 +917,45 @@ private fun CategorySections(
         item(span = { GridItemSpan(maxLineSpan) }, key = "footer") {
             CategoryGridFooter(category, state, onLoadMore)
         }
+    }
+}
 
-        if (unmatched.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "issues") {
-                ProviderIssueSection(
-                    unmatched = unmatched,
-                    expanded = statusExpanded,
-                    onToggle = onToggleStatuses,
-                    onRetry = onRetry,
-                    onManageExtensions = onManageExtensions
+/**
+ * Provider shelf identity: which source supplied the grid, how many titles it returned,
+ * and whether it is healthy. This is the answer to "why am I seeing these titles?".
+ */
+@Composable
+private fun ProviderIdentityRow(
+    statuses: List<ProviderStatus>,
+    onManageExtensions: () -> Unit
+) {
+    if (statuses.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+        Overline("Sources in this shelf")
+        Spacer(Modifier.height(6.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(statuses, key = { it.sourceId }) { status ->
+                val healthy = status.available && status.itemCount > 0
+                val label = buildString {
+                    append(status.sourceName)
+                    if (status.itemCount > 0) append(" · ${status.itemCount}")
+                    if (!status.available) append(" · issue")
+                }
+                AllFunChip(
+                    label = label,
+                    selected = !healthy,
+                    onClick = onManageExtensions
                 )
             }
+        }
+        if (statuses.any { !it.available }) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${statuses.count { !it.available }} of ${statuses.size} sources " +
+                    "could not be read. Details are below the shelf heading.",
+                style = MaterialTheme.typography.labelSmall,
+                color = AllFun.colors.danger
+            )
         }
     }
 }

@@ -23,12 +23,23 @@ class InvalidResponseException(
 ) : IOException(message)
 
 class Http(
-    val client: OkHttpClient = OkHttpClient.Builder()
+    /** Optional runtime policy. Production always passes one; tests may omit it. */
+    val policy: NetworkPolicy? = null,
+    baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 ) {
+    val client: OkHttpClient = baseClient.newBuilder().apply {
+        policy?.let { guard ->
+            // Application interceptors see the original request; network interceptors
+            // run for every redirect hop, so a permitted host cannot bounce to HTTP.
+            addInterceptor(NetworkPolicyInterceptor(guard))
+            addNetworkInterceptor(NetworkPolicyInterceptor(guard))
+        }
+    }.build()
+
     val json = Json {
         ignoreUnknownKeys = true
         isLenient = true

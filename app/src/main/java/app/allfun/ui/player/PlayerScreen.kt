@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material3.Button
@@ -76,20 +77,24 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.media3.ui.PlayerView
 import app.allfun.data.AppContainer
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.settings.Settings
-import app.allfun.data.torrent.TorrentDataSourceFactory
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.ComponentName
+import android.os.Build
+import android.util.Rational
+import androidx.activity.compose.BackHandler
+import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -110,15 +115,88 @@ fun PlayerScreen(
     val autoPlayNext = rememberUpdatedState(settings.autoPlayNext)
     val context = LocalContext.current
     val view = LocalView.current
+    val activity = context as? androidx.activity.ComponentActivity
+    val isInPip = remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
 
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    fun pipParams(autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+        runCatching {
+            val rect = android.graphics.Rect()
+            if (view.getGlobalVisibleRect(rect) && !rect.isEmpty) {
+                builder.setSourceRectHint(rect)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
+    }
+
+    fun enterPip() {
+        val host = activity ?: return
+        runCatching { host.enterPictureInPictureMode(pipParams(autoEnter = false)) }
+    }
+
+    DisposableEffect(activity) {
+        if (activity == null) return@DisposableEffect onDispose { }
+        val listener = androidx.core.util.Consumer<androidx.core.app.PictureInPictureModeChangedInfo> {
+            isInPip.value = it.isInPictureInPictureMode
+        }
+        activity.addOnPictureInPictureModeChangedListener(listener)
+        onDispose { activity.removeOnPictureInPictureModeChangedListener(listener) }
+    }
+
+    // Back while something is playing shrinks into PiP instead of killing the video;
+    // back while paused leaves the player as before.
+
+    var player by remember { mutableStateOf<Player?>(null) }
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showTechnical by remember { mutableStateOf(false) }
+    var controller by remember { mutableStateOf<MediaController?>(null) }
+
+    // Connect to the process-wide session instead of building a throwaway player, so
+    // audio/video keeps going when the screen is backgrounded and the system media
+    // controls have something to talk to.
+    DisposableEffect(Unit) {
+        val token = SessionToken(
+            context,
+            ComponentName(context, PlaybackService::class.java)
+        )
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener(
+            {
+                controller = runCatching { future.get() }.getOrNull()
+            },
+            ContextCompat.getMainExecutor(context)
+        )
+        onDispose {
+            controller = null
+            MediaController.releaseFuture(future)
+        }
+    }
 
     // Custom controls, laid out like a desktop player: tap to toggle the chrome, and the
     // middle row keeps play/pause and the seek buttons one thumb-reach away.
     var controlsVisible by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(false) }
+
+    // Back while something is playing shrinks into PiP instead of killing the video;
+    // back while paused leaves the player as before.
+    BackHandler(enabled = isPlaying) {
+        enterPip()
+    }
+
+    // While a video is playing, the home gesture should shrink into PiP automatically;
+    // pausing disables it again so home behaves normally.
+    LaunchedEffect(activity, isPlaying, state.stream) {
+        val host = activity ?: return@LaunchedEffect
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                host.setPictureInPictureParams(pipParams(autoEnter = isPlaying))
+            }
+        }
+    }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var scrubbing by remember { mutableStateOf(false) }
@@ -135,27 +213,23 @@ fun PlayerScreen(
         view.keepScreenOn = true
         onDispose {
             view.keepScreenOn = false
-            vm.stopTorrentPlayback()
+            // Torrent playback is released by the ViewModel when the player route is
+            // left; releasing here would also kill audio when the activity is merely
+            // backgrounded.
         }
     }
 
-    DisposableEffect(state.stream) {
+    DisposableEffect(controller, state.stream) {
         val stream = state.stream
-        if (stream == null) {
+        val exo = controller
+        if (stream == null || exo == null) {
             onDispose { }
         } else {
             playbackError = null
-            val httpDataSource = DefaultHttpDataSource.Factory()
-                .setDefaultRequestProperties(stream.headers)
-                .setAllowCrossProtocolRedirects(true)
-            // content:// (SAF imports), file:// and http(s) keep the default resolver,
-            // while torrent:// reads come from the active libtorrent file. The factory
-            // routes each request by scheme so subtitles and Jellyfin headers still work.
-            val dataSource = TorrentDataSourceFactory(context, container.torrents, httpDataSource)
-            val exo = ExoPlayer.Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSource))
-                .build()
-            exo.addListener(object : Player.Listener {
+            // The service creates its data source after this, so publish the stream's
+            // Referer/User-Agent/authorization headers first.
+            PlaybackHeaders.current = stream.headers
+            val listener = object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
                     playbackError = buildString {
                         append(error.errorCodeName)
@@ -176,7 +250,8 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                 }
-            })
+            }
+            exo.addListener(listener)
             exo.setMediaItem(mediaItemFor(stream))
             exo.prepare()
             exo.seekTo(if (resumePlayback.value) state.startPositionMs else 0L)
@@ -184,7 +259,7 @@ fun PlayerScreen(
             player = exo
             onDispose {
                 vm.saveProgress(exo.currentPosition, exo.duration)
-                exo.release()
+                exo.removeListener(listener)
                 player = null
             }
         }
@@ -271,7 +346,8 @@ fun PlayerScreen(
                 }
         )
 
-        val chromeVisible = controlsVisible && state.error == null && playbackError == null
+        val chromeVisible = controlsVisible && !isInPip.value &&
+            state.error == null && playbackError == null
 
         AnimatedVisibility(
             visible = chromeVisible,
@@ -313,6 +389,19 @@ fun PlayerScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+                    if (activity != null &&
+                        activity.packageManager.hasSystemFeature(
+                            android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE
+                        )
+                    ) {
+                        IconButton(onClick = { enterPip() }) {
+                            Icon(
+                                Icons.Outlined.PictureInPictureAlt,
+                                contentDescription = "Play in picture-in-picture",
+                                tint = AllFun.colors.textPrimary
+                            )
+                        }
                     }
                     if (state.episodeCount > 1) {
                         IconButton(

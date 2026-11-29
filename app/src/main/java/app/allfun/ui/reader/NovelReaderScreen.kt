@@ -41,7 +41,6 @@ import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -53,7 +52,6 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -90,7 +88,9 @@ import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
+import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.ChapterPickerDialog
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.rememberViewModel
@@ -201,8 +201,24 @@ fun NovelReaderScreen(
                             val scheme = request.url.scheme?.lowercase()
                             if (localBook && request.url.host == "allfun.local") {
                                 val segments = request.url.pathSegments
-                                if (segments.size >= 3 && segments[0] == "books") {
-                                    val mediaId = segments[1]
+                                // Only the book this screen opened may be served. The id in
+                                // the URL is never trusted on its own: a chapter's markup
+                                // could otherwise ask for another book's files, and `..`
+                                // segments are rejected before they reach the filesystem.
+                                val requestedId = segments.getOrNull(1)
+                                val safePath = segments.drop(2).all { segment ->
+                                    segment.isNotEmpty() &&
+                                        segment != "." && segment != ".." &&
+                                        !segment.contains('/') &&
+                                        !segment.contains('\\') &&
+                                        !segment.contains('\u0000')
+                                }
+                                if (request.method == "GET" &&
+                                    segments.size >= 3 &&
+                                    segments[0] == "books" &&
+                                    requestedId == mediaId &&
+                                    safePath
+                                ) {
                                     val relativePath = segments.drop(2).joinToString("/")
                                     val file = container.bookImporter.resource(mediaId, relativePath)
                                     if (file != null) {
@@ -234,7 +250,10 @@ fun NovelReaderScreen(
                         ): Boolean {
                             val localBook = view.tag?.toString()?.startsWith("file:") == true
                             val scheme = request.url.scheme?.lowercase()
-                            return localBook && (scheme == "http" || scheme == "https")
+                            if (!localBook) return false
+                            // A local book may only navigate inside its own document.
+                            // Everything else (web, intent:, file:, content:) is blocked.
+                            return request.url.host != "allfun.local" || scheme != "https"
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
@@ -513,37 +532,33 @@ fun NovelReaderScreen(
     }
 
     if (showAddMark) {
-        AlertDialog(
-            onDismissRequest = { showAddMark = false },
-            title = { Text("Add reading note") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (selectedQuote.isNotBlank()) {
-                        Text(
-                            text = "“$selectedQuote”",
-                            color = AllFun.colors.textSecondary,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    OutlinedTextField(
-                        value = markNote,
-                        onValueChange = { markNote = it },
-                        label = { Text("Note (optional)") },
-                        minLines = 2,
-                        maxLines = 4
-                    )
-                }
+        AllFunDialog(
+            title = "Add reading note",
+            confirmLabel = "Save",
+            onConfirm = {
+                vm.saveMark(markNote, selectedQuote.takeIf(String::isNotBlank))
+                showAddMark = false
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.saveMark(markNote, selectedQuote.takeIf(String::isNotBlank))
-                    showAddMark = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showAddMark = false }) { Text("Cancel") } }
-        )
+            onDismiss = { showAddMark = false }
+        ) {
+            if (selectedQuote.isNotBlank()) {
+                Text(
+                    text = "“$selectedQuote”",
+                    color = AllFun.colors.textSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(10.dp))
+            }
+            AllFunTextField(
+                value = markNote,
+                onValueChange = { markNote = it },
+                label = "Note (optional)",
+                singleLine = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     DisposableEffect(Unit) {

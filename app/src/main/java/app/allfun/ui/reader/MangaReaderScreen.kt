@@ -119,6 +119,9 @@ import kotlin.math.roundToInt
 /** A tap this soon after scrolling stops is treated as the finger that stopped it. */
 private const val TAP_GRACE_MS = 180L
 
+/** Paged mode has one extra slot for the chapter-end card. */
+internal fun pagedPageCount(realPages: Int): Int = realPages.coerceAtLeast(0) + 1
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MangaReaderScreen(
@@ -215,6 +218,9 @@ fun MangaReaderScreen(
                         seekRequest = seekRequest,
                         onSeekHandled = { seekRequest = null },
                         onPageChanged = vm::onPageChanged,
+                        chapterTitle = state.currentEpisode?.title.orEmpty(),
+                        chapterIndex = state.episodeIndex,
+                        chapterCount = state.episodes.size,
                         hasPrevious = state.episodeIndex > 0,
                         hasNext = state.episodeIndex < state.episodes.lastIndex,
                         onPreviousChapter = vm::previousChapter,
@@ -771,6 +777,9 @@ private fun PagedPages(
     seekRequest: Int?,
     onSeekHandled: () -> Unit,
     onPageChanged: (Int) -> Unit,
+    chapterTitle: String,
+    chapterIndex: Int,
+    chapterCount: Int,
     hasPrevious: Boolean,
     hasNext: Boolean,
     onPreviousChapter: () -> Unit,
@@ -778,7 +787,9 @@ private fun PagedPages(
     onToggleChrome: () -> Unit,
     scope: kotlinx.coroutines.CoroutineScope
 ) {
-    val pagerState = rememberPagerState(initialPage = startPage) { pages.size }
+    // One extra page carries the chapter-end card, so paged mode has the same explicit
+    // boundary as vertical scrolling instead of silently refusing to advance.
+    val pagerState = rememberPagerState(initialPage = startPage) { pagedPageCount(pages.size) }
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -787,11 +798,12 @@ private fun PagedPages(
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.currentPage }
             .distinctUntilChanged()
-            .collect {
+            .collect { index ->
                 scale = 1f
                 offset = Offset.Zero
                 isZoomed = false
-                onPageChanged(it)
+                // The chapter-end card is not a page; never report it as reading progress.
+                if (index < pages.size) onPageChanged(index)
             }
     }
     LaunchedEffect(seekRequest) {
@@ -807,6 +819,25 @@ private fun PagedPages(
             userScrollEnabled = !isZoomed && scale <= 1.01f,
             modifier = Modifier.fillMaxSize()
         ) { index ->
+            if (index == pages.size) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(AllFun.colors.bg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ChapterEndCard(
+                        chapterTitle = chapterTitle,
+                        chapterIndex = chapterIndex,
+                        chapterCount = chapterCount,
+                        hasPrevious = hasPrevious,
+                        hasNext = hasNext,
+                        onPrevious = onPreviousChapter,
+                        onNext = onNextChapter
+                    )
+                }
+                return@HorizontalPager
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -869,8 +900,10 @@ private fun PagedPages(
             }
         }
 
-        // Only show tap zones when not zoomed
-        if (!isZoomed) {
+        // Only show tap zones when not zoomed and a real page is on screen. The
+        // chapter-end card has its own buttons; a full-screen tap overlay would swallow
+        // those taps.
+        if (!isZoomed && pagerState.currentPage < pages.size) {
             TapZoneOverlay(
                 rtl = rtl,
                 scope = scope,

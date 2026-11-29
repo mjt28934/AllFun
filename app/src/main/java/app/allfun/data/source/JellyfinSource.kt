@@ -8,6 +8,7 @@ import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
+import app.allfun.data.security.SecretStore
 import app.allfun.data.net.arr
 import app.allfun.data.net.int
 import app.allfun.data.net.long
@@ -21,7 +22,8 @@ import java.net.URLEncoder
 /** Talks to a Jellyfin server: browse, detail, episodes and direct-play streams. */
 class JellyfinSource(
     private val entity: SourceEntity,
-    private val http: Http
+    private val http: Http,
+    private val secrets: SecretStore
 ) : MediaSource() {
 
     override val id = entity.id
@@ -32,7 +34,7 @@ class JellyfinSource(
         val obj = Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject
         JellyfinConfig(
             base = (obj.str("base") ?: entity.baseUrl ?: "").trimEnd('/'),
-            token = obj.str("token").orEmpty(),
+            token = secrets.open(obj.str("token").orEmpty()),
             userId = obj.str("userId").orEmpty()
         )
     }.getOrNull()

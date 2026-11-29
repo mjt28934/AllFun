@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
 import app.allfun.data.content.CategoryFeed
 import app.allfun.data.content.ContentCategory
+import app.allfun.data.content.category
 import app.allfun.data.content.ContentItem
 import app.allfun.data.content.ProviderStatus
 import app.allfun.data.content.format
@@ -49,6 +50,15 @@ enum class CategorySort(val label: String, val shortLabel: String) {
 
 /** Four-digit year in a provider's card subtitle, e.g. Cinemeta's "2010–2015". */
 private val CARD_YEAR = Regex("""\b(19|20)\d{2}\b""")
+
+/**
+ * Continue rows for one category. Only titles already on the shelf count: a progress row
+ * can outlive an un-library'd preview, and "Continue" must never resurrect one.
+ */
+internal fun List<app.allfun.data.db.ContinueRow>.continueFor(
+    category: ContentCategory
+): List<app.allfun.data.db.ContinueRow> =
+    filter { it.media.inLibrary && it.media.kind.category() == category }
 
 /**
  * Hard ceiling on accumulated "Load more" results. Every page is a real provider round
@@ -224,6 +234,15 @@ class CategoryViewModel(
      * "Offline" without a per-card database query; a failed or running download does not
      * claim to be available offline.
      */
+    /**
+     * Titles with real saved progress in this category, newest first. Imported books are
+     * included because this query does not require an enabled `sources` row.
+     */
+    val continueRows: StateFlow<List<app.allfun.data.db.ContinueRow>> =
+        container.database.mediaDao().observeInProgress()
+            .map { rows -> rows.continueFor(category).take(10) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val downloadedMedia: StateFlow<Set<String>> = container.downloads.downloads
         .map { rows ->
             rows.filter { it.status == DownloadStatus.COMPLETED }

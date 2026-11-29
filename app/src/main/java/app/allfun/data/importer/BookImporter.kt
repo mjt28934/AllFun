@@ -100,35 +100,41 @@ class BookImporter(
         }
     }
 
-    fun chapterUri(mediaId: String, href: String): String =
-        "https://allfun.local/books/${Uri.encode(mediaId)}/${Uri.encode(href, "/")}"
+    fun chapterUri(mediaId: String, href: String): String {
+        require(BookPaths.isSafeMediaId(mediaId)) { "Invalid book id" }
+        return "https://allfun.local/books/${Uri.encode(mediaId)}/${Uri.encode(href, "/")}"
+    }
 
     fun chapterHtml(mediaId: String, href: String): String =
         chapterFile(mediaId, href).readText(Charsets.UTF_8)
 
-    fun resource(mediaId: String, relativePath: String): File? =
-        runCatching { chapterFile(mediaId, relativePath).takeIf { it.isFile } }.getOrNull()
-
-    private fun bookDir(mediaId: String) = File(context.filesDir, "books/$mediaId")
-
-    private fun chapterFile(mediaId: String, href: String): File {
-        val root = bookDir(mediaId).canonicalFile
-        val file = File(root, href).canonicalFile
-        require(file.path.startsWith(root.path + File.separator)) { "Invalid EPUB resource path" }
-        return file
+    /**
+     * Serves one file for the open book. The id is checked against the same strict
+     * pattern used at import time, so a crafted URL cannot walk out of `filesDir/books`.
+     */
+    fun resource(mediaId: String, relativePath: String): File? {
+        if (!BookPaths.isSafeMediaId(mediaId)) return null
+        val dir = runCatching { BookPaths.bookDir(booksRoot, mediaId) }.getOrNull() ?: return null
+        return BookPaths.resolve(dir, relativePath)
     }
+
+    private val booksRoot: File
+        get() = File(context.filesDir, "books")
+
+    private fun bookDir(mediaId: String) = BookPaths.bookDir(booksRoot, mediaId)
+
+    private fun chapterFile(mediaId: String, href: String): File =
+        BookPaths.resolve(bookDir(mediaId), href) ?: error("Invalid EPUB resource path")
 
     private companion object {
         const val MAX_COMPRESSED_BYTES = 256L * 1024 * 1024
     }
 
     private fun sanitizeChapters(mediaId: String, hrefs: List<String>) {
-        val root = bookDir(mediaId).canonicalFile
+        val root = bookDir(mediaId)
         hrefs.forEach { href ->
-            val file = File(root, href).canonicalFile
-            require(file.path.startsWith(root.path + File.separator) && file.isFile) {
-                "This EPUB contains an invalid chapter path"
-            }
+            val file = BookPaths.resolve(root, href)
+                ?: error("This EPUB contains an invalid chapter path")
             val document = Jsoup.parse(file, "UTF-8", file.toURI().toString(), Parser.xmlParser())
             document.select("script, iframe, frame, object, embed, form, base").remove()
             document.allElements.forEach { element ->

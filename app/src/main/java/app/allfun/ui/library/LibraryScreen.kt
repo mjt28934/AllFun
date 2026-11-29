@@ -30,8 +30,6 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SortByAlpha
 import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.ViewAgenda
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -44,6 +42,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.data.AppContainer
@@ -52,7 +52,9 @@ import app.allfun.data.settings.LibraryView
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
+import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
@@ -72,7 +74,8 @@ import java.util.Date
 fun LibraryScreen(
     container: AppContainer,
     onOpenMedia: (String) -> Unit,
-    onBrowse: () -> Unit
+    onBrowse: () -> Unit,
+    onOpenActivity: () -> Unit = {}
 ) {
     val vm = rememberViewModel { LibraryViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -100,6 +103,11 @@ fun LibraryScreen(
                 append(" · ${state.sort.label}")
             },
             actions = {
+                TopBarAction(
+                    icon = Icons.Outlined.History,
+                    contentDescription = "Reading activity",
+                    onClick = onOpenActivity
+                )
                 TopBarAction(
                     icon = if (state.view == LibraryView.GRID) Icons.Outlined.ViewAgenda
                     else Icons.Outlined.GridView,
@@ -363,92 +371,92 @@ fun LibraryScreen(
     }
 
     if (createCollection) {
-        AlertDialog(
-            onDismissRequest = { createCollection = false },
-            title = { Text("New collection") },
-            text = {
-                OutlinedTextField(
-                    value = collectionName,
-                    onValueChange = { collectionName = it },
-                    label = { Text("Name") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    vm.createCollection(collectionName)
-                    createCollection = false
-                }, enabled = collectionName.isNotBlank()) { Text("Create") }
-            },
-            dismissButton = { TextButton(onClick = { createCollection = false }) { Text("Cancel") } }
-        )
+        AllFunDialog(
+            title = "New collection",
+            confirmLabel = "Create",
+            onConfirm = if (collectionName.isBlank()) null else ({
+                vm.createCollection(collectionName)
+                createCollection = false
+            }),
+            onDismiss = { createCollection = false }
+        ) {
+            AllFunTextField(
+                value = collectionName,
+                onValueChange = { collectionName = it },
+                label = "Name",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     if (manageCollections) {
-        AlertDialog(
-            onDismissRequest = { manageCollections = false },
-            title = { Text("Collections") },
-            text = {
-                Column {
-                    if (state.collections.isEmpty()) Text("No collections yet")
-                    state.collections.forEach { collection ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            TextButton(
-                                onClick = {
-                                    vm.setCollection(collection.id)
-                                    manageCollections = false
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text(collection.name, maxLines = 1) }
-                            TextButton(onClick = { vm.deleteCollection(collection.id) }) {
-                                Text("Delete")
-                            }
-                        }
+        AllFunDialog(
+            title = "Collections",
+            confirmLabel = "Done",
+            onConfirm = { manageCollections = false },
+            dismissLabel = "New",
+            onDismiss = {
+                manageCollections = false
+                collectionName = ""
+                createCollection = true
+            }
+        ) {
+            if (state.collections.isEmpty()) {
+                Text(
+                    text = "No collections yet. Create one to group titles from any source.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllFun.colors.textSecondary
+                )
+            }
+            state.collections.forEach { collection ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        onClick = {
+                            vm.setCollection(collection.id)
+                            manageCollections = false
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    TextButton(onClick = { vm.deleteCollection(collection.id) }) {
+                        Text("Delete", color = AllFun.colors.danger)
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { manageCollections = false }) { Text("Done") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    manageCollections = false
-                    collectionName = ""
-                    createCollection = true
-                }) { Text("New") }
             }
-        )
+        }
     }
 
     if (chooseCollection) {
-        AlertDialog(
-            onDismissRequest = { chooseCollection = false },
-            title = { Text("Add ${state.selectedIds.size} titles to") },
-            text = {
-                Column {
-                    if (state.collections.isEmpty()) Text("Create a collection first.")
-                    state.collections.forEach { collection ->
-                        TextButton(
-                            onClick = {
-                                vm.addSelectionToCollection(collection.id)
-                                chooseCollection = false
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(collection.name) }
-                    }
-                }
+        AllFunDialog(
+            title = "Add ${state.selectedIds.size} titles to",
+            confirmLabel = "New collection",
+            onConfirm = {
+                chooseCollection = false
+                collectionName = ""
+                createCollection = true
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    chooseCollection = false
-                    collectionName = ""
-                    createCollection = true
-                }) { Text("New collection") }
-            },
-            dismissButton = {
-                TextButton(onClick = { chooseCollection = false }) { Text("Cancel") }
+            onDismiss = { chooseCollection = false }
+        ) {
+            if (state.collections.isEmpty()) {
+                Text(
+                    text = "Create a collection first.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = AllFun.colors.textSecondary
+                )
             }
-        )
+            state.collections.forEach { collection ->
+                TextButton(
+                    onClick = {
+                        vm.addSelectionToCollection(collection.id)
+                        chooseCollection = false
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 }
 

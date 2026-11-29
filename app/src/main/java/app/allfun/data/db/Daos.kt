@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import app.allfun.data.model.MediaKind
 import kotlinx.coroutines.flow.Flow
 
 /** Media joined with its most recent progress entry. */
@@ -36,6 +37,30 @@ data class LibraryRow(
             else (position.toFloat() / total.toFloat()).coerceIn(0f, 1f)
         }
 }
+
+/** A chapter the user actually opened, newest first, for the reading activity surface. */
+data class RecentChapterRow(
+    val mediaId: String,
+    val mediaTitle: String,
+    val mediaKind: MediaKind,
+    val episodeId: String,
+    val episodeTitle: String?,
+    val position: Long,
+    val total: Long,
+    val updatedAt: Long
+) {
+    val fraction: Float
+        get() = if (total <= 0L) 0f
+        else (position.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+}
+
+/** A saved passage or note joined with the title and chapter it belongs to. */
+data class ReadingMarkRow(
+    @Embedded val mark: ReadingMarkEntity,
+    val mediaTitle: String,
+    val mediaKind: MediaKind,
+    val chapterTitle: String?
+)
 
 @Dao
 interface MediaDao {
@@ -109,6 +134,39 @@ interface MediaDao {
         """
     )
     fun observeContinue(): Flow<List<ContinueRow>>
+
+    /**
+     * In-progress titles without the enabled-source join. Imported EPUBs have no
+     * `sources` row, so [observeContinue] would hide the book the user is reading.
+     */
+    @Query(
+        """
+        SELECT m.*, p.episodeId AS progressEpisodeId, p.position AS progressPosition,
+               p.total AS progressTotal, p.updatedAt AS progressUpdatedAt
+        FROM media m INNER JOIN progress p ON p.mediaId = m.id
+        WHERE NOT (m.kind = 'MOVIE' AND p.total > 0 AND p.position >= p.total)
+        ORDER BY p.updatedAt DESC LIMIT 30
+        """
+    )
+    fun observeInProgress(): Flow<List<ContinueRow>>
+
+    /**
+     * Chapters the user has actually started, newest first, with the title and chapter
+     * names already joined. Used by the library's reading activity surface.
+     */
+    @Query(
+        """
+        SELECT p.mediaId AS mediaId, m.title AS mediaTitle, m.kind AS mediaKind,
+               p.episodeId AS episodeId, e.title AS episodeTitle,
+               p.position AS position, p.total AS total, p.updatedAt AS updatedAt
+        FROM progress p
+        INNER JOIN media m ON m.id = p.mediaId
+        LEFT JOIN episodes e ON e.mediaId = p.mediaId AND e.id = p.episodeId
+        WHERE m.inLibrary = 1 AND p.position > 0
+        ORDER BY p.updatedAt DESC LIMIT :limit
+        """
+    )
+    fun observeRecentChapters(limit: Int = 8): Flow<List<RecentChapterRow>>
 }
 
 @Dao
@@ -178,6 +236,19 @@ interface ReadingMarkDao {
 
     @Query("SELECT * FROM reading_marks")
     suspend fun all(): List<ReadingMarkEntity>
+
+    /** Saved passages and notes across the whole library, newest first. */
+    @Query(
+        """
+        SELECT rm.*, m.title AS mediaTitle, m.kind AS mediaKind, e.title AS chapterTitle
+        FROM reading_marks rm
+        INNER JOIN media m ON m.id = rm.mediaId
+        LEFT JOIN episodes e ON e.mediaId = rm.mediaId AND e.id = rm.episodeId
+        WHERE m.inLibrary = 1
+        ORDER BY rm.createdAt DESC LIMIT :limit
+        """
+    )
+    fun observeRecent(limit: Int = 50): Flow<List<ReadingMarkRow>>
 
     @Upsert
     suspend fun upsertAll(marks: List<ReadingMarkEntity>)

@@ -1,5 +1,7 @@
 package app.allfun.data.backup
 
+import androidx.room.withTransaction
+import app.allfun.data.db.AppDatabase
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.CollectionDao
@@ -11,7 +13,6 @@ import app.allfun.data.db.ProgressDao
 import app.allfun.data.db.ProgressEntity
 import app.allfun.data.db.ReadingMarkDao
 import app.allfun.data.db.ReadingMarkEntity
-import app.allfun.data.model.MediaKind
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
@@ -19,7 +20,6 @@ import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryConfig
-import app.allfun.data.settings.RepositoryKind
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.settings.ThemeMode
@@ -180,11 +180,12 @@ data class ImportSummary(
  * newer schema is refused rather than partially applied.
  */
 class BackupManager(
-    private val mediaDao: MediaDao,
-    private val episodeDao: EpisodeDao,
-    private val progressDao: ProgressDao,
-    private val readingMarkDao: ReadingMarkDao,
-    private val collectionDao: CollectionDao,
+    private val database: AppDatabase,
+    private val mediaDao: MediaDao = database.mediaDao(),
+    private val episodeDao: EpisodeDao = database.episodeDao(),
+    private val progressDao: ProgressDao = database.progressDao(),
+    private val readingMarkDao: ReadingMarkDao = database.readingMarkDao(),
+    private val collectionDao: CollectionDao = database.collectionDao(),
     private val settingsStore: SettingsStore
 ) {
 
@@ -247,90 +248,40 @@ class BackupManager(
             )
         }
 
-        var skipped = 0
-        val parsedMedia = file.media.mapNotNull { item ->
-            val kind = MediaKind.entries.firstOrNull { it.name == item.kind }
-            if (kind == null || item.id.isBlank() || item.title.isBlank()) {
-                skipped++
-                null
-            } else {
-                item.toEntity(kind)
+        // Validate against the ids already on the device as well as the file's own rows,
+        // so a partial backup can still add progress/marks to titles already installed.
+        val existingMediaIds = mediaDao.all().mapTo(HashSet()) { it.id }
+        val existingEpisodeKeys = episodeDao.all()
+            .mapTo(HashSet()) { it.mediaId + "\u0000" + it.id }
+        val validated = BackupValidation.validate(file, existingMediaIds, existingEpisodeKeys)
+        val restoredSettings = file.settings?.toSettings(validated.repositories)
+
+        // One Room transaction: a constraint failure rolls the whole restore back
+        // instead of leaving half a library behind.
+        database.withTransaction {
+            if (validated.media.isNotEmpty()) mediaDao.upsertAll(validated.media)
+            if (validated.episodes.isNotEmpty()) episodeDao.upsertAll(validated.episodes)
+            validated.progress.forEach { progressDao.upsert(it) }
+            if (validated.marks.isNotEmpty()) readingMarkDao.upsertAll(validated.marks)
+            if (validated.collections.isNotEmpty()) collectionDao.upsertAll(validated.collections)
+            if (validated.memberships.isNotEmpty()) {
+                collectionDao.upsertMembers(validated.memberships)
             }
         }
-        val parsedEpisodes = file.episodes.mapNotNull { item ->
-            if (item.mediaId.isBlank() || item.id.isBlank()) {
-                skipped++
-                null
-            } else {
-                item.toEntity()
-            }
-        }.distinctBy { "${it.mediaId}\u0000${it.id}" }
 
-        val parsedProgress = file.progress.mapNotNull { item ->
-            if (item.mediaId.isBlank() || item.episodeId.isBlank()) {
-                skipped++
-                null
-            } else {
-                item.toEntity()
-            }
-        }.distinctBy { it.mediaId }
-
-        val parsedMarks = file.readingMarks.mapNotNull { item ->
-            if (item.id.isBlank() || item.mediaId.isBlank() || item.episodeId.isBlank()) {
-                skipped++
-                null
-            } else item.toEntity()
-        }.distinctBy { it.id }
-        val parsedCollections = file.collections.mapNotNull { item ->
-            if (item.id.isBlank() || item.name.isBlank()) {
-                skipped++
-                null
-            } else item.toEntity()
-        }.distinctBy { it.id }
-        val parsedMemberships = file.collectionMedia.mapNotNull { item ->
-            if (item.collectionId.isBlank() || item.mediaId.isBlank()) {
-                skipped++
-                null
-            } else item.toEntity()
-        }.distinctBy { "${it.collectionId}\u0000${it.mediaId}" }
-
-        file.settings?.let { settingsStore.apply(it.toSettings()) }
-
-        // Media first: episodes and progress carry a foreign key to media.id.
-        if (parsedMedia.isNotEmpty()) mediaDao.upsertAll(parsedMedia)
-        val knownIds = parsedMedia.mapTo(HashSet()) { it.id }
-        val episodes = parsedEpisodes.filter { it.mediaId in knownIds }
-        skipped += parsedEpisodes.size - episodes.size
-        if (episodes.isNotEmpty()) episodeDao.upsertAll(episodes)
-        val progress = parsedProgress.filter { it.mediaId in knownIds }
-        skipped += parsedProgress.size - progress.size
-        progress.forEach { progressDao.upsert(it) }
-
-        val marks = parsedMarks.filter { it.mediaId in knownIds }
-        skipped += parsedMarks.size - marks.size
-        if (marks.isNotEmpty()) readingMarkDao.upsertAll(marks)
-        if (parsedCollections.isNotEmpty()) collectionDao.upsertAll(parsedCollections)
-        val collectionIds = parsedCollections.mapTo(HashSet()) { it.id }
-        val memberships = parsedMemberships.filter { it.collectionId in collectionIds && it.mediaId in knownIds }
-        skipped += parsedMemberships.size - memberships.size
-        if (memberships.isNotEmpty()) collectionDao.upsertMembers(memberships)
-
-        val repositories = file.settings?.repositories.orEmpty()
-            .mapNotNull { repo ->
-                val kind = RepositoryKind.entries.firstOrNull { it.name == repo.kind } ?: return@mapNotNull null
-                val url = repo.url.trim()
-                if (url.isBlank()) null else RepositoryConfig(kind, url)
-            }
+        // Preferences are written only after the database committed, so a failed restore
+        // cannot leave the user with new settings and an old library.
+        restoredSettings?.let { settingsStore.apply(it) }
 
         return ImportSummary(
-            media = parsedMedia.size,
-            episodes = episodes.size,
-            progress = progress.size,
-            readingMarks = marks.size,
-            collections = parsedCollections.size,
-            repositories = repositories.size,
-            settingsRestored = file.settings != null,
-            skipped = skipped
+            media = validated.media.size,
+            episodes = validated.episodes.size,
+            progress = validated.progress.size,
+            readingMarks = validated.marks.size,
+            collections = validated.collections.size,
+            repositories = validated.repositories.size,
+            settingsRestored = restoredSettings != null,
+            skipped = validated.skipped
         )
     }
 
@@ -354,7 +305,7 @@ class BackupManager(
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
     )
 
-    private fun BackupSettings.toSettings(): Settings {
+    private fun BackupSettings.toSettings(repositories: List<RepositoryConfig>): Settings {
         val current = Settings()
         return Settings(
             readerMode = readerMode.enumOr(ReaderMode.entries, current.readerMode),
@@ -373,12 +324,7 @@ class BackupManager(
             subtitlesEnabled = subtitlesEnabled,
             autoCheckUpdates = autoCheckUpdates,
             notifyUpdates = notifyUpdates,
-            repositories = repositories.mapNotNull { repo ->
-                val kind = RepositoryKind.entries.firstOrNull { it.name == repo.kind }
-                    ?: return@mapNotNull null
-                val url = repo.url.trim()
-                if (url.isBlank()) null else RepositoryConfig(kind, url)
-            }
+            repositories = repositories
         )
     }
 
@@ -404,45 +350,7 @@ class BackupManager(
         memo = memo
     )
 
-    private fun BackupMedia.toEntity(kind: MediaKind) = MediaEntity(
-        id = id,
-        kind = kind,
-        sourceId = sourceId,
-        sourceKey = sourceKey,
-        title = title,
-        author = author,
-        description = description,
-        coverUrl = coverUrl,
-        status = status,
-        year = year,
-        genres = genres,
-        totalUnits = totalUnits,
-        unitLabel = unitLabel,
-        inLibrary = inLibrary,
-        favorite = favorite,
-        addedAt = addedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-        updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-        lastOpenedAt = lastOpenedAt,
-        memo = memo
-    )
-
     private fun EpisodeEntity.toBackup() = BackupEpisode(
-        mediaId = mediaId,
-        id = id,
-        orderIndex = orderIndex,
-        title = title,
-        season = season,
-        number = number,
-        url = url,
-        payload = payload,
-        durationMs = durationMs,
-        pageCount = pageCount,
-        sourceUnitId = sourceUnitId,
-        memo = memo,
-        read = read
-    )
-
-    private fun BackupEpisode.toEntity() = EpisodeEntity(
         mediaId = mediaId,
         id = id,
         orderIndex = orderIndex,
@@ -466,42 +374,13 @@ class BackupManager(
         updatedAt = updatedAt
     )
 
-    private fun BackupProgress.toEntity() = ProgressEntity(
-        mediaId = mediaId,
-        episodeId = episodeId,
-        position = position.coerceAtLeast(0L),
-        total = total.coerceAtLeast(0L),
-        updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-    )
-
     private fun ReadingMarkEntity.toBackup() = BackupReadingMark(
         id, mediaId, episodeId, position, quote, note, createdAt
     )
 
-    private fun BackupReadingMark.toEntity() = ReadingMarkEntity(
-        id = id,
-        mediaId = mediaId,
-        episodeId = episodeId,
-        position = position.coerceIn(0, 1000),
-        quote = quote,
-        note = note,
-        createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-    )
-
     private fun CollectionEntity.toBackup() = BackupCollection(id, name, createdAt, updatedAt)
 
-    private fun BackupCollection.toEntity() = CollectionEntity(
-        id = id,
-        name = name.trim(),
-        createdAt = createdAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
-        updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-    )
-
     private fun CollectionMediaEntity.toBackup() = BackupCollectionMedia(collectionId, mediaId, addedAt)
-
-    private fun BackupCollectionMedia.toEntity() = CollectionMediaEntity(
-        collectionId, mediaId, addedAt.takeIf { it > 0L } ?: System.currentTimeMillis()
-    )
 
     private inline fun <reified T : Enum<T>> String.enumOr(values: List<T>, fallback: T): T =
         values.firstOrNull { it.name == this } ?: fallback

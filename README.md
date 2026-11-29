@@ -43,8 +43,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.12.3-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.12.3-release.apk.sha256
+(Get-FileHash .\AllFun-0.12.4-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.12.4-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -58,8 +58,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **70 tests pass** — includes migration SQL, backup compatibility, and EPUB parsing tests |
-| APK metadata | `app.allfun`, `versionCode 1203`, `versionName 0.12.3`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **104 tests pass** — includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, continue shelves and paged chapter-end tests |
+| APK metadata | `app.allfun`, `versionCode 1204`, `versionName 0.12.4`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -67,11 +67,12 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.12.1 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified |
 | 0.12.2 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug`, signed `:app:assembleRelease`, APK metadata and v2 signer verification pass locally |
 | 0.12.3 verification | `:app:testDebugUnitTest` (70 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; emulator runtime verification was not available |
+| 0.12.4 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | More than `concurrentDownloads` queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
 | Catalogue-only addons | An addon declaring `resources: ["catalog"]` (Streaming Catalogs shape) renders its shelf, and its titles open with metadata from Cinemeta instead of failing with "returned a web page"; no `meta` request is sent to an addon that does not declare it |
-| Category screens | Movies, Books and Manga render one vertical adaptive grid (no horizontal shelves or separate "see all" screen); the chip row offers Popular, Latest, A–Z and By source; the header shows title/source/issue counts; filters, favorites and load-more stay in place |
+| Category screens | Movies, Books and Manga render one vertical adaptive grid (no horizontal shelves or separate "see all" screen); an in-progress Continue shelf, a provider identity row and provider issues sit above the grid; the chip row offers Popular, Latest, A–Z and By source; the header shows title/source/issue counts; filters, favorites and load-more stay in place |
 | Reader chrome | Manga vertical mode keeps the bars hidden while scrolling and toggles them only on a real tap (180 ms grace after a scroll); the novel reader reports taps from inside the document and ignores taps that stop a scroll |
 | Detail pages | Open on the tap frame from a catalogue stub and enrich metadata, sources and episodes in the background; no blocking spinner, and a title with no `meta` provider keeps its stub |
 | Download queue order | Persisted `queueOrder` survives restart; newest chapter first on enqueue; move item/title to top or bottom and the sort menu rewrite the same order |
@@ -79,7 +80,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Manga category, end to end | Weeb Central (real Keiyoushi extension installed from Discover) → Popular shelf with real covers → One Piece detail (1198 chapters, author, genres) → reader loads real page images → progress on the shelf |
 | Offline downloads | Manga pages, novel chapters, direct HTTP video and torrent video files; torrent pieces survive pause/restart and transfers use a foreground notification |
 | Download manager | Settings → Downloads: grouped **Download queue** with a count badge and sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, Wi-Fi-only, concurrency limit and storage use |
-| Library | All / Movies / Books / Manga with download count, size and completion date on the cards, remove-download with confirmation; the Continue strip was removed so the grid starts at the top |
+| Library | All / Movies / Books / Manga with download count, size and completion date on the cards, remove-download with confirmation; a Reading activity entry in the top bar opens recent chapters across the library, saved passages and notes |
 | Search | Opens as an animated overlay inside the category: the grid blurs behind a translucent panel, results stay in place, and Back returns to the same scroll position; a full cross-category search is one tap away |
 | Extension marketplace | Real Keiyoushi and LNReader indexes; category scopes All / Movies / Books / Manga; Discover / Installed / Updates / Repositories; install, update, update all, enable, disable, uninstall, permissions |
 | Source states | Working, Loading, No content, Temporarily unavailable, Auth required, Invalid response, Disabled and Unsupported, each with Retry and a separate technical-details disclosure; one failing provider does not block the rest |
@@ -92,9 +93,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.12.0](https://github.com/mjt28934/AllFun/releases/tag/v0.12.0) — `AllFun-0.12.0-release.apk`, SHA-256 `925f13f3c34ad46490b32abe81b2b118433256eba2d97d9c99b86cb711b341a3` |
-| Current release | [v0.12.3](https://github.com/mjt28934/AllFun/releases/tag/v0.12.3) — `AllFun-0.12.3-release.apk`, 62,031,229 bytes, SHA-256 `a9a80629ccef4fc152efaad289d4e0adf33609df4571a1ede29171ba75fd3d87` |
-| Version | `0.12.3` (versionCode 1203) |
+| Previous release | [v0.12.3](https://github.com/mjt28934/AllFun/releases/tag/v0.12.3) — `AllFun-0.12.3-release.apk`, 62,031,229 bytes, SHA-256 `a9a80629ccef4fc152efaad289d4e0adf33609df4571a1ede29171ba75fd3d87` |
+| Current release | Update after v0.12.4 publication |
+| Version | `0.12.4` (versionCode 1204) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -208,7 +209,11 @@ busy label, and failures leave the previous installation untouched.
   Save chapter positions, selected passages and private notes; reopen or delete them later.
   The chapter picker is searchable.
 - **Player** — Media3/ExoPlayer, resume where you stopped, live subtitle on/off, next
-  episode, periodic progress saves and guidance buttons on failure. A downloaded direct-HTTP
+  episode, periodic progress saves and guidance buttons on failure. Playback runs in a media
+  session service, so it continues when the app is backgrounded; the notification, lock
+  screen and Bluetooth controls work, audio focus and headphone unplug are handled by the
+  platform, and Back or the home gesture while playing enters picture-in-picture. A
+  downloaded direct-HTTP
   file plays from app storage without a network. Torrent releases play in the same player
   through libtorrent: the stream picker lists every release the installed addons returned,
   and buffering shows peers and speed until playback starts. A source error and a playback
@@ -252,8 +257,8 @@ Settings has eleven sections, and every control writes a real preference that th
 | Playback | Resume position, subtitle tracks |
 | Extensions | Links to the Extensions screen and a summary of how providers feed the categories |
 | Downloads | The grouped download queue: persisted order, sort, move item/title, per-title and per-item actions, progress, global pause/resume, retries with backoff, cancel/remove, Wi-Fi-only, concurrency, storage use |
-| Storage | Cache/extension/database sizes, clear cached files, refresh |
-| Network | Timeouts and a real repository connection test |
+| Storage | Cache/extension/database sizes, per-title download usage, orphan and stale-partial cleanup with confirmation, refresh |
+| Network | Timeouts, a real repository connection test, and the default-deny HTTPS policy for sources and redirects |
 | App Updates | GitHub Releases check, download and install |
 | Backup | JSON export/restore through the system file picker |
 | About | Version, what the source layer runs, built-in repositories, unsupported features |
@@ -377,7 +382,7 @@ app/src/main/java/app/allfun/
 ├── MainActivity.kt           edge-to-edge Compose host
 ├── data/
 │   ├── AppContainer.kt       manual DI graph (swap for Hilt later)
-│   ├── db/                   Room: media, episodes, progress, sources (schema v4)
+│   ├── db/                   Room: media, episodes, progress, sources (schema v8)
 │   ├── model/                MediaKind, sources DTOs
 │   ├── content/              ContentRepository + ContentModels: the three categories,
 │   │                         aggregation, dedupe, caching, pagination, unified search
@@ -463,10 +468,12 @@ Versions are semantic, and the tag is the single source of truth:
 | `v0.12.0` | `0.12.0` | `1200` |
 | `v0.12.1` | `0.12.1` | `1201` |
 | `v0.12.2` | `0.12.2` | `1202` |
+| `v0.12.3` | `0.12.3` | `1203` |
+| `v0.12.4` | `0.12.4` | `1204` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.12.2` / `1202`.
+never disagree with its release. Local builds fall back to `0.12.4` / `1204`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
@@ -603,8 +610,9 @@ Honest list, roughly in priority order:
    parsing, category/dedupe/format mapping, Tachiyomi page conversion, the torrent helpers,
    Stremio resource support, download queue rules, EPUB parsing, backup compatibility and
    Room migration SQL. Compose/UI and on-device instrumentation tests are not written yet.
-4. **Immersive player** — playback uses Media3's controller; fullscreen/gesture controls and
-   background audio are not implemented.
+4. **Immersive player** — fullscreen gesture controls (double-tap seek, brightness and
+   volume swipes) and a custom track menu are not implemented; playback itself runs in a
+   media session service and enters picture-in-picture.
 
 ## Legal note
 

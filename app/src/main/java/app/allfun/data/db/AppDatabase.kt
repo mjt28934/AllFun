@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CollectionMediaEntity::class
     ],
     version = 8,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun mediaDao(): MediaDao
@@ -32,7 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         /** v2 adds extension-private memo columns; existing rows keep working with NULL. */
-        private val MIGRATION_1_2 = object : Migration(1, 2) {
+        internal val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE media ADD COLUMN memo TEXT")
                 db.execSQL("ALTER TABLE episodes ADD COLUMN memo TEXT")
@@ -40,7 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v3 adds favourites and repository metadata for installed sources. */
-        private val MIGRATION_2_3 = object : Migration(2, 3) {
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE media ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE sources ADD COLUMN repoUrl TEXT")
@@ -49,7 +49,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v4 stores creator/backdrop/cast only when a provider really supplied them. */
-        private val MIGRATION_3_4 = object : Migration(3, 4) {
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE media ADD COLUMN artist TEXT")
                 db.execSQL("ALTER TABLE media ADD COLUMN backdropUrl TEXT")
@@ -58,7 +58,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v5 adds the offline download queue; existing library and progress rows stay. */
-        private val MIGRATION_4_5 = object : Migration(4, 5) {
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -88,7 +88,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v6 makes the download queue explicit: persisted order plus chapter numbers. */
-        private val MIGRATION_5_6 = object : Migration(5, 6) {
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE downloads ADD COLUMN unitNumber REAL NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE downloads ADD COLUMN queueOrder INTEGER NOT NULL DEFAULT 0")
@@ -98,7 +98,7 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /** v7 remembers which chapters were opened, so the detail list can mark them read. */
-        private val MIGRATION_6_7 = object : Migration(6, 7) {
+        internal val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE episodes ADD COLUMN read INTEGER NOT NULL DEFAULT 0")
             }
@@ -150,6 +150,17 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_collection_media_mediaId` ON `collection_media` (`mediaId`)")
             }
         }
+
+        /** Every step in order; tests walk the whole chain from v1. */
+        internal fun migrations(): List<Migration> = listOf(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+            MIGRATION_7_8
+        )
 
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "allfun.db")

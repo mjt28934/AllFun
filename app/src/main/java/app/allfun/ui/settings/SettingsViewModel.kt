@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.allfun.BuildConfig
 import app.allfun.data.AppContainer
 import app.allfun.data.backup.BackupFormatException
+import app.allfun.data.download.StorageReport
 import app.allfun.data.extension.ExtensionRepository
 import app.allfun.data.net.toUserError
 import app.allfun.data.settings.AccentPalette
@@ -58,6 +59,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _storage = MutableStateFlow<StorageStats?>(null)
     val storage = _storage.asStateFlow()
+
+    /** Per-title usage plus orphan/partial files, shown in the Storage page. */
+    private val _storageReport = MutableStateFlow<StorageReport?>(null)
+    val storageReport = _storageReport.asStateFlow()
 
     /** Non-null while a slow action runs; the screen shows it and disables repeat taps. */
     private val _busy = MutableStateFlow<String?>(null)
@@ -153,6 +158,46 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                         .parentFile?.let(::sizeOf) ?: 0L
                 )
             }
+            _storageReport.value = withContext(Dispatchers.IO) {
+                container.downloads.storageReport()
+            }
+        }
+    }
+
+    /** Removes files under Downloads that no queue row owns. Caller confirms first. */
+    fun cleanOrphanDownloads() {
+        if (_busy.value != null) return
+        _busy.value = "Cleaning downloads"
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) { container.downloads.cleanupOrphans() }
+            refreshStorage()
+            _messages.tryEmit(
+                if (freed > 0L) {
+                    "Removed ${formatBytes(freed)} of files that no download referenced."
+                } else {
+                    "There were no orphaned download files to remove."
+                }
+            )
+            _busy.value = null
+        }
+    }
+
+    /** Drops failed/cancelled rows and their partial bytes. Completed files are untouched. */
+    fun removeStalePartials() {
+        if (_busy.value != null) return
+        _busy.value = "Removing partial downloads"
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) { container.downloads.removeStalePartials() }
+            refreshStorage()
+            _messages.tryEmit(
+                if (count > 0) {
+                    "Removed $count failed or cancelled download" +
+                        (if (count == 1) "" else "s") + " and their partial files."
+                } else {
+                    "There were no failed or cancelled downloads to remove."
+                }
+            )
+            _busy.value = null
         }
     }
 

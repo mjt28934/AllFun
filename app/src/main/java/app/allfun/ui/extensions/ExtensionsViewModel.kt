@@ -383,14 +383,15 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun addRepository(kind: RepositoryKind, url: String) {
         val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) {
+        val policyError = container.networkPolicy.rejection(trimmed)
+            ?: if (!trimmed.startsWith("http://", true) && !trimmed.startsWith("https://", true)) {
+                "Repository URLs must start with http:// or https://"
+            } else {
+                null
+            }
+        if (policyError != null) {
             _state.update {
-                it.copy(
-                    addRepositoryError = UserError(
-                        "Repository URLs must start with http:// or https://",
-                        null
-                    )
-                )
+                it.copy(addRepositoryError = UserError(policyError, null))
             }
             return
         }
