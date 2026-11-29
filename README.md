@@ -67,7 +67,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.12.1 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified |
 | 0.12.2 verification | `:app:testDebugUnitTest` (66 tests), `:app:lintDebug`, signed `:app:assembleRelease`, APK metadata and v2 signer verification pass locally |
 | 0.12.3 verification | `:app:testDebugUnitTest` (70 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; emulator runtime verification was not available |
-| 0.12.4 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
+| 0.12.4 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | More than `concurrentDownloads` queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -94,7 +94,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.12.3](https://github.com/mjt28934/AllFun/releases/tag/v0.12.3) — `AllFun-0.12.3-release.apk`, 62,031,229 bytes, SHA-256 `a9a80629ccef4fc152efaad289d4e0adf33609df4571a1ede29171ba75fd3d87` |
-| Current release | Update after v0.12.4 publication |
+| Current release | [v0.12.4](https://github.com/mjt28934/AllFun/releases/tag/v0.12.4) — `AllFun-0.12.4-release.apk`, 62,382,203 bytes, SHA-256 `b5c0ad45f7c647bd50ca042dd7f4ea3a19e8e1f5b318df071d0687e0fc1bbbed` |
 | Version | `0.12.4` (versionCode 1204) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
