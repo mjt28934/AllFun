@@ -125,7 +125,6 @@ private enum class SettingsPage(val label: String) {
     LIBRARY("Library"),
     READING("Reading"),
     PLAYBACK("Playback"),
-    DOWNLOADS("Downloads"),
     STORAGE("Storage"),
     NETWORK("Network"),
     BACKUP("Backup"),
@@ -191,6 +190,7 @@ fun SettingsScreen(
                 onOpenPage = { page = it },
                 onManageExtensions = onManageExtensions,
                 onOpenUpdates = onOpenUpdates,
+                onOpenDownloads = onOpenDownloads,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -205,7 +205,6 @@ fun SettingsScreen(
                 storageReport = storageReport,
                 busy = busy,
                 onBack = { page = null },
-                onOpenDownloads = onOpenDownloads,
                 onExport = { exportLauncher.launch(suggestedName) },
                 onImport = {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
@@ -260,10 +259,11 @@ private fun SettingsHub(
     onOpenPage: (SettingsPage) -> Unit,
     onManageExtensions: () -> Unit,
     onOpenUpdates: () -> Unit,
+    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val entries = settingsEntries(settings, onManageExtensions, onOpenUpdates)
+    val entries = settingsEntries(settings, onManageExtensions, onOpenUpdates, onOpenDownloads)
     val needle = query.trim().lowercase(Locale.ROOT)
     val visible = entries.filter { entry ->
         needle.isBlank() ||
@@ -360,7 +360,8 @@ private fun SettingsEntryRow(
 private fun settingsEntries(
     settings: Settings,
     onManageExtensions: () -> Unit,
-    onOpenUpdates: () -> Unit
+    onOpenUpdates: () -> Unit,
+    onOpenDownloads: () -> Unit
 ): List<SettingsEntry> = listOf(
     SettingsEntry(
         title = "Appearance",
@@ -404,7 +405,7 @@ private fun settingsEntries(
         subtitle = "Queue, retries and offline storage",
         icon = Icons.Outlined.Download,
         value = "10 at a time",
-        page = SettingsPage.DOWNLOADS,
+        action = onOpenDownloads,
         keywords = "offline download queue storage chapters parallel"
     ),
     SettingsEntry(
@@ -466,7 +467,6 @@ private fun SettingsPageContent(
     storageReport: app.allfun.data.download.StorageReport?,
     busy: String?,
     onBack: () -> Unit,
-    onOpenDownloads: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     modifier: Modifier = Modifier
@@ -734,34 +734,6 @@ private fun SettingsPageContent(
                                 "double-tapping the left or right half of the video does the same.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AllFun.colors.textSecondary
-                        )
-                    }
-                }
-            }
-
-            SettingsPage.DOWNLOADS -> item {
-                Column {
-                    SettingsSection("Downloading") {
-                        Text(
-                            text = "Up to 10 downloads run at once, using whichever network " +
-                                "the device has: Wi-Fi, Ethernet or mobile data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.textSecondary
-                        )
-                    }
-                    SettingsSection("Queue") {
-                        Text(
-                            text = "Pause, reorder, retry or cancel individual downloads from " +
-                                "the queue. Completed files stay on this device and can be " +
-                                "played without a connection.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.textSecondary
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        AllFunButton(
-                            text = "Open download queue",
-                            onClick = onOpenDownloads,
-                            icon = Icons.Outlined.Download
                         )
                     }
                 }
