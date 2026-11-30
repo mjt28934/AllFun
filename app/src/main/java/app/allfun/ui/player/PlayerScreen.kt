@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material3.Button
@@ -103,6 +104,7 @@ import coil.request.ImageRequest
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
@@ -132,6 +134,27 @@ fun PlayerScreen(
     val isInPip = remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
     val supportsPip = remember(context) {
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    // Video opens in landscape like a conventional player, while the readers keep the
+    // device's own orientation. The rotate control flips to portrait without leaving;
+    // leaving the player restores whatever the activity asked for before.
+    var landscape by remember { mutableStateOf(true) }
+    DisposableEffect(activity) {
+        val host = activity
+        val previous = host?.requestedOrientation
+        onDispose {
+            if (host != null && previous != null) {
+                host.requestedOrientation = previous
+            }
+        }
+    }
+    LaunchedEffect(activity, landscape) {
+        activity?.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
     }
 
     fun pipParams(autoEnter: Boolean): PictureInPictureParams {
@@ -460,6 +483,17 @@ fun PlayerScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    IconButton(onClick = { landscape = !landscape }) {
+                        Icon(
+                            Icons.Outlined.ScreenRotation,
+                            contentDescription = if (landscape) {
+                                "Switch to portrait"
+                            } else {
+                                "Switch to landscape"
+                            },
+                            tint = AllFun.colors.textPrimary
+                        )
                     }
                     if (supportsPip) {
                         IconButton(onClick = { enterPip() }) {
