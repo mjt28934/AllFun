@@ -69,7 +69,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.12.3 verification | `:app:testDebugUnitTest` (70 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; emulator runtime verification was not available |
 | 0.12.4 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | 0.12.5 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
-| 0.12.6 verification | `:app:testDebugUnitTest` (109 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
+| 0.12.6 verification | `:app:testDebugUnitTest` (109 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | More than `concurrentDownloads` queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -96,7 +96,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.12.5](https://github.com/mjt28934/AllFun/releases/tag/v0.12.5) - `AllFun-0.12.5-release.apk`, 62,382,203 bytes, SHA-256 `98f8641bec5b7d146ba7bf780a8cb566ddcc45f0587fb8309f70478888090d7d` |
-| Current release | Update after v0.12.6 publication |
+| Current release | [v0.12.6](https://github.com/mjt28934/AllFun/releases/tag/v0.12.6) - `AllFun-0.12.6-release.apk`, 62,382,203 bytes, SHA-256 `597fed7d71d124ef5db8a7e27571624a085890be2babbaf4da179209b82ffec3` |
 | Version | `0.12.6` (versionCode 1206) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
