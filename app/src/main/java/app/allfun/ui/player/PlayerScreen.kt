@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,13 +26,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
-import androidx.compose.material.icons.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -61,10 +63,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -83,11 +87,14 @@ import androidx.media3.ui.PlayerView
 import app.allfun.data.AppContainer
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.settings.Settings
+import app.allfun.data.source.StremioTorrents
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.ComponentName
@@ -190,6 +197,12 @@ fun PlayerScreen(
     // keep a working back gesture, so only consume it when PiP can actually open.
     BackHandler(enabled = isPlaying && supportsPip) {
         enterPip()
+    }
+
+    // The source list is an overlay on the player, not a route: Back closes it and
+    // returns to the video instead of leaving playback.
+    BackHandler(enabled = state.showStreamPicker) {
+        vm.closeStreamPicker()
     }
 
     // While a video is playing, the home gesture should shrink into PiP automatically;
@@ -385,13 +398,22 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AllFun.colors.bg.copy(alpha = 0.95f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Black.copy(alpha = 0.88f),
+                                Color.Black.copy(alpha = 0.42f),
+                                Color.Transparent
+                            )
+                        )
+                    )
                     .statusBarsPadding()
+                    .padding(bottom = 22.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = 4.dp, end = 8.dp, top = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = onBack) {
@@ -405,17 +427,20 @@ fun PlayerScreen(
                         Text(
                             text = state.title,
                             color = AllFun.colors.textPrimary,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = state.subtitle,
-                            color = AllFun.colors.textSecondary,
-                            style = AllFunType.mono,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (state.metaLine.isNotBlank()) {
+                            Text(
+                                text = state.metaLine,
+                                color = AllFun.colors.textSecondary,
+                                style = AllFunType.mono,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     if (supportsPip) {
                         IconButton(onClick = { enterPip() }) {
@@ -443,7 +468,6 @@ fun PlayerScreen(
                         }
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = AllFun.colors.hairline)
             }
         }
 
@@ -490,10 +514,18 @@ fun PlayerScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(AllFun.colors.bg.copy(alpha = 0.95f))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.55f),
+                                Color.Black.copy(alpha = 0.90f)
+                            )
+                        )
+                    )
                     .navigationBarsPadding()
+                    .padding(top = 36.dp)
             ) {
-                HorizontalDivider(thickness = 1.dp, color = AllFun.colors.hairline)
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     val shownMs = if (scrubbing) (scrubFraction * durationMs).toLong() else positionMs
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -536,17 +568,40 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.weight(1f))
+                        if (state.availableQualities.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Quality",
+                                    color = AllFun.colors.textTertiary,
+                                    style = AllFunType.mono
+                                )
+                                state.availableQualities.forEach { quality ->
+                                    QualityChip(
+                                        label = quality,
+                                        selected = quality == state.selectedQuality,
+                                        onClick = { vm.selectQuality(quality) }
+                                    )
+                                }
+                            }
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
                         if (state.streams.size > 1) {
                             ChromeTextAction(
-                                text = "Sources (${state.streams.size})",
-                                icon = Icons.Outlined.FormatListBulleted,
+                                text = "All sources",
+                                icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
                                 onClick = vm::chooseAnotherStream
                             )
                         }
                         if (state.episodeCount > 1) {
                             ChromeTextAction(
-                                text = "Next episode",
+                                text = "Next",
                                 icon = Icons.Outlined.SkipNext,
                                 enabled = state.episodeIndex < state.episodeCount - 1,
                                 onClick = vm::nextEpisode
@@ -558,27 +613,84 @@ fun PlayerScreen(
         }
 
         if (state.loading) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 40.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                CircularProgressIndicator(color = AllFun.colors.accent)
-                val progress = state.torrentStatus
-                if (progress != null) {
-                    Spacer(Modifier.padding(top = 16.dp))
+            Box(Modifier.fillMaxSize()) {
+                val artwork = state.backdropUrl
+                if (!artwork.isNullOrBlank()) {
+                    SubcomposeAsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(artwork)
+                            .crossfade(220)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(0.34f)
+                    )
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Black.copy(alpha = 0.55f),
+                                    Color.Black.copy(alpha = 0.94f)
+                                )
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 40.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text(
-                        text = progress,
+                        text = state.title,
                         color = AllFun.colors.textPrimary,
-                        style = AllFunType.mono
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(Modifier.padding(top = 4.dp))
-                    Text(
-                        text = "Torrent streams start after the first pieces arrive.",
-                        color = AllFun.colors.textTertiary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    if (state.metaLine.isNotBlank()) {
+                        Spacer(Modifier.padding(top = 4.dp))
+                        Text(
+                            text = state.metaLine,
+                            color = AllFun.colors.textSecondary,
+                            style = AllFunType.mono,
+                            maxLines = 1
+                        )
+                    }
+                    if (state.overview.isNotBlank()) {
+                        Spacer(Modifier.padding(top = 10.dp))
+                        Text(
+                            text = state.overview,
+                            color = AllFun.colors.textSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.padding(top = 22.dp))
+                    CircularProgressIndicator(color = AllFun.colors.accent)
+                    val progress = state.torrentStatus
+                    if (progress != null) {
+                        Spacer(Modifier.padding(top = 16.dp))
+                        Text(
+                            text = progress,
+                            color = AllFun.colors.textPrimary,
+                            style = AllFunType.mono
+                        )
+                        Spacer(Modifier.padding(top = 4.dp))
+                        Text(
+                            text = "Preparing the ${state.selectedQuality} stream. " +
+                                "Playback starts as soon as the first pieces arrive.",
+                            color = AllFun.colors.textTertiary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
@@ -657,7 +769,7 @@ fun PlayerScreen(
             StreamPicker(
                 streams = state.streams,
                 onChoose = vm::chooseStream,
-                onClose = onBack
+                onClose = vm::closeStreamPicker
             )
         }
     }
@@ -711,6 +823,39 @@ private fun ChromeButton(text: String, primary: Boolean, onClick: () -> Unit) {
             style = MaterialTheme.typography.labelLarge,
             color = if (primary) AllFun.colors.onAccent else AllFun.colors.textPrimary,
             maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun QualityChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .heightIn(min = 34.dp)
+            .clip(shape)
+            .then(
+                if (selected) {
+                    Modifier.background(AllFun.colors.accent)
+                } else {
+                    Modifier
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+                }
+            )
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) AllFun.colors.onAccent else AllFun.colors.textPrimary,
+            style = AllFunType.mono,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
         )
     }
 }
@@ -828,7 +973,7 @@ private fun StreamPicker(
             }
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "Choose a stream",
+                    text = "All sources",
                     color = AllFun.colors.textPrimary,
                     style = MaterialTheme.typography.headlineSmall
                 )
@@ -868,7 +1013,8 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = if (torrent != null) "Torrent" else "Direct",
+                text = "${StremioTorrents.quality(stream)} \u00B7 " +
+                    if (torrent != null) "Torrent" else "Direct",
                 color = if (torrent != null) Color(0xFF86A8C4) else Color(0xFF8FB573),
                 style = AllFunType.mono
             )
@@ -884,6 +1030,7 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
             )
         }
         val meta = buildList {
+            StremioTorrents.sizeLabel(stream)?.let(::add)
             stream.addonName?.takeIf { it.isNotBlank() }?.let(::add)
             torrent?.seeds?.takeIf { it > 0 }?.let { add("$it seeds") }
         }.joinToString(" \u00B7 ")

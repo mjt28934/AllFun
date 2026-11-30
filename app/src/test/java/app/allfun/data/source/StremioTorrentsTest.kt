@@ -99,4 +99,80 @@ class StremioTorrentsTest {
         assertEquals(0, StremioTorrents.seeds("no peers listed"))
         assertEquals(0, StremioTorrents.seeds(null, ""))
     }
+
+    @Test
+    fun readsResolutionLabels() {
+        assertEquals("720p", StremioTorrents.quality(torrent("Torrentio 720p")))
+        assertEquals("1080p", StremioTorrents.quality(torrent("Torrentio 1080p")))
+        assertEquals("4K", StremioTorrents.quality(torrent("Torrentio 2160p HDR")))
+        assertEquals("Other", StremioTorrents.quality(torrent("Torrentio")))
+    }
+
+    @Test
+    fun listsQualitiesWith720pFirst() {
+        val streams = listOf(
+            torrent("Release 4K", detail = "50 GB"),
+            torrent("Release 1080p", detail = "8 GB"),
+            torrent("Release 720p", detail = "1.4 GB"),
+            torrent("Release 720p", detail = "1.2 GB")
+        )
+        assertEquals(listOf("720p", "1080p", "4K"), StremioTorrents.qualities(streams))
+    }
+
+    @Test
+    fun parsesAdvertisedSize() {
+        assertEquals(
+            1_503_238_553L,
+            StremioTorrents.sizeBytes(torrent("Release 720p", detail = "?? 1.4 GB"))
+        )
+        assertEquals(
+            734_003_200L,
+            StremioTorrents.sizeBytes(torrent("Release", detail = "700 MB"))
+        )
+        assertNull(StremioTorrents.sizeBytes(torrent("Release 720p")))
+    }
+
+    @Test
+    fun bestStreamPrefers720pThenSeedsThenSmallerFile() {
+        val streams = listOf(
+            torrent("Release 4K", detail = "50 GB", seeds = 900),
+            torrent("Release 1080p", detail = "8 GB", seeds = 400),
+            torrent("Release 720p", detail = "2 GB", seeds = 90),
+            torrent("Release 720p", detail = "1.2 GB", seeds = 90)
+        )
+        assertEquals(3, StremioTorrents.bestStreamIndex(streams))
+    }
+
+    @Test
+    fun explicitQualityOverridesTheDefault() {
+        val streams = listOf(
+            torrent("Release 720p", detail = "1.4 GB", seeds = 10),
+            torrent("Release 1080p", detail = "4 GB", seeds = 10)
+        )
+        assertEquals(1, StremioTorrents.bestStreamIndex(streams, "1080p"))
+    }
+
+    @Test
+    fun directStreamWinsWithinTheSameResolution() {
+        val direct = app.allfun.data.model.StreamInfo(
+            url = "https://cdn.example/film.mp4",
+            name = "Direct 720p"
+        )
+        val streams = listOf(
+            torrent("Release 720p", detail = "1.4 GB", seeds = 500),
+            direct
+        )
+        assertEquals(1, StremioTorrents.bestStreamIndex(streams))
+    }
+
+    private fun torrent(
+        name: String,
+        detail: String? = null,
+        seeds: Int = 0
+    ) = app.allfun.data.model.StreamInfo(
+        url = "magnet:?xt=urn:btih:x",
+        torrent = app.allfun.data.model.TorrentRef(magnet = "magnet:x", seeds = seeds),
+        name = name,
+        detail = detail
+    )
 }

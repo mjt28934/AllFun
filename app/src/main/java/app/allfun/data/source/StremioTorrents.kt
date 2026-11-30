@@ -63,11 +63,7 @@ internal object StremioTorrents {
      * picker still lists every resolution for people who want the largest file.
      */
     fun qualityRank(stream: app.allfun.data.model.StreamInfo): Int {
-        val text = listOfNotNull(
-            stream.name,
-            stream.detail,
-            stream.torrent?.fileName
-        ).joinToString(" ").lowercase()
+        val text = labels(stream)
         return when {
             "1080p" in text || "1080i" in text -> 5
             "720p" in text -> 4
@@ -76,6 +72,98 @@ internal object StremioTorrents {
             else -> 1
         }
     }
+
+    /** The resolution as it appears in the quality menu, or "Other" when unlabelled. */
+    fun quality(stream: app.allfun.data.model.StreamInfo): String {
+        val text = labels(stream)
+        return when {
+            "2160p" in text || "4k" in text || "uhd" in text -> "4K"
+            "1080p" in text || "1080i" in text || "fhd" in text -> "1080p"
+            "720p" in text -> "720p"
+            "480p" in text -> "480p"
+            "360p" in text -> "360p"
+            else -> "Other"
+        }
+    }
+
+    /** Resolutions offered by [streams], default first, without duplicates. */
+    fun qualities(streams: List<app.allfun.data.model.StreamInfo>): List<String> =
+        streams.map(::quality)
+            .distinct()
+            .sortedBy(::qualityPriority)
+
+    /**
+     * The release AllFun should start without asking. [preferredQuality] defaults to
+     * 720p, which starts quickly on a phone; within that resolution a direct file wins
+     * because it needs no swarm, then the best-seeded release, then the smallest file.
+     */
+    fun bestStreamIndex(
+        streams: List<app.allfun.data.model.StreamInfo>,
+        preferredQuality: String? = null
+    ): Int {
+        if (streams.isEmpty()) return -1
+        val target = preferredQuality ?: DEFAULT_QUALITY
+        return streams.indices.minWithOrNull(
+            compareBy<Int> { index ->
+                val quality = quality(streams[index])
+                if (quality == target) 0 else 1 + qualityPriority(quality)
+            }
+                .thenBy { index -> if (streams[index].torrent == null) 0 else 1 }
+                .thenByDescending { index -> streams[index].torrent?.seeds ?: 0 }
+                .thenBy { index -> sizeBytes(streams[index]) ?: Long.MAX_VALUE }
+        ) ?: -1
+    }
+
+    /**
+     * Parses the size addons advertise in the stream description ("?? 1.4 GB"). File
+     * names are searched too because some addons only include the release name.
+     */
+    fun sizeBytes(stream: app.allfun.data.model.StreamInfo): Long? {
+        val text = listOfNotNull(stream.detail, stream.name, stream.torrent?.fileName)
+            .joinToString(" ")
+        val match = SIZE.find(text) ?: return null
+        val value = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val multiplier = when (match.groupValues[2].lowercase()) {
+            "tb" -> 1024L * 1024L * 1024L * 1024L
+            "gb" -> 1024L * 1024L * 1024L
+            "mb" -> 1024L * 1024L
+            else -> 1024L
+        }
+        return (value * multiplier).toLong().takeIf { it > 0L }
+    }
+
+    /** Human-readable size for the player's quality row, null when unavailable. */
+    fun sizeLabel(stream: app.allfun.data.model.StreamInfo): String? {
+        val bytes = sizeBytes(stream) ?: return null
+        return when {
+            bytes >= 1024L * 1024L * 1024L ->
+                "%.1f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
+            bytes >= 1024L * 1024L -> "${bytes / (1024L * 1024L)} MB"
+            else -> "${bytes / 1024L} KB"
+        }
+    }
+
+    private fun qualityPriority(quality: String): Int = when (quality) {
+        DEFAULT_QUALITY -> 0
+        "1080p" -> 1
+        "480p" -> 2
+        "4K" -> 3
+        "360p" -> 4
+        else -> 5
+    }
+
+    private fun labels(stream: app.allfun.data.model.StreamInfo): String =
+        listOfNotNull(stream.name, stream.detail, stream.torrent?.fileName)
+            .joinToString(" ")
+            .lowercase()
+
+    /** Default resolution: what a phone can start quickly without a huge initial buffer. */
+    const val DEFAULT_QUALITY = "720p"
+
+    private val SIZE = Regex(
+        """(\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b""",
+        RegexOption.IGNORE_CASE
+    )
 
     /** Used when an addon sends a bare info hash with no tracker hints. */
     private val PUBLIC_TRACKERS = listOf(

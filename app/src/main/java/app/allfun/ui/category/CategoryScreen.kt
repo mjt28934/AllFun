@@ -177,7 +177,6 @@ fun CategoryScreen(
     val vm = rememberViewModel(key = category.name) { CategoryViewModel(category, container) }
     val state by vm.state.collectAsStateWithLifecycle()
     val libraryRows by vm.libraryRows.collectAsStateWithLifecycle()
-    val continueRows by vm.continueRows.collectAsStateWithLifecycle()
     val downloadedMedia by vm.downloadedMedia.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     val searchFocus = remember { FocusRequester() }
@@ -345,7 +344,6 @@ fun CategoryScreen(
                         state = state,
                         favorites = favorites,
                         watchlist = watchlist,
-                        continueRows = continueRows,
                         visibleItems = visibleItems,
                         downloadedMedia = downloadedMedia,
                         unmatched = issues,
@@ -735,7 +733,6 @@ private fun CategorySections(
     state: CategoryViewModel.UiState,
     favorites: List<LibraryRow>,
     watchlist: List<LibraryRow>,
-    continueRows: List<app.allfun.data.db.ContinueRow>,
     visibleItems: List<ContentItem>,
     downloadedMedia: Set<String>,
     unmatched: List<ProviderStatus>,
@@ -787,30 +784,6 @@ private fun CategorySections(
                     onToggle = onToggleStatuses,
                     onRetry = onRetry,
                     onManageExtensions = onManageExtensions
-                )
-            }
-        }
-
-        if (continueRows.isNotEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }, key = "continue-header") {
-                SectionHeader(
-                    title = "Continue",
-                    subtitle = if (category.isVideo) {
-                        "Pick up where you stopped watching"
-                    } else {
-                        "Pick up where you stopped reading"
-                    }
-                )
-            }
-            items(continueRows.take(LIBRARY_PREVIEW), key = { "continue:" + it.media.id }) { row ->
-                MediaCard(
-                    media = row.media,
-                    progress = row.fraction,
-                    onClick = { onOpenLibraryMedia(row.media.id) },
-                    fillWidth = true,
-                    modifier = Modifier
-                        .staggeredReveal(0)
-                        .animateItem()
                 )
             }
         }

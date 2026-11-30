@@ -22,7 +22,9 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -235,21 +237,7 @@ class SourceHub(
             }
             .filter { it.supportsStreams && it.acceptsStream(type, streamId) }
 
-        val perAddon = coroutineScope {
-            addons.map { addon ->
-                async {
-                    withTimeoutOrNull(STREAM_LOOKUP_TIMEOUT_MS) {
-                        try {
-                            addon.streams(key, unitId, payload)
-                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                            throw cancelled
-                        } catch (_: Throwable) {
-                            emptyList()
-                        }
-                    } ?: emptyList()
-                }
-            }.awaitAll()
-        }
+        val perAddon = collectStreams(addons, key, unitId, payload)
 
         val unique = perAddon.flatten().distinctBy(::streamIdentity)
         // A provider the viewer picked on the detail page is tried first, in both the
@@ -265,6 +253,68 @@ class SourceHub(
                     .thenByDescending { it.torrent?.seeds ?: 0 }
             )
         return (direct + torrents).take(MAX_STREAMS)
+    }
+
+    /**
+     * Queries every stream addon concurrently, but does not keep the player waiting for
+     * the slowest one. A dead addon used to hold the screen for the full timeout even
+     * when a healthy addon had already answered. Results are returned as soon as every
+     * addon has answered, or a short grace period after the first non-empty answer.
+     */
+    private suspend fun collectStreams(
+        addons: List<StremioSource>,
+        key: String,
+        unitId: String,
+        payload: String?
+    ): List<List<StreamInfo>> = coroutineScope {
+        if (addons.isEmpty()) return@coroutineScope emptyList()
+        val channel = Channel<List<StreamInfo>>(addons.size)
+        val jobs = addons.map { addon ->
+            launch {
+                val result = withTimeoutOrNull(STREAM_LOOKUP_TIMEOUT_MS) {
+                    try {
+                        addon.streams(key, unitId, payload)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
+                } ?: emptyList()
+                try {
+                    channel.send(result)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Throwable) {
+                    // The collector already has enough answers and closed the channel.
+                }
+            }
+        }
+
+        val results = mutableListOf<List<StreamInfo>>()
+        val startedAt = System.currentTimeMillis()
+        var firstResultAt = 0L
+        var received = 0
+        while (received < addons.size) {
+            val deadline = if (firstResultAt == 0L) {
+                startedAt + STREAM_LOOKUP_TIMEOUT_MS
+            } else {
+                minOf(
+                    startedAt + STREAM_LOOKUP_TIMEOUT_MS,
+                    firstResultAt + STREAM_RESULT_GRACE_MS
+                )
+            }
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0L) break
+            val batch = withTimeoutOrNull(remaining) { channel.receive() } ?: break
+            received++
+            if (batch.isNotEmpty()) {
+                results += batch
+                if (firstResultAt == 0L) firstResultAt = System.currentTimeMillis()
+            }
+        }
+        jobs.forEach { it.cancel() }
+        channel.close()
+        results
     }
 
     // ------------------------------------------------------------------ metadata
@@ -553,7 +603,11 @@ class SourceHub(
     }
 
     private companion object {
-        const val STREAM_LOOKUP_TIMEOUT_MS = 20_000L
+        /** Upper bound for one addon; a dead addon must not stall the player. */
+        const val STREAM_LOOKUP_TIMEOUT_MS = 8_000L
+
+        /** After the first answer, give the remaining addons this long to join in. */
+        const val STREAM_RESULT_GRACE_MS = 3_000L
 
         /** Metadata addons answer in a second or two; do not hold the screen on a dead one. */
         const val DETAILS_LOOKUP_TIMEOUT_MS = 12_000L

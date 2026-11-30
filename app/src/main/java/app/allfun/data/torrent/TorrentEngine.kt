@@ -143,7 +143,9 @@ class TorrentEngine(context: Context) {
             // automatic download must not race ahead with the largest file.
             .autoDownload(false)
             .maxConnections(80)
-            .prepareSize(32L * 1024L * 1024L)
+            // Enough pieces around the play cursor to start without stalling, but small
+            // enough that a slow swarm does not hold the player on 32 MB of padding.
+            .prepareSize(8L * 1024L * 1024L)
             .build()
 
         try {

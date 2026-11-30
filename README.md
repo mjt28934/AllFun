@@ -43,8 +43,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.12.5-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.12.5-release.apk.sha256
+(Get-FileHash .\AllFun-0.12.6-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.12.6-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -58,8 +58,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **104 tests pass** — includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, continue shelves and paged chapter-end tests |
-| APK metadata | `app.allfun`, `versionCode 1205`, `versionName 0.12.5`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **109 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, stream ranking and paged chapter-end tests |
+| APK metadata | `app.allfun`, `versionCode 1206`, `versionName 0.12.6`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -69,11 +69,12 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.12.3 verification | `:app:testDebugUnitTest` (70 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally; emulator runtime verification was not available |
 | 0.12.4 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | 0.12.5 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
+| 0.12.6 verification | `:app:testDebugUnitTest` (109 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | More than `concurrentDownloads` queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
 | Catalogue-only addons | An addon declaring `resources: ["catalog"]` (Streaming Catalogs shape) renders its shelf, and its titles open with metadata from Cinemeta instead of failing with "returned a web page"; no `meta` request is sent to an addon that does not declare it |
-| Category screens | Movies, Books and Manga render one vertical adaptive grid (no horizontal shelves or separate "see all" screen); an in-progress Continue shelf, a provider identity row and provider issues sit above the grid; the chip row offers Popular, Latest, A–Z and By source; the header shows title/source/issue counts; filters, favorites and load-more stay in place |
+| Category screens | Movies, Books and Manga render one vertical adaptive grid (no horizontal shelves or separate "see all" screen); a provider identity row and provider issues sit above the grid; the chip row offers Popular, Latest, A-Z and By source; the header shows title/source/issue counts; filters, favorites and load-more stay in place |
 | Reader chrome | Manga vertical mode keeps the bars hidden while scrolling and toggles them only on a real tap (180 ms grace after a scroll); the novel reader reports taps from inside the document and ignores taps that stop a scroll |
 | Detail pages | Open on the tap frame from a catalogue stub and enrich metadata, sources and episodes in the background; no blocking spinner, and a title with no `meta` provider keeps its stub |
 | Download queue order | Persisted `queueOrder` survives restart; newest chapter first on enqueue; move item/title to top or bottom and the sort menu rewrite the same order |
@@ -94,9 +95,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.12.4](https://github.com/mjt28934/AllFun/releases/tag/v0.12.4) — `AllFun-0.12.4-release.apk`, 62,382,203 bytes, SHA-256 `b5c0ad45f7c647bd50ca042dd7f4ea3a19e8e1f5b318df071d0687e0fc1bbbed` |
-| Current release | [v0.12.5](https://github.com/mjt28934/AllFun/releases/tag/v0.12.5) — `AllFun-0.12.5-release.apk`, 62,382,203 bytes, SHA-256 `98f8641bec5b7d146ba7bf780a8cb566ddcc45f0587fb8309f70478888090d7d` |
-| Version | `0.12.5` (versionCode 1205) |
+| Previous release | [v0.12.5](https://github.com/mjt28934/AllFun/releases/tag/v0.12.5) - `AllFun-0.12.5-release.apk`, 62,382,203 bytes, SHA-256 `98f8641bec5b7d146ba7bf780a8cb566ddcc45f0587fb8309f70478888090d7d` |
+| Current release | Update after v0.12.6 publication |
+| Version | `0.12.6` (versionCode 1206) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -215,9 +216,11 @@ busy label, and failures leave the previous installation untouched.
   notification, lock screen and Bluetooth controls work, audio focus and headphone unplug
   are handled by the platform, and Back or the home gesture while playing enters
   picture-in-picture where the device supports it. Torrent playback ends when you leave
-  the player. A downloaded direct-HTTP file plays from app storage without a network. Torrent releases play in the same player
-  through libtorrent: the stream picker lists every release the installed addons returned,
-  and buffering shows peers and speed until playback starts. A source error and a playback
+  the player. A downloaded direct-HTTP file plays from app storage without a network.
+  Torrent releases play in the same player through libtorrent: AllFun starts the best
+  720p release automatically, the quality row switches to another resolution and
+  **All sources** lists every release the installed addons returned, while buffering
+  shows peers and speed until playback starts. A source error and a playback
   error are different states: each has a readable message, Retry, and the raw `ERROR_CODE_…`
   behind **Technical details**. While the error column is shown, the player's own controller
   and buffering spinner are hidden so nothing is drawn over it.
@@ -472,10 +475,11 @@ Versions are semantic, and the tag is the single source of truth:
 | `v0.12.3` | `0.12.3` | `1203` |
 | `v0.12.4` | `0.12.4` | `1204` |
 | `v0.12.5` | `0.12.5` | `1205` |
+| `v0.12.6` | `0.12.6` | `1206` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.12.5` / `1205`.
+never disagree with its release. Local builds fall back to `0.12.6` / `1206`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the

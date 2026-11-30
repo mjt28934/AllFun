@@ -9,6 +9,7 @@ import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
+import app.allfun.data.source.StremioTorrents
 import app.allfun.data.torrent.TorrentEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,8 +40,33 @@ class PlayerViewModel(
         val streams: List<StreamInfo> = emptyList(),
         /** True while the viewer is choosing between [streams]. */
         val showStreamPicker: Boolean = false,
-        val selectedStreamIndex: Int = -1
-    )
+        val selectedStreamIndex: Int = -1,
+        /** Resolution the viewer picked; new episodes start at the same quality. */
+        val preferredQuality: String = StremioTorrents.DEFAULT_QUALITY,
+        /** Artwork and metadata shown while a stream is being prepared. */
+        val backdropUrl: String? = null,
+        val year: Int? = null,
+        val genres: List<String> = emptyList(),
+        val overview: String = ""
+    ) {
+        /** The resolution menu: every quality the addons offered, default first. */
+        val availableQualities: List<String>
+            get() = StremioTorrents.qualities(streams)
+
+        /** Resolution of the stream currently loaded, or the one being prepared. */
+        val selectedQuality: String
+            get() = streams.getOrNull(selectedStreamIndex)
+                ?.let(StremioTorrents::quality)
+                ?: preferredQuality
+
+        /** A short "2024 · Action · Drama" line for the player's title block. */
+        val metaLine: String
+            get() = buildList {
+                year?.let { add(it.toString()) }
+                if (genres.isNotEmpty()) add(genres.take(2).joinToString(" · "))
+                if (subtitle.isNotBlank()) add(subtitle)
+            }.joinToString(" · ")
+    }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
@@ -67,7 +93,14 @@ class PlayerViewModel(
                 val index = episodes.indexOfFirst { it.id == wantedId }.coerceAtLeast(0)
                 val startMs = if (saved?.episodeId == episodes[index].id) saved.position else 0L
                 _state.update {
-                    it.copy(title = item.title, episodeCount = episodes.size)
+                    it.copy(
+                        title = item.title,
+                        episodeCount = episodes.size,
+                        backdropUrl = item.backdropUrl ?: item.coverUrl,
+                        year = item.year,
+                        genres = item.genreList,
+                        overview = item.description.orEmpty()
+                    )
                 }
                 open(index, startMs)
             } catch (t: Throwable) {
@@ -139,17 +172,14 @@ class PlayerViewModel(
                             "or the release may not have an available seed."
                     )
                 }
-                if (streams.size == 1) {
-                    play(streams, 0)
-                } else {
-                    _state.update {
-                        it.copy(
-                            streams = streams,
-                            showStreamPicker = true,
-                            loading = false
-                        )
-                    }
-                }
+                // Start playing immediately instead of asking the viewer to pick from a
+                // long list. 720p is the default because it buffers quickly; the player's
+                // quality row switches to another resolution (and remembers it).
+                val index = StremioTorrents.bestStreamIndex(
+                    streams,
+                    _state.value.preferredQuality
+                )
+                play(streams, index)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _state.update {
@@ -166,12 +196,31 @@ class PlayerViewModel(
         play(streams, index)
     }
 
+    /**
+     * Switches to the best release in [quality]. The viewer keeps this resolution for
+     * later episodes until they pick another one.
+     */
+    fun selectQuality(quality: String) {
+        val current = _state.value
+        val index = StremioTorrents.bestStreamIndex(current.streams, quality)
+        if (index < 0) return
+        _state.update { it.copy(preferredQuality = quality) }
+        // Tapping the quality that is already playing must not restart the stream.
+        if (index == current.selectedStreamIndex &&
+            (current.stream != null || current.loading)
+        ) {
+            return
+        }
+        play(current.streams, index)
+    }
+
     private fun play(streams: List<StreamInfo>, index: Int) {
         val stream = streams.getOrNull(index) ?: return
         _state.update {
             it.copy(
                 streams = streams,
                 selectedStreamIndex = index,
+                preferredQuality = StremioTorrents.quality(stream),
                 showStreamPicker = false,
                 stream = null,
                 loading = true,
@@ -189,23 +238,22 @@ class PlayerViewModel(
 
     /** Returns to the list after a dead torrent or a stream the device cannot play. */
     fun chooseAnotherStream() {
+        val current = _state.value
+        if (current.streams.size > 1) {
+            // Keep the current video behind the picker: closing it returns to playback.
+            _state.update { it.copy(showStreamPicker = true) }
+            return
+        }
         container.torrents.stop()
         _state.update {
-            if (it.streams.size > 1) {
-                it.copy(
-                    stream = null,
-                    loading = false,
-                    error = null,
-                    torrentStatus = null,
-                    showStreamPicker = true
-                )
-            } else {
-                it.copy(error = null, torrentStatus = null, loading = true)
-            }
+            it.copy(error = null, torrentStatus = null, loading = true)
         }
-        if (_state.value.streams.size <= 1) {
-            open(_state.value.episodeIndex, _state.value.startPositionMs)
-        }
+        open(_state.value.episodeIndex, _state.value.startPositionMs)
+    }
+
+    /** Closes the full source list without leaving the player. */
+    fun closeStreamPicker() {
+        _state.update { it.copy(showStreamPicker = false) }
     }
 
     /**
