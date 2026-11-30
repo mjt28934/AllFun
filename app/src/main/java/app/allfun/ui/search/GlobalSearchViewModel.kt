@@ -40,6 +40,8 @@ class GlobalSearchViewModel(
         val error: UserError? = null,
         val searched: Boolean = false,
         val history: List<String> = emptyList(),
+        /** False hides and stops recording recent searches. */
+        val rememberHistory: Boolean = true,
         /** Enabled sources known before any search has run, so the idle state is honest. */
         val knownSources: Int = 0
     ) {
@@ -79,8 +81,20 @@ class GlobalSearchViewModel(
     init {
         viewModelScope.launch {
             container.settings.settings.collect { settings ->
-                if (settings.searchHistory != _state.value.history) {
-                    _state.update { it.copy(history = settings.searchHistory) }
+                val history = if (settings.rememberSearchHistory) {
+                    settings.searchHistory
+                } else {
+                    emptyList()
+                }
+                if (history != _state.value.history ||
+                    settings.rememberSearchHistory != _state.value.rememberHistory
+                ) {
+                    _state.update {
+                        it.copy(
+                            history = history,
+                            rememberHistory = settings.rememberSearchHistory
+                        )
+                    }
                 }
             }
         }
@@ -104,13 +118,17 @@ class GlobalSearchViewModel(
     fun submit() {
         val query = _state.value.query.trim()
         if (query.isBlank()) return
-        viewModelScope.launch { container.settings.addSearchTerm(query) }
+        if (_state.value.rememberHistory) {
+            viewModelScope.launch { container.settings.addSearchTerm(query) }
+        }
         scheduleSearch(immediate = true)
     }
 
     fun useHistory(term: String) {
         _state.update { it.copy(query = term) }
-        viewModelScope.launch { container.settings.addSearchTerm(term) }
+        if (_state.value.rememberHistory) {
+            viewModelScope.launch { container.settings.addSearchTerm(term) }
+        }
         scheduleSearch(immediate = true)
     }
 

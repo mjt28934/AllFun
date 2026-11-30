@@ -10,10 +10,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -287,9 +284,9 @@ fun AllFunRoot(container: AppContainer) {
             }
         }
 
-        // Tabs sit in a fixed left-to-right order, so the motion can follow the direction
-        // of travel the way a pager does: the incoming section fades in while sliding in
-        // from the side it lives on, and the outgoing one leaves the opposite way.
+        // The interface behaves like paper: the incoming surface fades up a few pixels
+        // and the outgoing one simply fades, with no sideways pager slide or zoom. Tabs
+        // and pushed screens share that vocabulary so navigation never feels theatrical.
         fun tabIndex(route: String?): Int = tabs.indexOfFirst { it.route == route }
 
         val enterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
@@ -297,66 +294,30 @@ fun AllFunRoot(container: AppContainer) {
             val to = tabIndex(targetState.destination.route)
             when {
                 reduceMotion -> EnterTransition.None
-                from >= 0 && to >= 0 -> {
-                    val forward = to > from
+                from >= 0 && to >= 0 ->
                     fadeIn(tween(Motion.MEDIUM, easing = Motion.EaseOut)) +
-                        slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.EaseOut)) {
-                            if (forward) it / 2 else -it / 2
-                        } +
-                        scaleIn(
-                            animationSpec = tween(Motion.SLOW, easing = Motion.EaseOut),
-                            initialScale = 0.97f
-                        )
-                }
-                // Detail, search and reader screens open like a card being lifted out of
-                // the list: a short scale from just under full size, plus a fade.
-                else -> fadeIn(tween(Motion.SLOW, easing = Motion.EaseOut)) +
-                    scaleIn(
-                        animationSpec = tween(Motion.EMPHASIZED, easing = Motion.Emphasized),
-                        initialScale = 0.92f
-                    )
+                        slideInVertically(tween(Motion.SLOW, easing = Motion.EaseOut)) { it / 48 }
+                // Detail, search and reader screens settle in from just below, like a
+                // sheet of paper laid on top of the list.
+                else ->
+                    fadeIn(tween(Motion.SLOW, easing = Motion.EaseOut)) +
+                        slideInVertically(tween(Motion.EMPHASIZED, easing = Motion.Emphasized)) {
+                            it / 44
+                        }
             }
         }
         val exitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
-            val from = tabIndex(initialState.destination.route)
-            val to = tabIndex(targetState.destination.route)
-            when {
-                reduceMotion -> ExitTransition.None
-                from >= 0 && to >= 0 -> {
-                    val forward = to > from
-                    fadeOut(tween(Motion.MEDIUM, easing = Motion.EaseOut)) +
-                        slideOutHorizontally(tween(Motion.MEDIUM, easing = Motion.EaseOut)) {
-                            if (forward) -it / 2 else it / 2
-                        } +
-                        scaleOut(
-                            animationSpec = tween(Motion.SLOW, easing = Motion.EaseOut),
-                            targetScale = 0.97f
-                        )
-                }
-                else -> fadeOut(tween(Motion.MEDIUM, easing = Motion.EaseOut)) +
-                    scaleOut(
-                        animationSpec = tween(Motion.SLOW, easing = Motion.Emphasized),
-                        targetScale = 1.04f
-                    )
-            }
+            if (reduceMotion) ExitTransition.None
+            else fadeOut(tween(Motion.MEDIUM, easing = Motion.EaseOut))
         }
         val popEnterTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
             if (reduceMotion) EnterTransition.None
             else fadeIn(tween(Motion.MEDIUM, easing = Motion.EaseOut)) +
-                slideInHorizontally(tween(Motion.MEDIUM, easing = Motion.EaseOut)) { -it / 8 } +
-                scaleIn(
-                    animationSpec = tween(Motion.SLOW, easing = Motion.EaseOut),
-                    initialScale = 0.97f
-                )
+                slideInVertically(tween(Motion.SLOW, easing = Motion.EaseOut)) { -it / 64 }
         }
         val popExitTransition: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
             if (reduceMotion) ExitTransition.None
-            else fadeOut(tween(Motion.FAST)) +
-                slideOutHorizontally(tween(Motion.MEDIUM, easing = Motion.EaseOut)) { it / 6 } +
-                scaleOut(
-                    animationSpec = tween(Motion.SLOW, easing = Motion.EaseOut),
-                    targetScale = 1.02f
-                )
+            else fadeOut(tween(Motion.FAST))
         }
 
         Scaffold(

@@ -8,23 +8,24 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 
 /**
- * One place for the app's motion language. Screens use these durations so navigation,
- * sheets and content reveals share the same rhythm instead of each inventing a timing.
+ * One place for the app's motion language. The interface is paper-quiet: surfaces fade
+ * and settle a few pixels into place instead of sliding like pages, so motion explains a
+ * change of state without becoming the thing you watch.
  *
  * Everything here is ignored by callers when [LocalReduceMotion] is true.
  */
 object Motion {
     /** Press feedback, ripple hand-off, small colour changes. */
-    const val FAST = 140
+    const val FAST = 120
 
     /** Standard enter/exit for content, cards and sheets. */
-    const val MEDIUM = 220
+    const val MEDIUM = 200
 
     /** Larger surfaces: screen transitions and the navigation indicator. */
-    const val SLOW = 320
+    const val SLOW = 280
 
     /** Hero transitions and shared-axis movement between major surfaces. */
-    const val EMPHASIZED = 440
+    const val EMPHASIZED = 360
 
     /** Decelerating curve for things that appear. */
     val EaseOut: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
@@ -65,6 +66,6 @@ object Motion {
      * Delay used to cascade a list into place. Capped so a long page never waits seconds
      * before its last row appears; the first rows carry the effect, the rest just arrive.
      */
-    fun stagger(index: Int, step: Long = 26, cap: Long = 260): Long =
+    fun stagger(index: Int, step: Long = 22, cap: Long = 220): Long =
         (index.coerceAtLeast(0) * step).coerceAtMost(cap)
 }

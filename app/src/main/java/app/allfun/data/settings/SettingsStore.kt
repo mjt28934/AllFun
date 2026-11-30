@@ -98,6 +98,23 @@ enum class SeekStep(val label: String, val seconds: Int) {
     THIRTY("30 s", 30)
 }
 
+/** Default playback rate for a new video; the player can change it for the current film. */
+enum class PlaybackSpeed(val label: String, val value: Float) {
+    HALF("0.5×", 0.5f),
+    THREE_QUARTERS("0.75×", 0.75f),
+    NORMAL("1×", 1f),
+    ONE_AND_QUARTER("1.25×", 1.25f),
+    ONE_AND_HALF("1.5×", 1.5f),
+    DOUBLE("2×", 2f)
+}
+
+/** How a video fills the player when its aspect ratio differs from the screen. */
+enum class VideoFit(val label: String) {
+    FIT("Fit"),
+    FILL("Fill"),
+    ZOOM("Zoom")
+}
+
 enum class RepositoryKind { MANGA, NOVEL }
 
 /** A user-added repository URL. Built-in repositories are not stored here. */
@@ -130,6 +147,12 @@ data class Settings(
     /** Move to the next episode when one finishes. */
     val autoPlayNext: Boolean = true,
     val seekStep: SeekStep = SeekStep.TEN,
+    val playbackSpeed: PlaybackSpeed = PlaybackSpeed.NORMAL,
+    val videoFit: VideoFit = VideoFit.FIT,
+    /** Keep the display awake while the player is on screen. */
+    val playerKeepScreenOn: Boolean = true,
+    /** Add committed searches to the recent-search list. */
+    val rememberSearchHistory: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val notifyUpdates: Boolean = true,
     /** Most recent global-search terms, newest first. */
@@ -167,6 +190,10 @@ class SettingsStore(private val context: Context) {
         val subtitlesEnabled = booleanPreferencesKey("subtitles_enabled")
         val autoPlayNext = booleanPreferencesKey("auto_play_next")
         val seekStep = stringPreferencesKey("seek_step")
+        val playbackSpeed = stringPreferencesKey("playback_speed")
+        val videoFit = stringPreferencesKey("video_fit")
+        val playerKeepScreenOn = booleanPreferencesKey("player_keep_screen_on")
+        val rememberSearchHistory = booleanPreferencesKey("remember_search_history")
         val autoCheckUpdates = booleanPreferencesKey("auto_check_updates")
         val notifyUpdates = booleanPreferencesKey("notify_updates")
         val searchHistory = stringPreferencesKey("search_history")
@@ -202,6 +229,10 @@ class SettingsStore(private val context: Context) {
                 subtitlesEnabled = prefs[Keys.subtitlesEnabled] ?: true,
                 autoPlayNext = prefs[Keys.autoPlayNext] ?: true,
                 seekStep = prefs[Keys.seekStep].toEnum(SeekStep.TEN),
+                playbackSpeed = prefs[Keys.playbackSpeed].toEnum(PlaybackSpeed.NORMAL),
+                videoFit = prefs[Keys.videoFit].toEnum(VideoFit.FIT),
+                playerKeepScreenOn = prefs[Keys.playerKeepScreenOn] ?: true,
+                rememberSearchHistory = prefs[Keys.rememberSearchHistory] ?: true,
                 autoCheckUpdates = prefs[Keys.autoCheckUpdates] ?: true,
                 notifyUpdates = prefs[Keys.notifyUpdates] ?: true,
                 searchHistory = parseSearchHistory(prefs[Keys.searchHistory]),
@@ -303,6 +334,22 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.seekStep] = step.name }
     }
 
+    suspend fun setPlaybackSpeed(speed: PlaybackSpeed) {
+        context.dataStore.edit { it[Keys.playbackSpeed] = speed.name }
+    }
+
+    suspend fun setVideoFit(fit: VideoFit) {
+        context.dataStore.edit { it[Keys.videoFit] = fit.name }
+    }
+
+    suspend fun setPlayerKeepScreenOn(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.playerKeepScreenOn] = enabled }
+    }
+
+    suspend fun setRememberSearchHistory(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.rememberSearchHistory] = enabled }
+    }
+
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.dataStore.edit { it[Keys.autoCheckUpdates] = enabled }
     }
@@ -384,6 +431,10 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.subtitlesEnabled] = settings.subtitlesEnabled
             prefs[Keys.autoPlayNext] = settings.autoPlayNext
             prefs[Keys.seekStep] = settings.seekStep.name
+            prefs[Keys.playbackSpeed] = settings.playbackSpeed.name
+            prefs[Keys.videoFit] = settings.videoFit.name
+            prefs[Keys.playerKeepScreenOn] = settings.playerKeepScreenOn
+            prefs[Keys.rememberSearchHistory] = settings.rememberSearchHistory
             prefs[Keys.autoCheckUpdates] = settings.autoCheckUpdates
             prefs[Keys.notifyUpdates] = settings.notifyUpdates
             prefs[Keys.downloadQueuePaused] = settings.downloadQueuePaused

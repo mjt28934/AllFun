@@ -32,12 +32,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PictureInPictureAlt
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -83,10 +85,13 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.allfun.data.AppContainer
 import app.allfun.data.model.StreamInfo
+import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.Settings
+import app.allfun.data.settings.VideoFit
 import app.allfun.data.source.StremioTorrents
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
@@ -220,6 +225,13 @@ fun PlayerScreen(
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     val seekSeconds = settings.seekStep.seconds
+    // Session-level overrides: Settings picks the starting speed and fit, and the viewer
+    // can still adjust both without leaving the film. Until they do, the player follows
+    // the saved setting even if it arrives from storage after the first frame.
+    var playbackOverride by remember { mutableStateOf<Float?>(null) }
+    val playbackRate = playbackOverride ?: settings.playbackSpeed.value
+    var videoFitOverride by remember { mutableStateOf<VideoFit?>(null) }
+    val videoFit = videoFitOverride ?: settings.videoFit
     fun seekBy(deltaMs: Long) {
         val exo = player ?: return
         val end = exo.duration.takeIf { it > 0 } ?: return
@@ -227,8 +239,8 @@ fun PlayerScreen(
         positionMs = exo.currentPosition
     }
 
-    DisposableEffect(Unit) {
-        view.keepScreenOn = true
+    DisposableEffect(settings.playerKeepScreenOn) {
+        view.keepScreenOn = settings.playerKeepScreenOn
         onDispose {
             view.keepScreenOn = false
             // Torrent playback is released by the ViewModel when the player route is
@@ -295,6 +307,7 @@ fun PlayerScreen(
             exo.setMediaItem(mediaItemFor(stream))
             exo.prepare()
             exo.seekTo(if (resumePlayback.value) state.startPositionMs else 0L)
+            exo.setPlaybackSpeed(playbackRate)
             exo.playWhenReady = true
             player = exo
             onDispose {
@@ -303,6 +316,10 @@ fun PlayerScreen(
                 player = null
             }
         }
+    }
+
+    LaunchedEffect(player, playbackRate) {
+        player?.setPlaybackSpeed(playbackRate)
     }
 
     // Subtitle preference is a live track selection rather than a restart: the sidecar
@@ -354,7 +371,7 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
-                    setKeepScreenOn(true)
+                    setKeepScreenOn(settings.playerKeepScreenOn)
                 }
             },
             update = { playerView ->
@@ -362,6 +379,8 @@ fun PlayerScreen(
                 // Controls are drawn by Compose so they can match the rest of the app;
                 // PlayerView keeps only the surface and the buffering spinner.
                 playerView.useController = false
+                playerView.keepScreenOn = settings.playerKeepScreenOn
+                playerView.resizeMode = videoFit.resizeMode()
                 val hasError = state.error != null || playbackError != null
                 playerView.setShowBuffering(
                     if (hasError) PlayerView.SHOW_BUFFERING_NEVER
@@ -452,6 +471,20 @@ fun PlayerScreen(
                         }
                     }
                     if (state.episodeCount > 1) {
+                        IconButton(
+                            onClick = vm::previousEpisode,
+                            enabled = state.episodeIndex > 0
+                        ) {
+                            Icon(
+                                Icons.Outlined.SkipPrevious,
+                                contentDescription = "Previous episode",
+                                tint = if (state.episodeIndex > 0) {
+                                    AllFun.colors.textPrimary
+                                } else {
+                                    AllFun.colors.textTertiary
+                                }
+                            )
+                        }
                         IconButton(
                             onClick = vm::nextEpisode,
                             enabled = state.episodeIndex < state.episodeCount - 1
@@ -567,6 +600,29 @@ fun PlayerScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Speed",
+                            color = AllFun.colors.textTertiary,
+                            style = AllFunType.mono
+                        )
+                        PlaybackSpeed.entries.forEach { speed ->
+                            QualityChip(
+                                label = speed.label,
+                                selected = playbackRate == speed.value,
+                                onClick = {
+                                    playbackOverride = speed.value
+                                }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (state.availableQualities.size > 1) {
                             Row(
@@ -592,6 +648,11 @@ fun PlayerScreen(
                         } else {
                             Spacer(Modifier.weight(1f))
                         }
+                        ChromeTextAction(
+                            text = videoFit.label,
+                            icon = Icons.Outlined.AspectRatio,
+                            onClick = { videoFitOverride = videoFit.next() }
+                        )
                         if (state.streams.size > 1) {
                             ChromeTextAction(
                                 text = "All sources",
@@ -927,6 +988,18 @@ private fun SeekControl(
             style = AllFunType.mono
         )
     }
+}
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun VideoFit.resizeMode(): Int = when (this) {
+    VideoFit.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    VideoFit.FILL -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+    VideoFit.ZOOM -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+}
+
+private fun VideoFit.next(): VideoFit {
+    val all = VideoFit.entries
+    return all[(all.indexOf(this) + 1) % all.size]
 }
 
 private fun formatPlaybackTime(ms: Long): String {

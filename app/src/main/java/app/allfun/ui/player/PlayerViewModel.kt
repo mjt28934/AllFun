@@ -335,6 +335,11 @@ class PlayerViewModel(
         if (next < episodes.size) open(next, 0L)
     }
 
+    fun previousEpisode() {
+        val previous = _state.value.episodeIndex - 1
+        if (previous >= 0) open(previous, 0L)
+    }
+
     fun saveProgress(positionMs: Long, durationMs: Long) {
         if (positionMs <= 0L) return
         val episodeId = _state.value.episodeId

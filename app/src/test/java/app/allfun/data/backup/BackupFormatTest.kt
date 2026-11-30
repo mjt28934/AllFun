@@ -4,8 +4,12 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.allfun.data.settings.PlaybackSpeed
+import app.allfun.data.settings.VideoFit
 
 class BackupFormatTest {
     private val json = Json {
@@ -48,5 +52,32 @@ class BackupFormatTest {
         assertEquals(expected.collections, actual.collections)
         assertEquals(expected.collectionMedia, actual.collectionMedia)
         assertNull(actual.settings)
+    }
+
+    @Test
+    fun playerPreferencesSurviveJsonRoundTrip() {
+        val expected = BackupSettings(
+            playbackSpeed = PlaybackSpeed.ONE_AND_HALF.name,
+            videoFit = VideoFit.ZOOM.name,
+            playerKeepScreenOn = false,
+            rememberSearchHistory = false
+        )
+
+        val actual = json.decodeFromString<BackupSettings>(json.encodeToString(expected))
+
+        assertEquals(PlaybackSpeed.ONE_AND_HALF.name, actual.playbackSpeed)
+        assertEquals(VideoFit.ZOOM.name, actual.videoFit)
+        assertFalse(actual.playerKeepScreenOn)
+        assertFalse(actual.rememberSearchHistory)
+    }
+
+    @Test
+    fun olderSettingsWithoutPlayerPreferencesUseDefaults() {
+        val actual = json.decodeFromString<BackupSettings>("{}")
+
+        assertEquals(PlaybackSpeed.NORMAL.name, actual.playbackSpeed)
+        assertEquals(VideoFit.FIT.name, actual.videoFit)
+        assertTrue(actual.playerKeepScreenOn)
+        assertTrue(actual.rememberSearchHistory)
     }
 }

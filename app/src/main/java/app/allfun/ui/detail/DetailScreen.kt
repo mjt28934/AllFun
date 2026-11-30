@@ -340,6 +340,9 @@ private fun MoviesDetailScreen(
                 ) {
                     AllFunButton(
                         text = when {
+                            isCurrent && item.kind.isVideo &&
+                                (progress?.position ?: 0L) > 0L ->
+                                "Resume ${formatDuration(progress?.position)}"
                             isCurrent -> "Continue"
                             item.kind.isVideo -> "Play"
                             else -> "Read"

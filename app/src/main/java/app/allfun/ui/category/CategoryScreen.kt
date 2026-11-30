@@ -7,7 +7,6 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -463,11 +462,10 @@ private fun CategorySearchOverlay(
         fadeIn(tween(0))
     } else {
         fadeIn(tween(Motion.MEDIUM, easing = Motion.EaseOut)) +
-            slideInVertically(tween(Motion.SLOW, easing = Motion.EaseOut)) { -it / 9 } +
-            scaleIn(tween(Motion.SLOW, easing = Motion.EaseOut), initialScale = 0.96f)
+            slideInVertically(tween(Motion.SLOW, easing = Motion.EaseOut)) { -it / 16 }
     }
     val exit = fadeOut(tween(if (reduceMotion) 0 else Motion.FAST)) +
-        slideOutVertically(tween(if (reduceMotion) 0 else Motion.MEDIUM)) { -it / 14 }
+        slideOutVertically(tween(if (reduceMotion) 0 else Motion.MEDIUM)) { -it / 24 }
 
     AnimatedVisibility(
         visible = visible,

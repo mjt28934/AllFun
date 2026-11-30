@@ -17,6 +17,7 @@ import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.NovelTheme
+import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryConfig
@@ -24,6 +25,7 @@ import app.allfun.data.settings.Settings
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.settings.ThemeMode
 import app.allfun.data.settings.ThemeTone
+import app.allfun.data.settings.VideoFit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -64,6 +66,10 @@ data class BackupSettings(
     val reduceMotion: Boolean = false,
     val resumePlayback: Boolean = true,
     val subtitlesEnabled: Boolean = true,
+    val playbackSpeed: String = PlaybackSpeed.NORMAL.name,
+    val videoFit: String = VideoFit.FIT.name,
+    val playerKeepScreenOn: Boolean = true,
+    val rememberSearchHistory: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val notifyUpdates: Boolean = true,
     val repositories: List<BackupRepository> = emptyList()
@@ -303,6 +309,10 @@ class BackupManager(
         reduceMotion = reduceMotion,
         resumePlayback = resumePlayback,
         subtitlesEnabled = subtitlesEnabled,
+        playbackSpeed = playbackSpeed.name,
+        videoFit = videoFit.name,
+        playerKeepScreenOn = playerKeepScreenOn,
+        rememberSearchHistory = rememberSearchHistory,
         autoCheckUpdates = autoCheckUpdates,
         notifyUpdates = notifyUpdates,
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
@@ -326,6 +336,10 @@ class BackupManager(
             reduceMotion = reduceMotion,
             resumePlayback = resumePlayback,
             subtitlesEnabled = subtitlesEnabled,
+            playbackSpeed = playbackSpeed.enumOr(PlaybackSpeed.entries, current.playbackSpeed),
+            videoFit = videoFit.enumOr(VideoFit.entries, current.videoFit),
+            playerKeepScreenOn = playerKeepScreenOn,
+            rememberSearchHistory = rememberSearchHistory,
             autoCheckUpdates = autoCheckUpdates,
             notifyUpdates = notifyUpdates,
             repositories = repositories

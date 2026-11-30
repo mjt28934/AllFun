@@ -17,6 +17,7 @@ import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.NovelTheme
+import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryKind
@@ -24,6 +25,7 @@ import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
 import app.allfun.data.settings.ThemeTone
+import app.allfun.data.settings.VideoFit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -128,6 +130,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setAutoPlayNext(enabled: Boolean) = launchSettings { setAutoPlayNext(enabled) }
 
     fun setSeekStep(step: SeekStep) = launchSettings { setSeekStep(step) }
+
+    fun setPlaybackSpeed(speed: PlaybackSpeed) = launchSettings { setPlaybackSpeed(speed) }
+
+    fun setVideoFit(fit: VideoFit) = launchSettings { setVideoFit(fit) }
+
+    fun setPlayerKeepScreenOn(enabled: Boolean) =
+        launchSettings { setPlayerKeepScreenOn(enabled) }
+
+    fun setRememberSearchHistory(enabled: Boolean) =
+        launchSettings { setRememberSearchHistory(enabled) }
+
+    fun clearSearchHistory() = launchSettings { clearSearchHistory() }
 
     // ---- Downloads --------------------------------------------------------------------
 

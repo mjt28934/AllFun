@@ -89,12 +89,14 @@ import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.NovelTheme
+import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
 import app.allfun.data.settings.ThemeTone
+import app.allfun.data.settings.VideoFit
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunDialog
@@ -393,12 +395,12 @@ private fun settingsEntries(
     ),
     SettingsEntry(
         title = "Playback",
-        subtitle = "Resume ${settings.resumePlayback.onOff()} · " +
-            "Subtitles ${settings.subtitlesEnabled.onOff()}",
+        subtitle = "Speed ${settings.playbackSpeed.label} · Fit ${settings.videoFit.label} · " +
+            "Skip ${settings.seekStep.seconds}s",
         icon = Icons.Outlined.PlayCircle,
-        value = if (settings.resumePlayback) "Resume on" else "Resume off",
+        value = settings.playbackSpeed.label,
         page = SettingsPage.PLAYBACK,
-        keywords = "video film episode player subtitles resume"
+        keywords = "video film episode player subtitles resume speed fit zoom skip screen"
     ),
     SettingsEntry(
         title = "Downloads",
@@ -597,37 +599,56 @@ private fun SettingsPageContent(
             }
 
             SettingsPage.LIBRARY -> item {
-                SettingsSection("Library") {
-                    SettingLabel("Layout")
-                    ChoiceChips(
-                        options = LibraryView.entries.toList(),
-                        selected = settings.libraryView,
-                        label = { it.label() },
-                        onSelect = vm::setLibraryView
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SettingLabel("Poster size")
-                    ChoiceChips(
-                        options = LibraryGrid.entries.toList(),
-                        selected = settings.libraryGrid,
-                        label = { it.label },
-                        onSelect = vm::setLibraryGrid
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    SettingLabel("Sort order")
-                    ChoiceChips(
-                        options = LibrarySort.entries.toList(),
-                        selected = settings.librarySort,
-                        label = { it.label },
-                        onSelect = vm::setLibrarySort
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Titles you started show their progress on the card itself, so " +
-                            "the shelf has no separate Continue row.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AllFun.colors.textSecondary
-                    )
+                Column {
+                    SettingsSection("Library") {
+                        SettingLabel("Layout")
+                        ChoiceChips(
+                            options = LibraryView.entries.toList(),
+                            selected = settings.libraryView,
+                            label = { it.label() },
+                            onSelect = vm::setLibraryView
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SettingLabel("Poster size")
+                        ChoiceChips(
+                            options = LibraryGrid.entries.toList(),
+                            selected = settings.libraryGrid,
+                            label = { it.label },
+                            onSelect = vm::setLibraryGrid
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SettingLabel("Sort order")
+                        ChoiceChips(
+                            options = LibrarySort.entries.toList(),
+                            selected = settings.librarySort,
+                            label = { it.label },
+                            onSelect = vm::setLibrarySort
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Titles you started show their progress on the card itself, so " +
+                                "the shelf has no separate Continue row.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                    SettingsSection("Search") {
+                        SwitchRow(
+                            title = "Remember recent searches",
+                            subtitle = "Keeps committed searches under the search field",
+                            checked = settings.rememberSearchHistory,
+                            onChange = vm::setRememberSearchHistory
+                        )
+                        if (settings.searchHistory.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            AllFunButton(
+                                text = "Clear recent searches",
+                                onClick = vm::clearSearchHistory,
+                                variant = AllFunButtonVariant.SECONDARY,
+                                enabled = busy == null
+                            )
+                        }
+                    }
                 }
             }
 
@@ -734,6 +755,51 @@ private fun SettingsPageContent(
                                 "double-tapping the left or right half of the video does the same.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AllFun.colors.textSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        SettingLabel("Default speed")
+                        ChoiceChips(
+                            options = PlaybackSpeed.entries.toList(),
+                            selected = settings.playbackSpeed,
+                            label = { it.label },
+                            onSelect = vm::setPlaybackSpeed
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "New videos start at this speed; the player can still change " +
+                                "it for the film you are watching.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                    SettingsSection("Picture") {
+                        SettingLabel("Video fit")
+                        ChoiceChips(
+                            options = VideoFit.entries.toList(),
+                            selected = settings.videoFit,
+                            label = { it.label },
+                            onSelect = vm::setVideoFit
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = when (settings.videoFit) {
+                                VideoFit.FIT -> "Fit keeps the whole frame visible and adds " +
+                                    "letterbox bars when the shapes differ."
+                                VideoFit.FILL -> "Fill crops the edges slightly so the video " +
+                                    "covers the screen without bars."
+                                VideoFit.ZOOM -> "Zoom crops harder, which suits wide films on a " +
+                                    "tall phone."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                    SettingsSection("Screen") {
+                        SwitchRow(
+                            title = "Keep the screen awake",
+                            subtitle = "Stops the display sleeping while a video is playing",
+                            checked = settings.playerKeepScreenOn,
+                            onChange = vm::setPlayerKeepScreenOn
                         )
                     }
                 }
