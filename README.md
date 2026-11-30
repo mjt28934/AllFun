@@ -43,8 +43,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.13.0-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.13.0-release.apk.sha256
+(Get-FileHash .\AllFun-0.13.1-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.13.1-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -58,8 +58,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **113 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, stream ranking, theme contrast and paged chapter-end tests |
-| APK metadata | `app.allfun`, `versionCode 1300`, `versionName 0.13.0`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **115 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, stream ranking, theme contrast and paged chapter-end tests |
+| APK metadata | `app.allfun`, `versionCode 1301`, `versionName 0.13.1`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -71,7 +71,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.12.5 verification | `:app:testDebugUnitTest` (104 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | 0.12.6 verification | `:app:testDebugUnitTest` (109 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | 0.13.0 verification | `:app:testDebugUnitTest` (113 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
-| Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, restrained motion |
+| 0.13.1 verification | `:app:testDebugUnitTest` (115 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
+| Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
 | Catalogue-only addons | An addon declaring `resources: ["catalog"]` (Streaming Catalogs shape) renders its shelf, and its titles open with metadata from Cinemeta instead of failing with "returned a web page"; no `meta` request is sent to an addon that does not declare it |
@@ -93,12 +94,12 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Stremio addon, end to end | Manifest → catalogue → details → direct HTTP stream with proxy headers → sidecar subtitles → season/episode mapping |
 | Torrent addons, end to end | Torrent-only addon installs and answers: metadata → file selection → sequential download → playback (Big Buck Bunny, 43 seeds, ~1.5 MB/s) with seeking and progress saving; a stale infohash fails with a readable message and the picker offers the remaining releases |
 | Backup and restore | User-created JSON export includes settings, library, progress, reading marks and collections; Android cloud backup and device transfer exclude private app data |
-| Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
+| Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.12.6](https://github.com/mjt28934/AllFun/releases/tag/v0.12.6) - `AllFun-0.12.6-release.apk`, 62,382,203 bytes, SHA-256 `597fed7d71d124ef5db8a7e27571624a085890be2babbaf4da179209b82ffec3` |
-| Current release | [v0.13.0](https://github.com/mjt28934/AllFun/releases/tag/v0.13.0) - `AllFun-0.13.0-release.apk`, 62,382,199 bytes, SHA-256 `64c7624b5b6cf47903e840f60189b56e9d6f412a26f419c3c627440308419142` |
-| Version | `0.13.0` (versionCode 1300) |
+| Previous release | [v0.13.0](https://github.com/mjt28934/AllFun/releases/tag/v0.13.0) - `AllFun-0.13.0-release.apk`, 62,382,199 bytes, SHA-256 `64c7624b5b6cf47903e840f60189b56e9d6f412a26f419c3c627440308419142` |
+| Current release | [v0.13.1](https://github.com/mjt28934/AllFun/releases/tag/v0.13.1) - `AllFun-0.13.1-release.apk`, 62,382,199 bytes, SHA-256 `5d75458bb719b4403944ca923741d49390a9f1f4461e5f1c13927800392283d2` |
+| Version | `0.13.1` (versionCode 1301) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -478,10 +479,11 @@ Versions are semantic, and the tag is the single source of truth:
 | `v0.12.5` | `0.12.5` | `1205` |
 | `v0.12.6` | `0.12.6` | `1206` |
 | `v0.13.0` | `0.13.0` | `1300` |
+| `v0.13.1` | `0.13.1` | `1301` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.13.0` / `1300`.
+never disagree with its release. Local builds fall back to `0.13.1` / `1301`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
