@@ -23,6 +23,7 @@ import app.allfun.data.settings.RepositoryKind
 import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
+import app.allfun.data.settings.ThemeTone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +86,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setAccent(palette: AccentPalette) = launchSettings { setAccent(palette) }
 
+    fun setTone(tone: ThemeTone) = launchSettings { setTone(tone) }
+
     fun setCornerStyle(style: CornerStyle) = launchSettings { setCornerStyle(style) }
 
     fun setAppTextSize(size: AppTextSize) = launchSettings { setAppTextSize(size) }
@@ -127,21 +130,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setSeekStep(step: SeekStep) = launchSettings { setSeekStep(step) }
 
     // ---- Downloads --------------------------------------------------------------------
-
-    /** Saving the Wi-Fi rule kicks the queue so waiting rows can start or stop at once. */
-    fun setDownloadWifiOnly(enabled: Boolean) {
-        viewModelScope.launch {
-            container.settings.setDownloadWifiOnly(enabled)
-            container.downloads.kick()
-        }
-    }
-
-    fun setConcurrentDownloads(value: Int) {
-        viewModelScope.launch {
-            container.settings.setConcurrentDownloads(value)
-            container.downloads.kick()
-        }
-    }
 
     // ---- Storage ----------------------------------------------------------------------
 

@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,7 @@ import app.allfun.data.content.ProviderStatus
 import app.allfun.data.content.format
 import app.allfun.data.model.MediaDetails
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.LocalAllFunRadii
 
 fun ContentCategory.icon(): ImageVector = when (this) {
     ContentCategory.MOVIES -> Icons.Outlined.Movie
@@ -84,6 +86,8 @@ fun ContentCard(
     downloadLabel: String? = null
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val radii = LocalAllFunRadii.current
+    val coverShape = RoundedCornerShape(radii.cover)
     val format = item.format(details)
     Column(
         modifier = modifier
@@ -101,19 +105,31 @@ fun ContentCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(coverShape)
                 .background(AllFun.colors.surface2)
                 .border(
                     width = 1.dp,
                     color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.08f)
                     else AllFun.colors.hairline,
-                    shape = RoundedCornerShape(4.dp)
+                    shape = coverShape
                 )
         ) {
             CoverImage(
                 url = item.stub.coverUrl,
                 title = item.title,
                 modifier = Modifier.fillMaxSize()
+            )
+            // A short scrim keeps badges and the progress rule legible over bright art.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))
+                        )
+                    )
             )
             if (!format.isNullOrBlank()) {
                 Row(

@@ -228,23 +228,33 @@ private fun RowScope.BottomBarItem(
             .padding(horizontal = 4.dp),
         contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .width(24.dp)
-                .height(2.dp)
-                .background(if (selected) colors.accent else Color.Transparent)
-        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.padding(vertical = 8.dp)
         ) {
-            Icon(
-                imageVector = if (selected) tab.selectedIcon else tab.icon,
-                contentDescription = null,
-                tint = if (selected) colors.textPrimary else colors.textSecondary,
-                modifier = Modifier.size(24.dp)
+            val pill by animateColorAsState(
+                targetValue = if (selected) colors.accentContainer else Color.Transparent,
+                animationSpec = tween(
+                    if (LocalReduceMotion.current) 0 else Motion.FAST,
+                    easing = Motion.EaseOut
+                ),
+                label = "navPill"
             )
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(26.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(pill),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (selected) tab.selectedIcon else tab.icon,
+                    contentDescription = null,
+                    tint = if (selected) colors.accent else colors.textSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
             Spacer(Modifier.height(3.dp))
             Text(
                 text = tab.label,

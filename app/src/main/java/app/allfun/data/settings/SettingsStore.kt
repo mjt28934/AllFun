@@ -23,11 +23,28 @@ enum class LibraryView { GRID, LIST }
 
 /** Accent used when Material You colour extraction is off. */
 enum class AccentPalette(val label: String) {
-    VIOLET("Violet"),
-    OCEAN("Ocean"),
-    EMERALD("Emerald"),
     AMBER("Amber"),
-    ROSE("Rose")
+    OCEAN("Ocean"),
+    TEAL("Teal"),
+    EMERALD("Emerald"),
+    LIME("Lime"),
+    CYAN("Cyan"),
+    INDIGO("Indigo"),
+    VIOLET("Violet"),
+    ROSE("Rose"),
+    CORAL("Coral"),
+    STONE("Stone")
+}
+
+/**
+ * The neutral colour family behind the accent. It changes the page and card tones, not the
+ * accent, so a warm paper look and a cool slate look share the same layout and type.
+ */
+enum class ThemeTone(val label: String) {
+    WARM("Warm"),
+    SLATE("Slate"),
+    MIDNIGHT("Midnight"),
+    FOREST("Forest")
 }
 
 /** Corner radius scale shared by cards, sheets, buttons and dialogs. */
@@ -97,6 +114,7 @@ data class Settings(
     /** True-black backgrounds and cards for OLED displays. */
     val amoledBlack: Boolean = false,
     val accent: AccentPalette = AccentPalette.AMBER,
+    val tone: ThemeTone = ThemeTone.WARM,
     val cornerStyle: CornerStyle = CornerStyle.ROUNDED,
     val appTextSize: AppTextSize = AppTextSize.SYSTEM,
     val libraryView: LibraryView = LibraryView.GRID,
@@ -119,10 +137,6 @@ data class Settings(
     val repositories: List<RepositoryConfig> = emptyList(),
     /** Preferred provider per title: "CATEGORY|normalised title" -> source id. */
     val preferredSources: Map<String, String> = emptyMap(),
-    /** Only download files while connected to Wi-Fi or Ethernet. */
-    val downloadWifiOnly: Boolean = true,
-    /** How many downloads may transfer at once. */
-    val concurrentDownloads: Int = 2,
     /** True while the user has paused the whole queue, like Komikku's pause action. */
     val downloadQueuePaused: Boolean = false
 )
@@ -139,6 +153,7 @@ class SettingsStore(private val context: Context) {
         val themeMode = stringPreferencesKey("theme_mode")
         val amoledBlack = booleanPreferencesKey("amoled_black")
         val accent = stringPreferencesKey("accent_palette")
+        val tone = stringPreferencesKey("theme_tone")
         val cornerStyle = stringPreferencesKey("corner_style")
         val appTextSize = stringPreferencesKey("app_text_size")
         val libraryView = stringPreferencesKey("library_view")
@@ -157,8 +172,6 @@ class SettingsStore(private val context: Context) {
         val searchHistory = stringPreferencesKey("search_history")
         val repositories = stringPreferencesKey("repositories")
         val preferredSources = stringPreferencesKey("preferred_sources")
-        val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
-        val concurrentDownloads = intPreferencesKey("concurrent_downloads")
         val downloadQueuePaused = booleanPreferencesKey("download_queue_paused")
     }
 
@@ -175,6 +188,7 @@ class SettingsStore(private val context: Context) {
                 themeMode = prefs[Keys.themeMode].toEnum(ThemeMode.DARK),
                 amoledBlack = prefs[Keys.amoledBlack] ?: false,
                 accent = prefs[Keys.accent].toEnum(AccentPalette.AMBER),
+                tone = prefs[Keys.tone].toEnum(ThemeTone.WARM),
                 cornerStyle = prefs[Keys.cornerStyle].toEnum(CornerStyle.ROUNDED),
                 appTextSize = prefs[Keys.appTextSize].toEnum(AppTextSize.SYSTEM),
                 libraryView = prefs[Keys.libraryView].toEnum(LibraryView.GRID),
@@ -193,8 +207,6 @@ class SettingsStore(private val context: Context) {
                 searchHistory = parseSearchHistory(prefs[Keys.searchHistory]),
                 repositories = parseRepositories(prefs[Keys.repositories]),
                 preferredSources = parsePreferredSources(prefs[Keys.preferredSources]),
-                downloadWifiOnly = prefs[Keys.downloadWifiOnly] ?: true,
-                concurrentDownloads = (prefs[Keys.concurrentDownloads] ?: 2).coerceIn(1, 4),
                 downloadQueuePaused = prefs[Keys.downloadQueuePaused] ?: false
             )
         }
@@ -233,6 +245,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setAccent(palette: AccentPalette) {
         context.dataStore.edit { it[Keys.accent] = palette.name }
+    }
+
+    suspend fun setTone(tone: ThemeTone) {
+        context.dataStore.edit { it[Keys.tone] = tone.name }
     }
 
     suspend fun setCornerStyle(style: CornerStyle) {
@@ -295,14 +311,6 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.notifyUpdates] = enabled }
     }
 
-    suspend fun setDownloadWifiOnly(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.downloadWifiOnly] = enabled }
-    }
-
-    suspend fun setConcurrentDownloads(value: Int) {
-        context.dataStore.edit { it[Keys.concurrentDownloads] = value.coerceIn(1, 4) }
-    }
-
     /** Pausing the queue is persisted, so a restart does not silently resume downloads. */
     suspend fun setDownloadQueuePaused(paused: Boolean) {
         context.dataStore.edit { it[Keys.downloadQueuePaused] = paused }
@@ -362,6 +370,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.themeMode] = settings.themeMode.name
             prefs[Keys.amoledBlack] = settings.amoledBlack
             prefs[Keys.accent] = settings.accent.name
+            prefs[Keys.tone] = settings.tone.name
             prefs[Keys.cornerStyle] = settings.cornerStyle.name
             prefs[Keys.appTextSize] = settings.appTextSize.name
             prefs[Keys.libraryView] = settings.libraryView.name
@@ -377,8 +386,6 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.seekStep] = settings.seekStep.name
             prefs[Keys.autoCheckUpdates] = settings.autoCheckUpdates
             prefs[Keys.notifyUpdates] = settings.notifyUpdates
-            prefs[Keys.downloadWifiOnly] = settings.downloadWifiOnly
-            prefs[Keys.concurrentDownloads] = settings.concurrentDownloads.coerceIn(1, 4)
             prefs[Keys.downloadQueuePaused] = settings.downloadQueuePaused
             prefs[Keys.repositories] = settings.repositories
                 .distinctBy { repo -> "${repo.kind}:${repo.url}" }

@@ -192,8 +192,8 @@ fun AllFunTheme(settings: Settings, content: @Composable () -> Unit) {
     }
     val context = LocalContext.current
     val useDynamic = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val palette = remember(dark, settings.accent, settings.amoledBlack, useDynamic) {
-        val fixed = paletteFor(settings.accent.name, dark, settings.amoledBlack)
+    val palette = remember(dark, settings.accent, settings.tone, settings.amoledBlack, useDynamic) {
+        val fixed = paletteFor(settings.accent.name, dark, settings.amoledBlack, settings.tone)
         if (!useDynamic) {
             fixed
         } else {

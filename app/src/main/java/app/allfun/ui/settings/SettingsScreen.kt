@@ -94,6 +94,7 @@ import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
+import app.allfun.data.settings.ThemeTone
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunDialog
@@ -400,12 +401,11 @@ private fun settingsEntries(
     ),
     SettingsEntry(
         title = "Downloads",
-        subtitle = "Wi-Fi only ${settings.downloadWifiOnly.onOff()} · " +
-            "${settings.concurrentDownloads} at a time",
+        subtitle = "Queue, retries and offline storage",
         icon = Icons.Outlined.Download,
-        value = if (settings.downloadWifiOnly) "Wi-Fi only" else "Any network",
+        value = "10 at a time",
         page = SettingsPage.DOWNLOADS,
-        keywords = "offline download queue wifi storage chapters parallel"
+        keywords = "offline download queue storage chapters parallel"
     ),
     SettingsEntry(
         title = "Extensions",
@@ -532,6 +532,22 @@ private fun SettingsPageContent(
                             } else {
                                 "Tints buttons, highlights and the navigation indicator."
                             },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        SettingLabel("Base tone")
+                        ChoiceChips(
+                            options = ThemeTone.entries.toList(),
+                            selected = settings.tone,
+                            label = { it.label },
+                            onSelect = vm::setTone
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Changes the page and card tones behind the accent: warm " +
+                                "paper, cool slate, deep midnight or forest. Material You " +
+                                "overrides this.",
                             style = MaterialTheme.typography.bodySmall,
                             color = AllFun.colors.textSecondary
                         )
@@ -726,19 +742,11 @@ private fun SettingsPageContent(
             SettingsPage.DOWNLOADS -> item {
                 Column {
                     SettingsSection("Downloading") {
-                        SwitchRow(
-                            title = "Only on Wi-Fi or Ethernet",
-                            subtitle = "Queued downloads wait for an unmetered connection",
-                            checked = settings.downloadWifiOnly,
-                            onChange = vm::setDownloadWifiOnly
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        SettingLabel("Downloads at the same time")
-                        ChoiceChips(
-                            options = (1..4).toList(),
-                            selected = settings.concurrentDownloads,
-                            label = { "$it" },
-                            onSelect = vm::setConcurrentDownloads
+                        Text(
+                            text = "Up to 10 downloads run at once, using whichever network " +
+                                "the device has: Wi-Fi, Ethernet or mobile data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
                         )
                     }
                     SettingsSection("Queue") {

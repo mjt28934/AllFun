@@ -23,9 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Cancel
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -35,7 +33,6 @@ import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -113,7 +110,6 @@ fun DownloadsScreen(
     var pendingCancelGroup by remember { mutableStateOf<DownloadGroup?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmClearQueue by remember { mutableStateOf(false) }
-    var showConcurrency by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
 
@@ -192,25 +188,6 @@ fun DownloadsScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Download only on Wi-Fi") },
-                                    trailingIcon = {
-                                        if (state.wifiOnly) {
-                                            Icon(Icons.Outlined.Check, contentDescription = null)
-                                        }
-                                    },
-                                    onClick = {
-                                        vm.setWifiOnly(!state.wifiOnly)
-                                        menuOpen = false
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("Download at the same time: ${state.concurrent}") },
-                                    onClick = {
-                                        showConcurrency = true
-                                        menuOpen = false
-                                    }
-                                )
-                                DropdownMenuItem(
                                     text = { Text("Refresh queue") },
                                     onClick = {
                                         vm.refresh()
@@ -257,8 +234,7 @@ fun DownloadsScreen(
                         active = state.activeCount,
                         saved = state.completed.size,
                         failed = state.failed.size,
-                        paused = state.paused,
-                        concurrent = state.concurrent
+                        paused = state.paused
                     )
                 }
             }
@@ -306,51 +282,6 @@ fun DownloadsScreen(
                     )
                 }
             }
-        }
-    }
-
-    if (showConcurrency) {
-        AllFunSheet(
-            title = "Downloads at the same time",
-            onDismiss = { showConcurrency = false }
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = { vm.setConcurrent(state.concurrent - 1) },
-                    enabled = state.concurrent > 1
-                ) { Icon(Icons.Outlined.Remove, contentDescription = "Fewer downloads") }
-                Text(
-                    text = "${state.concurrent}",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = AllFun.colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-                IconButton(
-                    onClick = { vm.setConcurrent(state.concurrent + 1) },
-                    enabled = state.concurrent < 4
-                ) { Icon(Icons.Outlined.Add, contentDescription = "More downloads") }
-            }
-            Text(
-                text = "Between 1 and 4 files download at once.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AllFun.colors.textSecondary,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-            )
-            AllFunButton(
-                text = "Done",
-                onClick = { showConcurrency = false },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 20.dp)
-            )
         }
     }
 
@@ -602,8 +533,7 @@ private fun DownloadSummary(
     active: Int,
     saved: Int,
     failed: Int,
-    paused: Boolean,
-    concurrent: Int
+    paused: Boolean
 ) {
     Column(
         modifier = Modifier
@@ -624,7 +554,6 @@ private fun DownloadSummary(
                 )
                 add("$saved saved")
                 if (failed > 0) add("$failed failed")
-                add("$concurrent at a time")
             }.joinToString(" · "),
             style = AllFunType.mono,
             color = if (failed > 0) AllFun.colors.danger else AllFun.colors.textSecondary

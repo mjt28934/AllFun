@@ -658,6 +658,14 @@ private fun CategoryHero(
             .fillMaxWidth()
             .padding(top = 8.dp, bottom = 8.dp)
     ) {
+        Box(
+            Modifier
+                .width(28.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(AllFun.colors.accent)
+        )
+        Spacer(Modifier.height(10.dp))
         Text(
             text = category.label,
             style = MaterialTheme.typography.displaySmall,

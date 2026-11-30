@@ -2,6 +2,7 @@ package app.allfun.ui.theme
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import app.allfun.data.settings.ThemeTone
 
 /**
  * The "quiet reading room" palette.
@@ -44,20 +45,50 @@ internal fun accentFamily(name: String, dark: Boolean): AccentFamily = when (nam
     } else {
         AccentFamily(Color(0xFF2E5F80), Color(0xFFFFFFFF), Color(0xFFD6E7F2))
     }
+    "TEAL" -> if (dark) {
+        AccentFamily(Color(0xFF6FC7BE), Color(0xFF04110F), Color(0xFF123330))
+    } else {
+        AccentFamily(Color(0xFF1F6B63), Color(0xFFFFFFFF), Color(0xFFD2EDE9))
+    }
     "EMERALD" -> if (dark) {
         AccentFamily(Color(0xFF8FBE9A), Color(0xFF0D1A11), Color(0xFF1F3326))
     } else {
         AccentFamily(Color(0xFF3F6B4A), Color(0xFFFFFFFF), Color(0xFFD9E8DC))
+    }
+    "LIME" -> if (dark) {
+        AccentFamily(Color(0xFFB6C97A), Color(0xFF111506), Color(0xFF2C3317))
+    } else {
+        AccentFamily(Color(0xFF55631F), Color(0xFFFFFFFF), Color(0xFFE4EBCB))
+    }
+    "CYAN" -> if (dark) {
+        AccentFamily(Color(0xFF7CC6E8), Color(0xFF06141C), Color(0xFF14313F))
+    } else {
+        AccentFamily(Color(0xFF1D647F), Color(0xFFFFFFFF), Color(0xFFD3EBF4))
+    }
+    "INDIGO" -> if (dark) {
+        AccentFamily(Color(0xFF9AA8F0), Color(0xFF0A0D22), Color(0xFF222A52))
+    } else {
+        AccentFamily(Color(0xFF3A4A9E), Color(0xFFFFFFFF), Color(0xFFDCE1F7))
+    }
+    "VIOLET" -> if (dark) {
+        AccentFamily(Color(0xFFB49BE8), Color(0xFF170F26), Color(0xFF2E2444))
+    } else {
+        AccentFamily(Color(0xFF5B4385), Color(0xFFFFFFFF), Color(0xFFE6DDF3))
     }
     "ROSE" -> if (dark) {
         AccentFamily(Color(0xFFE0A0B4), Color(0xFF241016), Color(0xFF3C2029))
     } else {
         AccentFamily(Color(0xFF8C4157), Color(0xFFFFFFFF), Color(0xFFF2DDE3))
     }
-    "VIOLET" -> if (dark) {
-        AccentFamily(Color(0xFFB49BE8), Color(0xFF170F26), Color(0xFF2E2444))
+    "CORAL" -> if (dark) {
+        AccentFamily(Color(0xFFEC9A86), Color(0xFF1E0D08), Color(0xFF3D211A))
     } else {
-        AccentFamily(Color(0xFF5B4385), Color(0xFFFFFFFF), Color(0xFFE6DDF3))
+        AccentFamily(Color(0xFF8E4534), Color(0xFFFFFFFF), Color(0xFFF5DDD7))
+    }
+    "STONE" -> if (dark) {
+        AccentFamily(Color(0xFFB9B2A6), Color(0xFF16130E), Color(0xFF2F2A22))
+    } else {
+        AccentFamily(Color(0xFF5C5548), Color(0xFFFFFFFF), Color(0xFFE7E1D6))
     }
     else -> if (dark) {
         // The default accent: warm amber, 8.6:1 on the dark background.
@@ -67,32 +98,100 @@ internal fun accentFamily(name: String, dark: Boolean): AccentFamily = when (nam
     }
 }
 
-internal fun paletteFor(accent: String, dark: Boolean, amoled: Boolean): AllFunPalette {
+internal fun paletteFor(
+    accent: String,
+    dark: Boolean,
+    amoled: Boolean,
+    tone: ThemeTone = ThemeTone.WARM
+): AllFunPalette {
     val family = accentFamily(accent, dark)
-    return if (dark) {
-        AllFunPalette(
-            isDark = true,
-            bg = if (amoled) Color(0xFF000000) else Color(0xFF0F0E0C),
-            surface1 = if (amoled) Color(0xFF0B0A08) else Color(0xFF171511),
-            surface2 = if (amoled) Color(0xFF14120F) else Color(0xFF1F1C17),
-            surface3 = if (amoled) Color(0xFF1C1915) else Color(0xFF292520),
-            hairline = Color(0xFF2E2A24),
-            outlineStrong = Color(0xFF433D34),
-            textPrimary = Color(0xFFEDE7DB),
-            textSecondary = Color(0xFFABA397),
-            textTertiary = Color(0xFF918979),
-            accent = family.accent,
-            onAccent = family.onAccent,
-            accentContainer = family.container,
-            danger = Color(0xFFE0715F),
-            success = Color(0xFF8FB573),
-            markMovies = Color(0xFF86A8C4),
-            markBooks = Color(0xFFA9B58A),
-            markManga = Color(0xFFC99A86)
-        )
-    } else {
-        AllFunPalette(
-            isDark = false,
+    val base = toneSurfaces(tone, dark, amoled)
+    return AllFunPalette(
+        isDark = dark,
+        bg = base.bg,
+        surface1 = base.surface1,
+        surface2 = base.surface2,
+        surface3 = base.surface3,
+        hairline = base.hairline,
+        outlineStrong = base.outlineStrong,
+        textPrimary = base.textPrimary,
+        textSecondary = base.textSecondary,
+        textTertiary = base.textTertiary,
+        accent = family.accent,
+        onAccent = family.onAccent,
+        accentContainer = family.container,
+        danger = if (dark) Color(0xFFE0715F) else Color(0xFFB3402F),
+        success = if (dark) Color(0xFF8FB573) else Color(0xFF4F6B39),
+        markMovies = if (dark) Color(0xFF86A8C4) else Color(0xFF456B8A),
+        markBooks = if (dark) Color(0xFFA9B58A) else Color(0xFF5E6B3F),
+        markManga = if (dark) Color(0xFFC99A86) else Color(0xFF8A5B45)
+    )
+}
+
+/** The neutral surfaces for one tone, with AMOLED collapsing them toward true black. */
+private data class ToneSurfaces(
+    val bg: Color,
+    val surface1: Color,
+    val surface2: Color,
+    val surface3: Color,
+    val hairline: Color,
+    val outlineStrong: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val textTertiary: Color
+)
+
+private fun toneSurfaces(tone: ThemeTone, dark: Boolean, amoled: Boolean): ToneSurfaces {
+    if (dark) {
+        return when (tone) {
+            ThemeTone.WARM -> ToneSurfaces(
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF0F0E0C),
+                surface1 = if (amoled) Color(0xFF0B0A08) else Color(0xFF171511),
+                surface2 = if (amoled) Color(0xFF14120F) else Color(0xFF1F1C17),
+                surface3 = if (amoled) Color(0xFF1C1915) else Color(0xFF292520),
+                hairline = Color(0xFF2E2A24),
+                outlineStrong = Color(0xFF433D34),
+                textPrimary = Color(0xFFEDE7DB),
+                textSecondary = Color(0xFFABA397),
+                textTertiary = Color(0xFF918979)
+            )
+            ThemeTone.SLATE -> ToneSurfaces(
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF0C0E11),
+                surface1 = if (amoled) Color(0xFF080A0C) else Color(0xFF14171B),
+                surface2 = if (amoled) Color(0xFF101317) else Color(0xFF1B1F24),
+                surface3 = if (amoled) Color(0xFF171B20) else Color(0xFF232830),
+                hairline = Color(0xFF2A3038),
+                outlineStrong = Color(0xFF3D454F),
+                textPrimary = Color(0xFFE6E9EE),
+                textSecondary = Color(0xFFA6AEB9),
+                textTertiary = Color(0xFF8C95A1)
+            )
+            ThemeTone.MIDNIGHT -> ToneSurfaces(
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF090D15),
+                surface1 = if (amoled) Color(0xFF060910) else Color(0xFF101724),
+                surface2 = if (amoled) Color(0xFF0C111B) else Color(0xFF161F30),
+                surface3 = if (amoled) Color(0xFF131926) else Color(0xFF1E2A3E),
+                hairline = Color(0xFF26324A),
+                outlineStrong = Color(0xFF3A4966),
+                textPrimary = Color(0xFFE4EAF5),
+                textSecondary = Color(0xFFA3AFC4),
+                textTertiary = Color(0xFF8896AE)
+            )
+            ThemeTone.FOREST -> ToneSurfaces(
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF0A100C),
+                surface1 = if (amoled) Color(0xFF070C09) else Color(0xFF121A15),
+                surface2 = if (amoled) Color(0xFF0D1410) else Color(0xFF18241D),
+                surface3 = if (amoled) Color(0xFF131C16) else Color(0xFF203026),
+                hairline = Color(0xFF2A3A30),
+                outlineStrong = Color(0xFF3C5144),
+                textPrimary = Color(0xFFE4EDE5),
+                textSecondary = Color(0xFFA5B6A8),
+                textTertiary = Color(0xFF8A9C8E)
+            )
+        }
+    }
+    return when (tone) {
+        ThemeTone.WARM -> ToneSurfaces(
             bg = Color(0xFFF6F2EA),
             surface1 = Color(0xFFFBF8F2),
             surface2 = Color(0xFFEFE9DE),
@@ -101,21 +200,48 @@ internal fun paletteFor(accent: String, dark: Boolean, amoled: Boolean): AllFunP
             outlineStrong = Color(0xFFB9AF9C),
             textPrimary = Color(0xFF1E1B16),
             textSecondary = Color(0xFF5E574B),
-            textTertiary = Color(0xFF6C6455),
-            accent = family.accent,
-            onAccent = family.onAccent,
-            accentContainer = family.container,
-            danger = Color(0xFFB3402F),
-            success = Color(0xFF4F6B39),
-            markMovies = Color(0xFF456B8A),
-            markBooks = Color(0xFF5E6B3F),
-            markManga = Color(0xFF8A5B45)
+            textTertiary = Color(0xFF6C6455)
+        )
+        ThemeTone.SLATE -> ToneSurfaces(
+            bg = Color(0xFFF3F5F7),
+            surface1 = Color(0xFFF9FAFB),
+            surface2 = Color(0xFFEAEEF2),
+            surface3 = Color(0xFFFFFFFF),
+            hairline = Color(0xFFD5DCE3),
+            outlineStrong = Color(0xFFA9B4BF),
+            textPrimary = Color(0xFF1A1F24),
+            textSecondary = Color(0xFF4E5863),
+            textTertiary = Color(0xFF5F6A75)
+        )
+        ThemeTone.MIDNIGHT -> ToneSurfaces(
+            bg = Color(0xFFF1F4F9),
+            surface1 = Color(0xFFF8FAFD),
+            surface2 = Color(0xFFE8EDF5),
+            surface3 = Color(0xFFFFFFFF),
+            hairline = Color(0xFFD3DBE8),
+            outlineStrong = Color(0xFFA6B2C6),
+            textPrimary = Color(0xFF171E2A),
+            textSecondary = Color(0xFF4C5668),
+            textTertiary = Color(0xFF5C687B)
+        )
+        ThemeTone.FOREST -> ToneSurfaces(
+            bg = Color(0xFFF2F5F1),
+            surface1 = Color(0xFFF9FBF7),
+            surface2 = Color(0xFFE9EEE6),
+            surface3 = Color(0xFFFFFFFF),
+            hairline = Color(0xFFD5DED2),
+            outlineStrong = Color(0xFFAAB8A6),
+            textPrimary = Color(0xFF1A211B),
+            textSecondary = Color(0xFF4F5A50),
+            textTertiary = Color(0xFF5F6B60)
         )
     }
 }
 
 /** Fallback used by previews and by any composable read outside [AllFunTheme]. */
-val LocalAllFunPalette = staticCompositionLocalOf { paletteFor("AMBER", dark = true, amoled = false) }
+val LocalAllFunPalette = staticCompositionLocalOf {
+    paletteFor("AMBER", dark = true, amoled = false, tone = ThemeTone.WARM)
+}
 
 /** Shorthand for the semantic palette inside composables. */
 object AllFun {

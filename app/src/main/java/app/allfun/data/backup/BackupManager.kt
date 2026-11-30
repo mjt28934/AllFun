@@ -23,6 +23,7 @@ import app.allfun.data.settings.RepositoryConfig
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.settings.ThemeMode
+import app.allfun.data.settings.ThemeTone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -55,6 +56,7 @@ data class BackupSettings(
     val novelPaged: Boolean = false,
     val dynamicColor: Boolean = true,
     val themeMode: String = ThemeMode.DARK.name,
+    val tone: String = ThemeTone.WARM.name,
     val libraryView: String = LibraryView.GRID.name,
     val librarySort: String = LibrarySort.RECENTLY_UPDATED.name,
     val mangaFit: String = MangaFit.WIDTH.name,
@@ -293,6 +295,7 @@ class BackupManager(
         novelPaged = novelPaged,
         dynamicColor = dynamicColor,
         themeMode = themeMode.name,
+        tone = tone.name,
         libraryView = libraryView.name,
         librarySort = librarySort.name,
         mangaFit = mangaFit.name,
@@ -315,6 +318,7 @@ class BackupManager(
             novelPaged = novelPaged,
             dynamicColor = dynamicColor,
             themeMode = themeMode.enumOr(ThemeMode.entries, current.themeMode),
+            tone = tone.enumOr(ThemeTone.entries, current.tone),
             libraryView = libraryView.enumOr(LibraryView.entries, current.libraryView),
             librarySort = librarySort.enumOr(LibrarySort.entries, current.librarySort),
             mangaFit = mangaFit.enumOr(MangaFit.entries, current.mangaFit),

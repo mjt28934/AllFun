@@ -2,9 +2,6 @@ package app.allfun.data.download
 
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.DownloadEntity
@@ -87,23 +84,6 @@ class DownloadManager(
 
     /** Serialises queue reordering so two quick menu taps cannot interleave writes. */
     private val orderLock = Mutex()
-
-    private val connectivity =
-        appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-
-    init {
-        // Wi-Fi-only is a real preference: when the network changes, queued rows get a
-        // fresh chance to start instead of waiting for the next app launch.
-        runCatching {
-            connectivity?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: Network) {
-                    scope.launch { pump() }
-                }
-
-                override fun onLost(network: Network) = Unit
-            })
-        }
-    }
 
     suspend fun restore() {
         dao.all().forEach { row ->
@@ -190,7 +170,7 @@ class DownloadManager(
                     unitTitle = episode.title,
                     status = DownloadStatus.QUEUED,
                     progress = 0,
-                    note = wifiBlockedNote(),
+                    note = null,
                     unitNumber = episode.number,
                     queueOrder = order
                 )
@@ -298,7 +278,7 @@ class DownloadManager(
                     total = row.totalBytes,
                     path = row.path,
                     error = null,
-                    note = wifiBlockedNote(),
+                    note = null,
                     completedAt = null
                 )
             }
@@ -314,7 +294,7 @@ class DownloadManager(
                     total = row.totalBytes,
                     path = row.path,
                     error = null,
-                    note = wifiBlockedNote(),
+                    note = null,
                     completedAt = null
                 )
             }
@@ -385,7 +365,7 @@ class DownloadManager(
             total = row.totalBytes,
             path = row.path,
             error = null,
-            note = wifiBlockedNote(),
+            note = null,
             completedAt = null
         )
         startDownloadService()
@@ -503,29 +483,11 @@ class DownloadManager(
             val settingsNow = settings.current()
             // A paused queue is explicit: nothing starts until the user taps Resume.
             if (settingsNow.downloadQueuePaused) return@withLock
-            val blocked = wifiBlockedNote()
             val rows = dao.active().filter {
                 it.status != DownloadStatus.RUNNING || !running.containsKey(it.key)
             }
-            if (blocked != null) {
-                // A paused row is the user's choice and is not the same as Wi-Fi blocking.
-                rows.filter { it.status == DownloadStatus.QUEUED && it.note != "Paused" }
-                    .forEach { row ->
-                        dao.update(
-                            key = row.key,
-                            status = DownloadStatus.WAITING,
-                            progress = row.progress,
-                            bytes = row.downloadedBytes,
-                            total = row.totalBytes,
-                            path = row.path,
-                            error = null,
-                            note = blocked,
-                            completedAt = null
-                        )
-                    }
-                return@withLock
-            }
-            val limit = settingsNow.concurrentDownloads.coerceIn(1, 4)
+            // Rows parked by the old Wi-Fi-only rule get a fresh start now that downloads
+            // use whatever connection is available.
             rows.filter { it.status == DownloadStatus.WAITING && it.note == "Waiting for Wi-Fi" }
                 .forEach { row ->
                     dao.update(
@@ -540,7 +502,7 @@ class DownloadManager(
                         completedAt = null
                     )
                 }
-            val capacity = (limit - running.size).coerceAtLeast(0)
+            val capacity = (MAX_CONCURRENT_DOWNLOADS - running.size).coerceAtLeast(0)
             if (capacity == 0) return
             dao.active()
                 // A row the user paused individually stays parked even when others resume.
@@ -559,8 +521,9 @@ class DownloadManager(
                     job.invokeOnCompletion {
                         running.remove(row.key)
                         // A finished worker frees a slot. Re-pumping here is what keeps a
-                        // queue of more than `concurrentDownloads` rows moving; before, only
-                        // enqueue/network events called pump(), so the fifth row never started.
+                        // queue of more than `MAX_CONCURRENT_DOWNLOADS` rows moving; before,
+                        // only enqueue/network events called pump(), so later rows never
+                        // started.
                         scope.launch { pump() }
                     }
                     job.start()
@@ -863,20 +826,6 @@ class DownloadManager(
         }
     }
 
-    private suspend fun wifiBlockedNote(): String? {
-        val settingsNow = settings.current()
-        if (!settingsNow.downloadWifiOnly) return null
-        val manager = connectivity ?: return null
-        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return "Waiting for Wi-Fi"
-        return if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-        ) {
-            null
-        } else {
-            "Waiting for Wi-Fi"
-        }
-    }
-
     private fun safe(name: String): String =
         name.replace(Regex("""[\\/:*?"<>|]"""), "_")
             .trim()
@@ -894,6 +843,9 @@ class DownloadManager(
 
     companion object {
         private const val PAGES_MANIFEST = "pages.json"
+
+        /** Fixed queue width: enough to keep a slow host busy without flooding the network. */
+        const val MAX_CONCURRENT_DOWNLOADS = 10
 
         /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
         private const val MAX_RETRIES = 3

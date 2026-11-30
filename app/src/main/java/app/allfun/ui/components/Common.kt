@@ -451,7 +451,17 @@ fun SectionHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Overline(title)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .width(3.dp)
+                        .height(12.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(colors.accent)
+                )
+                Spacer(Modifier.width(8.dp))
+                Overline(title)
+            }
             if (!subtitle.isNullOrBlank()) {
                 Spacer(Modifier.height(2.dp))
                 Text(

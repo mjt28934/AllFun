@@ -119,4 +119,9 @@ class DownloadsQueueTest {
         val sorted = DownloadsUiState(rows = rows.sortedByDescending { it.unitNumber })
         assertEquals(listOf("ch12", "ch7", "ch2"), sorted.rows.map { it.key })
     }
+
+    @Test
+    fun `the queue runs ten downloads at a time`() {
+        assertEquals(10, app.allfun.data.download.DownloadManager.MAX_CONCURRENT_DOWNLOADS)
+    }
 }

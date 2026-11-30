@@ -57,8 +57,6 @@ data class DownloadGroup(
 
 data class DownloadsUiState(
     val rows: List<DownloadEntity> = emptyList(),
-    val wifiOnly: Boolean = true,
-    val concurrent: Int = 2,
     /** True while the user has paused the whole queue, like Komikku's pause action. */
     val paused: Boolean = false
 ) {
@@ -141,8 +139,6 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     ) { rows, settings ->
         DownloadsUiState(
             rows = rows,
-            wifiOnly = settings.downloadWifiOnly,
-            concurrent = settings.concurrentDownloads,
             paused = settings.downloadQueuePaused
         )
     }.stateIn(
@@ -266,16 +262,6 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
         }
         active.forEach { container.downloads.cancel(it.key) }
         _messages.send("Cancelled ${active.size} ${if (active.size == 1) "download" else "downloads"}.")
-    }
-
-    fun setWifiOnly(enabled: Boolean) = launch {
-        container.settings.setDownloadWifiOnly(enabled)
-        container.downloads.kick()
-    }
-
-    fun setConcurrent(value: Int) = launch {
-        container.settings.setConcurrentDownloads(value)
-        container.downloads.kick()
     }
 
     fun refresh() {
