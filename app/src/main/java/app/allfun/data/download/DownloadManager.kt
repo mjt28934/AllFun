@@ -13,6 +13,7 @@ import app.allfun.data.download.DownloadForegroundService
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.MediaDao
 import app.allfun.data.model.MediaKind
+import app.allfun.data.model.StreamInfo
 import app.allfun.data.net.Http
 import app.allfun.data.net.ImageHeaders
 import app.allfun.data.net.userMessage
@@ -667,15 +668,27 @@ class DownloadManager(
         episode: app.allfun.data.db.EpisodeEntity,
         source: app.allfun.data.source.MediaSource
     ) {
-        val stream = sourceHub.streamFor(
+        val streams = sourceHub.streamsFor(
             originSourceId = source.id,
             key = sourceKey,
             unitId = episode.sourceUnitId ?: episode.id,
             payload = episode.payload
-        ) ?: throw IOException(
-            "This provider offers no downloadable file. Browser-only streams cannot " +
-                "be saved by AllFun."
         )
+        if (streams.isEmpty()) {
+            throw IOException(
+                "This provider offers no downloadable file. Browser-only streams cannot " +
+                    "be saved by AllFun."
+            )
+        }
+        // Pick something that can be saved whole: a direct file before a torrent, and a
+        // torrent before a segmented HLS/DASH playlist that has no single file behind it.
+        fun isSegmented(candidate: StreamInfo): Boolean {
+            val lower = candidate.url.substringBefore('?').lowercase()
+            return lower.endsWith(".m3u8") || lower.endsWith(".mpd")
+        }
+        val stream = streams.firstOrNull { it.torrent == null && !isSegmented(it) }
+            ?: streams.firstOrNull { it.torrent != null }
+            ?: streams.first()
         if (stream.torrent != null) {
             val directory = File(root, safe(row.mediaTitle))
             directory.mkdirs()

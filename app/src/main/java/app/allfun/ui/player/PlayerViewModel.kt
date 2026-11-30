@@ -80,6 +80,16 @@ class PlayerViewModel(
     private fun open(index: Int, startPositionMs: Long) {
         val item = media ?: return
         val episode = episodes.getOrNull(index) ?: return
+        // A saved position at the very end would seek to the last second and end again
+        // on reopen; a finished video starts over instead.
+        val episodeDuration = episode.durationMs ?: 0L
+        val resumeAt = if (episodeDuration > 0L &&
+            startPositionMs >= episodeDuration - END_EPSILON_MS
+        ) {
+            0L
+        } else {
+            startPositionMs
+        }
         // A new episode replaces the old torrent; leaving it running would keep seeding
         // while the UI claims to be on a different video.
         container.torrents.stop()
@@ -89,7 +99,7 @@ class PlayerViewModel(
                 episodeId = episode.id,
                 subtitle = if (episode.title == item.title) "" else episode.title,
                 stream = null,
-                startPositionMs = startPositionMs,
+                startPositionMs = resumeAt,
                 loading = true,
                 error = null,
                 torrentStatus = null,
@@ -289,5 +299,10 @@ class PlayerViewModel(
         container.appScope.launch {
             container.progress.save(mediaId, episodeId, positionMs, total)
         }
+    }
+
+    private companion object {
+        /** A saved position this close to the end counts as "finished". */
+        const val END_EPSILON_MS = 5_000L
     }
 }

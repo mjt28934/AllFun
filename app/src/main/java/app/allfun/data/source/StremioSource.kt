@@ -22,6 +22,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.net.URLEncoder
 
+/** Extras AllFun can fill for a browse request; a catalog requiring anything else is skipped. */
+private val SUPPORTED_BROWSE_EXTRAS = setOf("genre", "skip")
+
+/** Extras AllFun can fill for a search request, which always sends its own `search`. */
+private val SUPPORTED_SEARCH_EXTRAS = setOf("search", "genre", "skip")
+
 /**
  * Stremio addon protocol (manifest / catalog / meta / stream / subtitles).
  *
@@ -45,10 +51,10 @@ class StremioSource(
     override val type = SourceType.VIDEO
 
     /** Only catalogs that advertise the `search` extra can answer a search request. */
-    override val supportsSearch: Boolean get() = addonCatalogs.any { it.supportsSearch }
+    override val supportsSearch: Boolean get() = addonCatalogs.any { it.searchable }
 
     /** No manifest catalogs means no browse surface; never invent one. */
-    override val supportsCatalogs: Boolean get() = addonCatalogs.isNotEmpty()
+    override val supportsCatalogs: Boolean get() = addonCatalogs.any { it.usable }
 
     private val base = (entity.baseUrl ?: "").trimEnd('/')
 
@@ -78,6 +84,7 @@ class StremioSource(
         val id: String,
         val name: String,
         val extras: Set<String>,
+        val required: Set<String>,
         val genres: List<String>
     ) {
         val key: String get() = "$type/$id"
@@ -86,6 +93,21 @@ class StremioSource(
         // Sending a search anyway makes real addons answer 404, so do not guess.
         val supportsSearch: Boolean get() = extras.contains("search")
         val supportsSkip: Boolean get() = extras.contains("skip")
+
+        /**
+         * A catalog that demands an extra AllFun cannot fill answers 404 on every browse,
+         * so it is not offered at all. `genre` is fillable from [genres]; a genre-only
+         * requirement with no options is not. Search is excluded: a catalog that requires
+         * it has no plain listing to browse.
+         */
+        val usable: Boolean
+            get() = required.all { it in SUPPORTED_BROWSE_EXTRAS } &&
+                !(required.contains("genre") && genres.isEmpty())
+
+        /** Search always supplies `search`; it can also supply a required genre or skip. */
+        val searchable: Boolean
+            get() = supportsSearch && required.all { it in SUPPORTED_SEARCH_EXTRAS } &&
+                !(required.contains("genre") && genres.isEmpty())
     }
 
     private val manifest: JsonObject? by lazy {
@@ -114,6 +136,7 @@ class StremioSource(
                             id = catId,
                             name = cat.str("name") ?: "$type · $catId",
                             extras = emptySet(),
+                            required = emptySet(),
                             genres = emptyList()
                         )
                     }
@@ -125,13 +148,31 @@ class StremioSource(
         val cat = runCatching { jsonObject }.getOrNull() ?: return null
         val type = cat.str("type") ?: return null
         val catId = cat.str("id") ?: return null
-        val extras = cat.arr("extra")
-            ?.mapNotNull { (it as? JsonObject)?.str("name") }
-            ?.toSet()
+        val declared = cat.arr("extra")?.mapNotNull { it as? JsonObject }.orEmpty()
+        // Manifests written against the older protocol list extras as bare strings in
+        // `extraSupported` / `extraRequired` instead of objects in `extra`.
+        val legacySupported = cat.arr("extraSupported")
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             .orEmpty()
-        val genres = cat.arr("extra")
-            ?.mapNotNull { it as? JsonObject }
-            ?.firstOrNull { it.str("name") == "genre" }
+        val legacyRequired = cat.arr("extraRequired")
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            .orEmpty()
+            .toSet()
+        val extras = if (declared.isNotEmpty()) {
+            declared.mapNotNull { it.str("name") }.toSet()
+        } else {
+            legacySupported.toSet()
+        }
+        val required = if (declared.isNotEmpty()) {
+            declared
+                .filter { it.str("isRequired").equals("true", ignoreCase = true) }
+                .mapNotNull { it.str("name") }
+                .toSet()
+        } else {
+            legacyRequired
+        }
+        val genres = declared
+            .firstOrNull { it.str("name") == "genre" }
             ?.arr("options")
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             .orEmpty()
@@ -140,11 +181,13 @@ class StremioSource(
             id = catId,
             name = cat.str("name") ?: "$type · $catId",
             extras = extras,
+            required = required,
             genres = genres
         )
     }
 
-    override fun catalogs(): List<Catalog> = addonCatalogs.map { Catalog(it.key, it.name) }
+    override fun catalogs(): List<Catalog> =
+        addonCatalogs.filter { it.usable }.map { Catalog(it.key, it.name) }
 
     override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
         val selected = catalog ?: catalogs().firstOrNull()?.id ?: "movie/top"
@@ -153,6 +196,13 @@ class StremioSource(
         val catalogId = descriptor?.id ?: selected.substringAfter('/', "top")
 
         val extras = buildList {
+            // A catalog that requires a genre has no meaningful "all" request; send the
+            // addon's own first option instead of a request it will answer with 404.
+            if (descriptor?.required?.contains("genre") == true) {
+                descriptor.genres.firstOrNull()?.let {
+                    add("genre=" + URLEncoder.encode(it, "UTF-8"))
+                }
+            }
             // Stremio's skip is an item offset, not a page number. Catalogs default to
             // 100 items per page, so page N starts at N * 100.
             if (descriptor?.supportsSkip == true && page > 0) add("skip=${page * PAGE_SIZE}")
@@ -165,12 +215,18 @@ class StremioSource(
     override suspend fun search(query: String, page: Int): List<MediaStub> {
         if (query.isBlank()) return emptyList()
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val capable = addonCatalogs.filter { it.supportsSearch }
+        val capable = addonCatalogs.filter { it.searchable }
         if (capable.isEmpty()) return emptyList()
         val results = mutableListOf<MediaStub>()
         for (catalog in capable) {
             val extras = buildList {
                 add("search=$encoded")
+                // A required genre is not optional even during a search.
+                if (catalog.required.contains("genre")) {
+                    catalog.genres.firstOrNull()?.let {
+                        add("genre=" + URLEncoder.encode(it, "UTF-8"))
+                    }
+                }
                 if (catalog.supportsSkip && page > 0) add("skip=${page * PAGE_SIZE}")
             }
             val root = runCatching {

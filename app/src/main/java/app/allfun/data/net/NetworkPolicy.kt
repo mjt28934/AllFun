@@ -1,10 +1,10 @@
 package app.allfun.data.net
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
-import java.net.URI
 
 /**
  * Default-deny network policy for AllFun's own traffic.
@@ -60,14 +60,15 @@ class NetworkPolicy(context: Context? = null) {
      * Anything that is not a plain `http`/`https` URL with a real host is refused.
      */
     fun rejection(raw: String): String? {
-        val url = runCatching { URI(raw.trim()) }.getOrNull()
+        // OkHttp's parser is the one that will open the request, so a URL it can encode
+        // (a space in a filename, say) is not rejected here as malformed.
+        val url = raw.trim().toHttpUrlOrNull()
             ?: return "That address is not a valid URL."
-        val scheme = url.scheme?.lowercase()
-            ?: return "That address is missing http:// or https://."
+        val scheme = url.scheme.lowercase()
         if (scheme != "http" && scheme != "https") {
             return "Only http and https addresses can be used."
         }
-        if (url.userInfo != null) {
+        if (url.username.isNotEmpty() || url.password.isNotEmpty()) {
             return "Addresses with a username or password inside the URL are not allowed."
         }
         val host = normalizeHost(url.host)

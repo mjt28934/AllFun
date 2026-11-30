@@ -45,10 +45,18 @@ class TorrentEngine(context: Context) {
     private val root = File(context.cacheDir, "torrent-stream")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    // Written on the main thread and read from libtorrent's listener thread, so the
+    // fields that decide whether a callback is still wanted must be visible there.
+    @Volatile
     private var session: TorrentStream? = null
-    private var timeout: Job? = null
+
+    @Volatile
     private var client: Callbacks? = null
+
+    @Volatile
     private var ref: TorrentRef? = null
+
+    private var timeout: Job? = null
 
     @Volatile
     private var ready = false

@@ -2,6 +2,7 @@ package app.allfun.data.torrent
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
@@ -37,6 +38,8 @@ class TorrentDataSource(
     private var position = 0L
     private var usingTorrent = false
     private var dataSpec: DataSpec? = null
+    private var lastSeekPosition = -1L
+    private var lastSeekAt = 0L
 
     override fun addTransferListener(transferListener: TransferListener) {
         listeners += transferListener
@@ -61,7 +64,15 @@ class TorrentDataSource(
         if (total <= 0) throw IOException("The torrent file has no readable bytes yet.")
 
         val start = dataSpec.position.coerceAtLeast(0L)
-        if (start >= total) throw IOException("The torrent file ended before the seek position.")
+        if (start >= total) {
+            // Scrubbing to the very end opens at position == length. That is a zero-byte
+            // read, not a broken torrent, so return 0 and let the player finish cleanly.
+            position = start
+            remaining = 0L
+            input = null
+            listeners.forEach { it.onTransferStart(this, dataSpec, false) }
+            return 0L
+        }
         val stream = torrent.getVideoStream()
         val skipped = stream.skip(start)
         if (skipped != start) {
@@ -75,7 +86,7 @@ class TorrentDataSource(
         } else {
             min(dataSpec.length, total - start)
         }
-        engine.seek(start)
+        noteSeek(start, force = true)
         listeners.forEach { it.onTransferStart(this, dataSpec, false) }
         return remaining
     }
@@ -91,7 +102,7 @@ class TorrentDataSource(
         remaining -= read
         // A large read (or rapid playback) moves the play cursor; keep piece priority
         // just ahead of it rather than only where the player originally opened.
-        engine.seek(position)
+        noteSeek(position)
         dataSpec?.let { spec ->
             listeners.forEach { it.onBytesTransferred(this, spec, false, read) }
         }
@@ -114,6 +125,30 @@ class TorrentDataSource(
         }
         usingTorrent = false
         dataSpec = null
+        lastSeekPosition = -1L
+    }
+
+    /**
+     * Re-aims libtorrent at the read cursor. Called on open and at most once a second or
+     * per megabyte while reading: doing it on every 16 KB read turned into hundreds of
+     * piece-priority updates per second for no gain.
+     */
+    private fun noteSeek(offset: Long, force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force &&
+            offset - lastSeekPosition < SEEK_REFRESH_BYTES &&
+            now - lastSeekAt < SEEK_REFRESH_MS
+        ) {
+            return
+        }
+        lastSeekPosition = offset
+        lastSeekAt = now
+        engine.seek(offset)
+    }
+
+    private companion object {
+        const val SEEK_REFRESH_BYTES = 1L * 1024 * 1024
+        const val SEEK_REFRESH_MS = 1_000L
     }
 }
 

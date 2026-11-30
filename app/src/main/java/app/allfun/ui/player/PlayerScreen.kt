@@ -91,6 +91,7 @@ import app.allfun.ui.theme.AllFunType
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Rational
 import androidx.activity.compose.BackHandler
@@ -117,6 +118,9 @@ fun PlayerScreen(
     val view = LocalView.current
     val activity = context as? androidx.activity.ComponentActivity
     val isInPip = remember { mutableStateOf(activity?.isInPictureInPictureMode == true) }
+    val supportsPip = remember(context) {
+        context.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
 
     fun pipParams(autoEnter: Boolean): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
@@ -182,8 +186,9 @@ fun PlayerScreen(
     var isPlaying by remember { mutableStateOf(false) }
 
     // Back while something is playing shrinks into PiP instead of killing the video;
-    // back while paused leaves the player as before.
-    BackHandler(enabled = isPlaying) {
+    // back while paused leaves the player as before. A device without PiP support must
+    // keep a working back gesture, so only consume it when PiP can actually open.
+    BackHandler(enabled = isPlaying && supportsPip) {
         enterPip()
     }
 
@@ -216,6 +221,28 @@ fun PlayerScreen(
             // Torrent playback is released by the ViewModel when the player route is
             // left; releasing here would also kill audio when the activity is merely
             // backgrounded.
+        }
+    }
+
+    // Leaving the screen while a torrent is buffering or playing must also stop the
+    // shared player. The ViewModel releases libtorrent when the route is popped, so a
+    // service still pointed at that stream would hold a data source whose torrent is
+    // gone: the reader blocks forever and the notification claims a frozen video.
+    // Direct HTTP streams keep playing in the background, which is what the service
+    // exists for; only torrent-backed playback has to end with the screen.
+    val latestPlayer = rememberUpdatedState(player)
+    val latestTorrentActive = rememberUpdatedState(
+        state.stream?.torrent != null || state.torrentStatus != null
+    )
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!latestTorrentActive.value) return@onDispose
+            val exo = latestPlayer.value
+            runCatching {
+                exo?.stop()
+                exo?.clearMediaItems()
+            }
+            vm.stopTorrentPlayback()
         }
     }
 
@@ -390,11 +417,7 @@ fun PlayerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    if (activity != null &&
-                        activity.packageManager.hasSystemFeature(
-                            android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE
-                        )
-                    ) {
+                    if (supportsPip) {
                         IconButton(onClick = { enterPip() }) {
                             Icon(
                                 Icons.Outlined.PictureInPictureAlt,

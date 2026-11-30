@@ -82,6 +82,8 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         session = null
+        // Releasing the player closes its data source; nothing is left to feed a torrent.
+        runCatching { (application as AllFunApp).container.torrents.stop() }
         super.onDestroy()
     }
 }

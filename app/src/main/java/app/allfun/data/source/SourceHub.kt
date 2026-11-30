@@ -348,6 +348,7 @@ class SourceHub(
         val hash = stream.torrent?.magnet
             ?.substringAfter("xt=urn:btih:", "")
             ?.substringBefore('&')
+            ?.lowercase()
         return if (hash.isNullOrBlank()) stream.url else "btih:$hash"
     }
 

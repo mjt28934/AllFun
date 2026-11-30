@@ -8,6 +8,7 @@ import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
+import app.allfun.data.net.ImageHeaders
 import app.allfun.data.security.SecretStore
 import app.allfun.data.net.arr
 import app.allfun.data.net.int
@@ -16,7 +17,9 @@ import app.allfun.data.net.obj
 import app.allfun.data.net.str
 import app.allfun.data.net.strings
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import okhttp3.Headers
 import java.net.URLEncoder
 
 /** Talks to a Jellyfin server: browse, detail, episodes and direct-play streams. */
@@ -47,8 +50,12 @@ class JellyfinSource(
 
     private fun imageUrl(itemId: String, tag: String?): String? {
         if (tag.isNullOrBlank()) return null
-        val token = config?.token ?: return null
-        return api("/Items/$itemId/Images/Primary?maxHeight=720&tag=$tag&api_key=$token")
+        val token = config?.token?.takeIf { it.isNotBlank() } ?: return null
+        val url = api("/Items/$itemId/Images/Primary?maxHeight=720&tag=$tag")
+        // The token travels as a header rather than as `api_key`: URLs end up in logs,
+        // cache keys and the player's technical-details text.
+        ImageHeaders.register(url, Headers.Builder().add("X-Emby-Token", token).build())
+        return url
     }
 
     override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
@@ -76,7 +83,7 @@ class JellyfinSource(
         val encoded = URLEncoder.encode(query, "UTF-8")
         val url = api(
             "/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm=$encoded" +
-                "&Fields=ProductionYear,ImageTags,Overview&Limit=60" +
+                "&Fields=ProductionYear,ImageTags,Overview&Limit=60&StartIndex=${page * 60}" +
                 "&userId=${config?.userId.orEmpty()}"
         )
         val root = http.getJson(url, headers()).jsonObject
@@ -101,7 +108,7 @@ class JellyfinSource(
             key = key,
             title = item.str("Name") ?: "Untitled",
             kind = if (isSeries) MediaKind.SERIES else MediaKind.MOVIE,
-            author = item.str("Studios") ?: null,
+            author = (item.arr("Studios")?.firstOrNull() as? JsonObject)?.str("Name"),
             description = item.str("Overview"),
             coverUrl = imageUrl(key, item.obj("ImageTags")?.str("Primary")),
             status = null,
@@ -150,7 +157,9 @@ class JellyfinSource(
 
     override suspend fun stream(key: String, unitId: String, payload: String?): StreamInfo? {
         val cfg = config ?: return null
-        val url = "${cfg.base}/Videos/$unitId/stream?static=true&api_key=${cfg.token}"
+        // `static=true` asks Jellyfin for the file itself; the token goes in the header
+        // so it never appears in the URI the player reports on failure.
+        val url = "${cfg.base}/Videos/$unitId/stream?static=true"
         return StreamInfo(
             url = url,
             headers = mapOf("X-Emby-Token" to cfg.token)

@@ -13,6 +13,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -53,7 +55,7 @@ class Http(
                 .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .build()
             client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
+                val body = response.body?.readBoundedText().orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException(
                         "HTTP ${response.code} for ${request.url}" +
@@ -77,7 +79,7 @@ class Http(
                 .apply { headers.forEach { (k, v) -> header(k, v) } }
                 .build()
             client.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
+                val body = response.body?.readBoundedText().orEmpty()
                 val contentType = response.header("content-type").orEmpty()
                 if (!response.isSuccessful) {
                     throw IOException(
@@ -179,7 +181,7 @@ class Http(
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
         client.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
+            val text = response.body?.readBoundedText().orEmpty()
             if (!response.isSuccessful) {
                 throw IOException("HTTP ${response.code}: ${text.take(200)}")
             }
@@ -225,6 +227,42 @@ class Http(
                 bytes = bytes
             )
         }
+    }
+
+    /**
+     * Reads a text body with a hard ceiling. Provider and addon responses are untrusted,
+     * so an accidental or hostile multi-gigabyte payload must not reach the heap before
+     * it is parsed.
+     */
+    private fun ResponseBody.readBoundedText(maxBytes: Long = MAX_TEXT_BYTES): String {
+        val declared = contentLength()
+        if (declared > maxBytes) {
+            throw IOException("The response is larger than the ${maxBytes / (1024 * 1024)} MB limit")
+        }
+        val bytes = byteStream().use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IOException(
+                        "The response is larger than the ${maxBytes / (1024 * 1024)} MB limit"
+                    )
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
+        val charset = contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        return String(bytes, charset)
+    }
+
+    private companion object {
+        /** Above any real manifest, catalogue or stream list, small enough to bound memory. */
+        const val MAX_TEXT_BYTES = 8L * 1024 * 1024
     }
 }
 

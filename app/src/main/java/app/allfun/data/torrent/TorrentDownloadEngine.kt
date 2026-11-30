@@ -61,6 +61,10 @@ class TorrentDownloadEngine(context: Context) {
                     delay(POLL_MS)
                 }
                 active = handle
+                // Metadata arrives before the file priorities are known, so libtorrent
+                // may already be pulling every file in a season pack. Hold it while the
+                // wanted file is chosen, then resume with only that file prioritised.
+                runCatching { handle.pause() }
                 val files = handle.torrentFile()?.files()
                     ?: throw IOException("The torrent did not provide a file list.")
                 if (files.numFiles() == 0) throw IOException("This torrent contains no files.")
