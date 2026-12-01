@@ -42,6 +42,9 @@ class NovelReaderViewModel(
         val marks: List<ReadingMarkEntity> = emptyList(),
         /** Scroll position within the chapter, 0..1, for the reader's progress bar. */
         val fraction: Float = 0f,
+        /** Page position in paged mode, reported by the WebView. */
+        val page: Int = 1,
+        val pageCount: Int = 1,
         val loading: Boolean = true,
         val error: UserError? = null
     )
@@ -115,7 +118,9 @@ class NovelReaderViewModel(
                 chapterHtml = null,
                 loading = true,
                 error = null,
-                fraction = restore
+                fraction = restore,
+                page = 1,
+                pageCount = 1
             )
         }
         // Only scroll updates and the final flush write progress. Writing here would
@@ -245,6 +250,14 @@ class NovelReaderViewModel(
     fun openMark(mark: ReadingMarkEntity) {
         val index = _state.value.chapters.indexOfFirst { it.id == mark.episodeId }
         if (index >= 0) openChapter(index, mark.position / 1000f, mark.quote)
+    }
+
+    /** Paged mode reports whole pages so the footer can read like a printed book. */
+    fun onPage(page: Int, total: Int) {
+        val safeTotal = total.coerceAtLeast(1)
+        val safePage = page.coerceIn(1, safeTotal)
+        if (_state.value.page == safePage && _state.value.pageCount == safeTotal) return
+        _state.update { it.copy(page = safePage, pageCount = safeTotal) }
     }
 
     fun onScroll(fraction: Float) {

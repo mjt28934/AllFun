@@ -95,6 +95,7 @@ import app.allfun.ui.components.ChapterPickerDialog
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -278,7 +279,8 @@ fun NovelReaderScreen(
                             scrollHandler = { fraction -> vm.onScroll(fraction) },
                             tapHandler = { scope.launch { chrome = !chrome } },
                             scrollingHandler = { scope.launch { chrome = false } },
-                            selectionHandler = { text -> scope.launch { selectedQuote = text.take(2000) } }
+                            selectionHandler = { text -> scope.launch { selectedQuote = text.take(2000) } },
+                            pageHandler = { page, total -> vm.onPage(page, total) }
                         ),
                         "AllFun"
                     )
@@ -400,12 +402,24 @@ fun NovelReaderScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "Chapter ${state.index + 1} of ${state.chapters.size}",
+                                text = if (state.paged) {
+                                    "Page ${state.page} of ${state.pageCount}"
+                                } else {
+                                    "Chapter ${state.index + 1} of ${state.chapters.size}"
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 color = chromeColors.text
                             )
                             Text(
-                                text = "${(state.fraction.coerceIn(0f, 1f) * 100).roundToInt()}% read",
+                                text = buildString {
+                                    if (state.paged) {
+                                        append("Chapter ${state.index + 1} of ")
+                                        append(state.chapters.size)
+                                        append(" · ")
+                                    }
+                                    append((state.fraction.coerceIn(0f, 1f) * 100).roundToInt())
+                                    append("% read")
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = chromeColors.secondary
                             )
@@ -601,7 +615,10 @@ private fun NovelTopBar(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleMedium,
+                        // The running head of a book, not an app bar label.
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontFamily = AllFunFonts.Serif
+                        ),
                         color = chromeColors.text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -835,7 +852,8 @@ private class ScrollBridge(
     private val scrollHandler: (Float) -> Unit,
     private val tapHandler: () -> Unit,
     private val scrollingHandler: () -> Unit,
-    private val selectionHandler: (String) -> Unit
+    private val selectionHandler: (String) -> Unit,
+    private val pageHandler: (Int, Int) -> Unit
 ) {
     @JavascriptInterface
     fun onScroll(fraction: String) {
@@ -850,6 +868,11 @@ private class ScrollBridge(
 
     @JavascriptInterface
     fun onSelection(text: String) = selectionHandler(text)
+
+    @JavascriptInterface
+    fun onPage(page: String, total: String) {
+        pageHandler(page.toIntOrNull() ?: 1, total.toIntOrNull() ?: 1)
+    }
 }
 
 private data class ReaderPalette(
@@ -866,8 +889,9 @@ private fun loadingDocument(palette: ReaderPalette): String = """
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <style>
       html,body{background:${palette.background};color:${palette.text};margin:0;height:100%;}
-      body{display:flex;align-items:center;justify-content:center;font-family:sans-serif;
-        font-size:15px;opacity:.55;}
+      body{display:flex;align-items:center;justify-content:center;
+        font-family:Georgia,"Noto Serif","Times New Roman",serif;
+        font-size:16px;letter-spacing:.02em;opacity:.5;}
     </style></head>
     <body>Loading chapter…</body></html>
 """.trimIndent()
@@ -906,27 +930,51 @@ private fun injectReaderTheme(
     restoreQuote: String? = null
 ) {
     val palette = paletteFor(theme)
+    val bodyWidth = if (paged) "none" else "42em"
     val css = "html,body{background:${palette.background} !important;" +
         "color:${palette.text} !important;}" +
+        "html{-webkit-text-size-adjust:100% !important;}" +
         if (paged) {
             "html,body{height:100%;overflow-x:auto !important;overflow-y:hidden !important;}" +
-                "body{height:100vh;column-width:calc(100vw - 40px);column-gap:40px;" +
-                "column-fill:auto;box-sizing:border-box;}"
+                "body{height:100vh;column-width:calc(100vw - 48px);column-gap:48px;" +
+                "column-fill:auto;}"
         } else {
             "html,body{height:auto;overflow-x:hidden !important;overflow-y:auto !important;}" +
                 "body{height:auto;column-count:auto;column-width:auto;column-gap:normal;}"
         } +
-        "body{font-size:${fontSize}% !important;line-height:${lineSpacing} !important;" +
+        "body{box-sizing:border-box !important;" +
+        // A book face, not the WebView's sans default.
+        "font-family:Georgia,\"Noto Serif\",\"Source Serif Pro\",\"Times New Roman\",serif !important;" +
+        "font-size:${fontSize}% !important;line-height:${lineSpacing} !important;" +
+        "font-kerning:normal !important;font-variant-ligatures:common-ligatures !important;" +
+        "text-rendering:optimizeLegibility !important;" +
+        "text-align:justify !important;text-justify:inter-word !important;" +
+        "-webkit-hyphens:auto !important;hyphens:auto !important;" +
+        "overflow-wrap:break-word !important;" +
         // The reader's own bars float over the WebView, so the document needs top and
         // bottom padding tall enough to clear them; 132px/96px work at this bar height.
-        "padding:132px 20px 96px !important;max-width:none !important;margin:0 !important;}" +
-        "p{margin:0 0 1.2em !important;color:${palette.text} !important;}" +
-        "h1,h2,h3,h4{color:${palette.heading} !important;line-height:1.3 !important;}" +
+        "padding:132px 24px 96px !important;max-width:$bodyWidth !important;" +
+        "margin:0 auto !important;}" +
+        "p{margin:0 0 .42em !important;color:${palette.text} !important;" +
+        "text-indent:1.4em !important;text-align:justify !important;" +
+        "orphans:2 !important;widows:2 !important;}" +
+        "h1+p,h2+p,h3+p,h4+p,blockquote+p,p:first-of-type{text-indent:0 !important;}" +
+        // A printed chapter opens with a raised initial; only the body's first paragraph.
+        "body > p:first-of-type::first-letter{float:left !important;" +
+        "font-size:3.05em !important;line-height:.82 !important;" +
+        "padding:.04em .09em 0 0 !important;" +
+        "font-weight:600 !important;color:${palette.heading} !important;}" +
+        "h1,h2,h3,h4{color:${palette.heading} !important;line-height:1.3 !important;" +
+        "text-align:center !important;font-weight:600 !important;letter-spacing:.01em !important;" +
+        "margin:1.3em 0 .9em !important;break-after:avoid !important;}" +
         "::selection{background:${palette.link} !important;color:${palette.background} !important;}" +
-        "a{color:${palette.link} !important;}" +
-        "img{max-width:100% !important;height:auto !important;}" +
-        "blockquote{border-left:3px solid ${palette.link} !important;margin-left:0 !important;" +
-        "padding-left:14px !important;color:${palette.quote} !important;}"
+        "a{color:${palette.link} !important;text-underline-offset:.16em !important;}" +
+        "img{display:block !important;margin:1.4em auto !important;" +
+        "max-width:100% !important;height:auto !important;break-inside:avoid !important;}" +
+        "blockquote{border-left:3px solid ${palette.link} !important;margin:1.2em 0 !important;" +
+        "padding-left:14px !important;color:${palette.quote} !important;font-style:italic !important;}" +
+        "hr{border:0 !important;height:1px !important;width:38% !important;margin:2em auto !important;" +
+        "background:${palette.quote} !important;opacity:.35 !important;}"
 
     val quoteLiteral = org.json.JSONObject.quote(restoreQuote.orEmpty())
     val js = """
@@ -938,8 +986,25 @@ private fun injectReaderTheme(
             (document.head || document.documentElement).appendChild(style);
           }
           style.innerHTML = '$css';
-          var paged = $paged;
-          var max = paged
+          window.allfunPaged = $paged;
+          window.allfunLastPage = -1;
+          function isPaged() { return !!window.allfunPaged; }
+          function pageWidth() { return window.innerWidth || 1; }
+          function reportPage() {
+            if (!isPaged()) return;
+            var w = pageWidth();
+            var total = Math.max(1, Math.round((document.documentElement.scrollWidth || w) / w));
+            var page = Math.min(total, Math.max(1, Math.round(window.scrollX / w) + 1));
+            if (page !== window.allfunLastPage || total !== window.allfunLastPageTotal) {
+              window.allfunLastPage = page;
+              window.allfunLastPageTotal = total;
+              if (window.AllFun && window.AllFun.onPage) {
+                window.AllFun.onPage(String(page), String(total));
+              }
+            }
+          }
+          window.allfunReportPage = reportPage;
+          var max = isPaged()
             ? document.documentElement.scrollWidth - window.innerWidth
             : document.documentElement.scrollHeight - window.innerHeight;
           var restoredQuote = false;
@@ -949,19 +1014,27 @@ private fun injectReaderTheme(
             catch (_) { restoredQuote = false; }
           }
           if (!restoredQuote && max > 0 && $restore > 0) {
-            window.scrollTo(paged ? max * $restore : 0, paged ? 0 : max * $restore);
+            window.scrollTo(isPaged() ? max * $restore : 0, isPaged() ? 0 : max * $restore);
+          }
+          if (isPaged()) {
+            reportPage();
+            setTimeout(reportPage, 80);
+            setTimeout(reportPage, 400);
           }
           if (!window.allfunHooked) {
             window.allfunHooked = true;
             var scrollTimer = null;
+            var snapTimer = null;
             var lastScroll = 0;
             window.addEventListener('scroll', function() {
+              var paged = isPaged();
               var m = paged
                 ? document.documentElement.scrollWidth - window.innerWidth
                 : document.documentElement.scrollHeight - window.innerHeight;
               var pos = paged ? window.scrollX : window.scrollY;
               var f = m > 0 ? (pos / m) : 0;
               if (window.AllFun) { window.AllFun.onScroll(String(f)); }
+              if (paged) { reportPage(); }
               lastScroll = Date.now();
               // Only a real finger scroll hides the bars; the restore scroll above and
               // chapter loads must not make the chrome flash away on open.
@@ -971,6 +1044,21 @@ private fun injectReaderTheme(
               }
               clearTimeout(scrollTimer);
               scrollTimer = setTimeout(function(){ window.allfunScrolling = false; }, 450);
+              // A page settles like a printed page instead of stopping mid-column.
+              if (paged && window.allfunUserTouched && !window.allfunSnapping) {
+                clearTimeout(snapTimer);
+                snapTimer = setTimeout(function() {
+                  var w = pageWidth();
+                  var maxX = document.documentElement.scrollWidth - w;
+                  var target = Math.round(window.scrollX / w) * w;
+                  target = Math.max(0, Math.min(target, maxX));
+                  if (Math.abs(target - window.scrollX) > 2) {
+                    window.allfunSnapping = true;
+                    window.scrollTo({ left: target, top: 0, behavior: 'smooth' });
+                    setTimeout(function(){ window.allfunSnapping = false; }, 360);
+                  }
+                }, 140);
+              }
             }, { passive: true });
 
             var sx = 0, sy = 0, st = 0, moved = false;
@@ -994,6 +1082,17 @@ private fun injectReaderTheme(
               if (!wasTap) return;
               var target = e.target;
               if (target && target.closest && target.closest('a')) return;
+              // In paged mode the outer thirds turn the page; the middle toggles chrome.
+              if (isPaged()) {
+                var touch = e.changedTouches && e.changedTouches[0];
+                var x = touch ? touch.clientX : window.innerWidth / 2;
+                var w = pageWidth();
+                if (x < w * 0.24 || x > w * 0.76) {
+                  var direction = x < w * 0.24 ? -1 : 1;
+                  window.scrollBy({ left: direction * w, top: 0, behavior: 'smooth' });
+                  return;
+                }
+              }
               if (window.AllFun) { window.AllFun.onTap(); }
             }, { passive: true });
           }
