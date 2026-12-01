@@ -9,6 +9,7 @@ import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
+import app.allfun.data.source.StremioSource
 import app.allfun.data.source.StremioTorrents
 import app.allfun.data.torrent.TorrentEngine
 import kotlinx.coroutines.CancellationException
@@ -153,8 +154,11 @@ class PlayerViewModel(
                     }
                     return@launch
                 }
-                container.sourceHub.sourceFor(item.sourceId)
+                val source = container.sourceHub.sourceFor(item.sourceId)
                     ?: error("That source is no longer available")
+                // Start libtorrent while the addon stream list is still loading, so the
+                // DHT has a head start before the first magnet is handed to it.
+                if (source is StremioSource) container.torrents.warmUp()
                 val preferred = container.content.preferredSourceId(
                     item.title,
                     item.kind.category()

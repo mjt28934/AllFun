@@ -25,6 +25,31 @@ class StremioTorrentsTest {
     }
 
     @Test
+    fun addsPublicTrackersEvenWhenTheAddonSuppliedItsOwn() {
+        val magnet = StremioTorrents.magnet(
+            infoHash = "61065EA115B7CC3E8DB9FB5AB1F6F327F08BD1C9",
+            displayName = null,
+            trackers = listOf("udp://tracker.example:80/announce")
+        )
+
+        assertTrue(magnet!!.contains("tracker.example"))
+        assertTrue(magnet.contains("tracker.opentrackr.org"))
+        assertTrue(magnet.contains("open.stealth.si"))
+    }
+
+    @Test
+    fun fillsMissingTrackersOnASuppliedMagnetWithoutDuplicatingThem() {
+        val supplied = "magnet:?xt=urn:btih:61065ea115b7cc3e8db9fb5ab1f6f327f08bd1c9" +
+            "&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+
+        val filled = StremioTorrents.withFallbackTrackers(supplied)
+
+        assertTrue(filled.contains("open.stealth.si"))
+        assertEquals(1, Regex("opentrackr").findAll(filled).count())
+        assertEquals(filled, StremioTorrents.withFallbackTrackers(filled))
+    }
+
+    @Test
     fun rejectsHashesThatAreNotFortyHexOrThirtyTwoBase32() {
         assertNull(StremioTorrents.magnet("not-a-hash", null, emptyList()))
         assertNull(StremioTorrents.magnet("", null, emptyList()))

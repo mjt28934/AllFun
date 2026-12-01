@@ -70,6 +70,8 @@ data class UnitStub(
  */
 data class TorrentRef(
     val magnet: String,
+    /** Info hash of the release, used to cache its metadata between plays. */
+    val infoHash: String? = null,
     val fileIndex: Int? = null,
     val fileName: String? = null,
     /** Advertised seed count, used to rank torrents from several addons. */

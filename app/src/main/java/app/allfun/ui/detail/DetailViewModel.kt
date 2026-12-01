@@ -119,6 +119,11 @@ class DetailViewModel(
         try {
             val media = container.library.media(mediaId) ?: return
             val source = container.sourceHub.sourceFor(media.sourceId) ?: return
+            // Torrent playback needs libtorrent's session and DHT; warming them while
+            // the viewer reads the detail page removes that wait from the Play button.
+            if (media.kind.isVideo && source is StremioSource) {
+                container.torrents.warmUp()
+            }
             val ref = ContentSourceRef(
                 sourceId = media.sourceId,
                 sourceName = source.name,

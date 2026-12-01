@@ -412,11 +412,14 @@ class StremioSource(
             val trackers = StremioTorrents.trackers(
                 sources + listOfNotNull(stream.str("announce"))
             )
-            val magnet = suppliedMagnet ?: StremioTorrents.magnet(
+            val suppliedOrBuilt = suppliedMagnet ?: StremioTorrents.magnet(
                 infoHash = infoHash,
                 displayName = fileName ?: stream.str("name"),
                 trackers = trackers
-            ) ?: return@forEach
+            )
+            val magnet = suppliedOrBuilt
+                ?.let(StremioTorrents::withFallbackTrackers)
+                ?: return@forEach
 
             val identity = StremioTorrents.identity(suppliedMagnet ?: magnet)
             if (!seen.add("btih:$identity")) return@forEach
@@ -425,6 +428,7 @@ class StremioSource(
                 subtitleUrl = inlineSubtitle,
                 torrent = TorrentRef(
                     magnet = magnet,
+                    infoHash = identity,
                     fileIndex = stream.int("fileIdx")?.takeIf { it >= 0 },
                     fileName = fileName,
                     seeds = StremioTorrents.seeds(

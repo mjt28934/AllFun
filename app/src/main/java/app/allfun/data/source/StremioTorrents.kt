@@ -43,9 +43,27 @@ internal object StremioTorrents {
             displayName?.trim()?.takeIf { it.isNotEmpty() }?.let {
                 append("&dn=").append(encode(it))
             }
-            val allTrackers = (trackers + if (trackers.isEmpty()) PUBLIC_TRACKERS else emptyList())
-                .distinct()
+            val allTrackers = (trackers + PUBLIC_TRACKERS).distinct()
             allTrackers.forEach { tracker ->
+                append("&tr=").append(encode(tracker))
+            }
+        }
+    }
+
+    /**
+     * Adds the public trackers a supplied magnet is missing. Addons sometimes hand over
+     * a bare `magnet:?xt=...` or one whose announce list is dead, and a larger announce
+     * set lets libtorrent find peers sooner instead of waiting on DHT alone.
+     */
+    fun withFallbackTrackers(magnet: String): String {
+        if (!magnet.startsWith("magnet:", ignoreCase = true)) return magnet
+        val missing = PUBLIC_TRACKERS.filter { tracker ->
+            encode(tracker) !in magnet && tracker !in magnet
+        }
+        if (missing.isEmpty()) return magnet
+        return buildString {
+            append(magnet)
+            missing.forEach { tracker ->
                 append("&tr=").append(encode(tracker))
             }
         }
