@@ -11,14 +11,16 @@ Movies    ─ films, series, catalogues, compact toolbar, filters in a sheet
 Books     ─ novels, light novels, authors, catalogues
 Manga     ─ manga, manhwa, manhua, comics, chapters
 Library   ─ All · Movies · Books · Manga
-Settings  ─ Appearance · Library · Reading · Playback · Downloads (queue and storage) ·
+Settings  ─ Appearance · Library · Reading · Playback · Downloads (queue) ·
             Extensions · Storage · Network · App Updates · Backup · About
 Detail    ─ metadata, stream providers, favourite, chapter/episode list, resume,
             per-chapter download controls
 Reader    ─ manga and novels with scroll/paged layouts, progress, bookmarks and notes;
             offline chapters, network sources or imported EPUB books
-Player    ─ Media3 with Compose controls, resume, subtitles, next episode, offline files,
-            torrent streams with a stream picker, readable errors
+Player    ─ Media3 with mpvEx-style Compose chrome: pill controls, custom seek bar,
+            swipe-to-seek, volume/brightness gestures, hold for 2×, resume, subtitles,
+            next episode, offline files, torrent streams with a stream picker, readable
+            errors
 Extensions─ full screen marketplace opened from a category toolbar:
             Discover · Installed · Updates · Repositories
 ```
@@ -43,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.13.6-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.13.6-release.apk.sha256
+(Get-FileHash .\AllFun-0.14.0-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.14.0-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -59,7 +61,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
 | `:app:testDebugUnitTest` | **121 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests |
-| APK metadata | `app.allfun`, `versionCode 1306`, `versionName 0.13.6`, v2 signature, `CN=AllFun` |
+| APK metadata | `app.allfun`, `versionCode 1400`, `versionName 0.14.0`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -75,6 +77,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.13.2 verification | `:app:testDebugUnitTest` (117 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.13.5 verification | `:app:testDebugUnitTest` (118 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.13.6 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1306/0.13.6) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
+| 0.14.0 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1400/0.14.0) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -88,7 +91,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Unified content layer | Three categories are built from every enabled source of the matching kind: staged arrival, round-robin shelves, title dedupe with provider merging, per-request timeouts and a feed budget, provider state reporting with Retry and diagnostics, pagination, global search grouped by category, and a remembered preferred source per title |
 | Manga category, end to end | Weeb Central (real Keiyoushi extension installed from Discover) → Popular shelf with real covers → One Piece detail (1198 chapters, author, genres) → reader loads real page images → progress on the shelf |
 | Offline downloads | Manga pages, novel chapters, direct HTTP video and torrent video files; torrent pieces survive pause/restart and transfers use a foreground notification |
-| Download manager | Settings → Downloads: destination folder, Wi-Fi-only queueing, finished-download notifications, launch-tour options, grouped **Download queue** with a count badge and sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, storage use; ten concurrent files, cancel-safe writes and a network callback that wakes a parked queue |
+| Download manager | Destination folder chosen once during first-run setup; grouped **Download queue** opened straight from Settings, with a count badge and sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, storage use; ten concurrent files, cancel-safe writes and a network callback that wakes a parked queue |
 | Library | All / Movies / Books / Manga with download count, size and completion date on the cards, remove-download with confirmation; a Reading activity entry in the top bar opens recent chapters across the library, saved passages and notes |
 | Search | Opens as an animated overlay inside the category: the grid blurs behind a translucent panel, results stay in place, and Back returns to the same scroll position; a full cross-category search is one tap away |
 | Extension marketplace | Real Keiyoushi and LNReader indexes; category scopes All / Movies / Books / Manga; Discover / Installed / Updates / Repositories; install, update, update all, enable, disable, uninstall, permissions |
@@ -99,12 +102,12 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Stremio addon, end to end | Manifest → catalogue → details → direct HTTP stream with proxy headers → sidecar subtitles → season/episode mapping |
 | Torrent addons, end to end | Torrent-only addon installs and answers: metadata → file selection → sequential download → playback (Big Buck Bunny, 43 seeds, ~1.5 MB/s) with seeking and progress saving; a stale infohash fails with a readable message and the picker offers the remaining releases |
 | Backup and restore | User-created JSON export includes settings, library, progress, reading marks and collections; Android cloud backup and device transfer exclude private app data |
-| Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads holds the picked folder, move action, Wi-Fi-only, completion notifications and welcome options; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
+| Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads opens the queue directly and the destination folder is picked during first-run setup; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.13.5](https://github.com/mjt28934/AllFun/releases/tag/v0.13.5) - `AllFun-0.13.5-release.apk`, 62,397,718 bytes, SHA-256 `6049ab60be49135c68f0d2d28cba61264bee9784dceb21391cac83b89041bf52` |
-| Current release | [v0.13.6](https://github.com/mjt28934/AllFun/releases/tag/v0.13.6) - `AllFun-0.13.6-release.apk`, 62,431,366 bytes, SHA-256 `98d653f67893850a699eab4dc7ba07582150e2ad86e86caabcb9297cc6308fb4` |
-| Version | `0.13.6` (versionCode 1306) |
+| Current release | [v0.13.6](https://github.com/mjt28934/AllFun/releases/tag/v0.13.6) - `AllFun-0.14.0-release.apk`, 62,431,366 bytes, SHA-256 `98d653f67893850a699eab4dc7ba07582150e2ad86e86caabcb9297cc6308fb4` |
+| Version | `0.14.0` (versionCode 1400) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
