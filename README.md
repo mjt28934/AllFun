@@ -105,8 +105,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads opens the queue directly and the destination folder is picked during first-run setup; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.13.5](https://github.com/mjt28934/AllFun/releases/tag/v0.13.5) - `AllFun-0.13.5-release.apk`, 62,397,718 bytes, SHA-256 `6049ab60be49135c68f0d2d28cba61264bee9784dceb21391cac83b89041bf52` |
-| Current release | [v0.13.6](https://github.com/mjt28934/AllFun/releases/tag/v0.13.6) - `AllFun-0.14.0-release.apk`, 62,431,366 bytes, SHA-256 `98d653f67893850a699eab4dc7ba07582150e2ad86e86caabcb9297cc6308fb4` |
+| Previous release | [v0.13.6](https://github.com/mjt28934/AllFun/releases/tag/v0.13.6) - `AllFun-0.13.6-release.apk`, 62,431,366 bytes, SHA-256 `98d653f67893850a699eab4dc7ba07582150e2ad86e86caabcb9297cc6308fb4` |
+| Current release | [v0.14.0](https://github.com/mjt28934/AllFun/releases/tag/v0.14.0) - `AllFun-0.14.0-release.apk`, 62,431,370 bytes, SHA-256 `18b58dfb49c25816b92e6a4686e6716d4b30c8507ca20bb9316e1de32154decd` |
 | Version | `0.14.0` (versionCode 1400) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
