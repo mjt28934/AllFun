@@ -333,6 +333,16 @@
           return items || [];
         });
       }
+      case 'latest': {
+        // Not every plugin implements a latest feed. Answering with nothing keeps the
+        // shelf absent instead of silently repeating Popular under a second name.
+        if (typeof plugin.latestNovels !== 'function') return Promise.resolve([]);
+        return Promise.resolve(
+          plugin.latestNovels(page, { filters: plugin.filters || {} })
+        ).then(function (items) {
+          return items || [];
+        });
+      }
       case 'search': {
         var query = args[0] || '';
         var searchPage = args[1] || 1;

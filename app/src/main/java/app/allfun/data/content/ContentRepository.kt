@@ -381,57 +381,73 @@ class ContentRepository(
         if (cached != null && fresh(cached.at, SEARCH_TTL_MS)) return cached.value
 
         val categories = category?.let { listOf(it) } ?: ContentCategory.entries
-        val statuses = java.util.Collections.synchronizedList(mutableListOf<ProviderStatus>())
-        val grouped = LinkedHashMap<ContentCategory, List<ContentItem>>()
 
-        for (target in categories) {
-            val entities = enabledSources(target)
-            if (entities.isEmpty()) {
-                grouped[target] = emptyList()
-                continue
-            }
-            val limiter = Semaphore(MAX_PARALLEL_SOURCES)
-            val perSource = java.util.Collections.synchronizedList(
-                mutableListOf<Pair<ProviderStatus, List<ContentItem>>>()
-            )
-            withTimeoutOrNull(SEARCH_BUDGET_MS) {
-                withContext(Dispatchers.IO) {
-                    coroutineScope {
-                        balancedOrder(entities).map { entity ->
-                            async {
-                                val result = limiter.withPermit {
-                                    searchSource(entity, target, trimmed)
-                                }
-                                perSource += result
-                            }
-                        }.awaitAll()
-                    }
-                }
-            }
-            perSource += entities
-                .filter { entity -> perSource.none { it.first.sourceId == entity.id } }
-                .map { entity ->
-                    ProviderStatus(
-                        entity.id, entity.name, entity.type, false,
-                        message = "No answer within ${SEARCH_BUDGET_MS / 1000} seconds."
-                    ) to emptyList<ContentItem>()
-                }
-            statuses += perSource.map { it.first }
-            val results = perSource.toList()
-            val merged = LinkedHashMap<String, ContentItem>()
-            val max = results.maxOfOrNull { it.second.size } ?: 0
-            for (index in 0 until max) {
-                for ((_, items) in results) {
-                    items.getOrNull(index)?.let { mergeInto(merged, it) }
-                }
-            }
-            grouped[target] = merged.values.toList()
+        // Categories used to be searched one after another, each with its own budget, so a
+        // dead provider in Movies could hold Books back for the whole 30 s and a global
+        // search could take ninety. They now run together; the slowest sets the deadline.
+        val perCategory = coroutineScope {
+            categories.map { target ->
+                async(Dispatchers.IO) { searchCategory(target, trimmed) }
+            }.awaitAll()
         }
 
-        val response = SearchResponse(trimmed, grouped, statuses.toList())
+        val grouped = LinkedHashMap<ContentCategory, List<ContentItem>>()
+        perCategory.forEach { result -> grouped[result.category] = result.items }
+
+        val response = SearchResponse(trimmed, grouped, perCategory.flatMap { it.statuses })
         searchCache[cacheKey] = Timed(response, System.currentTimeMillis())
         return response
     }
+
+    /** One category's search: every compatible source, merged and deduplicated. */
+    private suspend fun searchCategory(
+        category: ContentCategory,
+        query: String
+    ): CategorySearch {
+        val entities = enabledSources(category)
+        if (entities.isEmpty()) return CategorySearch(category, emptyList(), emptyList())
+        val limiter = Semaphore(MAX_PARALLEL_SOURCES)
+        val perSource = java.util.Collections.synchronizedList(
+            mutableListOf<Pair<ProviderStatus, List<ContentItem>>>()
+        )
+        withTimeoutOrNull(SEARCH_BUDGET_MS) {
+            withContext(Dispatchers.IO) {
+                coroutineScope {
+                    balancedOrder(entities).map { entity ->
+                        async {
+                            val result = limiter.withPermit {
+                                searchSource(entity, category, query)
+                            }
+                            perSource += result
+                        }
+                    }.awaitAll()
+                }
+            }
+        }
+        perSource += entities
+            .filter { entity -> perSource.none { it.first.sourceId == entity.id } }
+            .map { entity ->
+                ProviderStatus(
+                    entity.id, entity.name, entity.type, false,
+                    message = "No answer within ${SEARCH_BUDGET_MS / 1000} seconds."
+                ) to emptyList()
+            }
+        val results = perSource.toList()
+        val merged = LinkedHashMap<String, ContentItem>()
+        val max = results.maxOfOrNull { it.second.size } ?: 0
+        for (index in 0 until max) {
+            for ((_, items) in results) {
+                items.getOrNull(index)?.let { mergeInto(merged, it) }
+            }
+        }
+        return CategorySearch(category, merged.values.toList(), results.map { it.first })
+    }
+
+    private data class CategorySearch(
+        val category: ContentCategory,
+        val items: List<ContentItem>,
+        val statuses: List<ProviderStatus>
+    )
 
     private suspend fun searchSource(
         entity: SourceEntity,

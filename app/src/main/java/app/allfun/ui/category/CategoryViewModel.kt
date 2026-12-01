@@ -258,7 +258,7 @@ class CategoryViewModel(
                 }
             }
         }
-        refresh()
+        loadFeed(force = false)
     }
 
     /**
@@ -278,7 +278,15 @@ class CategoryViewModel(
         }
     }
 
-    fun refresh() {
+    /** Explicit refresh: re-asks every provider instead of using the short feed cache. */
+    fun refresh() = loadFeed(force = true)
+
+    /**
+     * [force] is false only for a screen's first load, which may reuse the feed another
+     * screen fetched moments ago; the refresh control and a changed provider set always
+     * go back to the sources.
+     */
+    private fun loadFeed(force: Boolean) {
         feedJob?.cancel()
         feedJob = viewModelScope.launch {
             val current = _state.value
@@ -291,7 +299,7 @@ class CategoryViewModel(
                 )
             }
             try {
-                val feed = container.content.categoryFeed(category, force = true)
+                val feed = container.content.categoryFeed(category, force = force)
                 adoptPartials = false
                 _state.update {
                     it.copy(
@@ -388,13 +396,20 @@ class CategoryViewModel(
                 val page = container.content.loadMore(category, nextPage)
                 _state.update { state ->
                     val merged = mergeMore(state, page.items)
+                    // A provider that ignores the requested page (or repeats page 1) returns
+                    // rows the merge already had. Counting those as "more" left the button
+                    // permanently enabled but doing nothing, so the page only advances the
+                    // queue when it actually added something.
+                    val added = merged.size - state.extraItems.size
                     state.copy(
                         loadingMore = false,
                         page = nextPage,
                         extraItems = merged,
                         // Stop asking for pages once the ceiling is reached; otherwise the
                         // button would fetch rows that can no longer be shown.
-                        canLoadMore = page.hasMore && merged.size < MAX_EXTRA_ITEMS,
+                        canLoadMore = page.hasMore &&
+                            added > 0 &&
+                            merged.size < MAX_EXTRA_ITEMS,
                         loadMoreError = page.statuses
                             .firstOrNull { !it.available }
                             ?.let { status -> "${status.sourceName}: ${status.message.orEmpty()}" }

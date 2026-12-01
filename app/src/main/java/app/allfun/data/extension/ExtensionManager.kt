@@ -40,7 +40,12 @@ class ExtensionManager(private val context: Context) {
     )
 
     private val directory = File(context.filesDir, "extensions")
-    private val loaded = HashMap<String, LoadedExtension>()
+
+    /**
+     * Filled from the IO pool by every category/search fan-out, so it has to be safe for
+     * concurrent reads and writes; a plain HashMap corrupted under parallel source loads.
+     */
+    private val loaded = java.util.concurrent.ConcurrentHashMap<String, LoadedExtension>()
     @Volatile
     private var cachedInfos: List<ExtensionInfo>? = null
 

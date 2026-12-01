@@ -525,25 +525,11 @@ class SettingsStore(private val context: Context) {
         }.toList()
     }
 
-    private fun parsePreferredSources(raw: String?): Map<String, String> {
-        if (raw.isNullOrBlank()) return emptyMap()
-        return buildMap {
-            raw.lineSequence().forEach { line ->
-                val parts = line.split('|')
-                if (parts.size < 3) return@forEach
-                val key = parts[0].trim()
-                val sourceId = parts[2].trim()
-                if (key.isBlank() || sourceId.isBlank()) return@forEach
-                put(key, sourceId)
-            }
-        }
-    }
+    private fun parsePreferredSources(raw: String?): Map<String, String> =
+        PreferredSources.decode(raw)
 
     private fun encodePreferredSources(values: Map<String, String>): String =
-        values.entries
-            .filter { it.key.isNotBlank() && it.value.isNotBlank() }
-            .distinctBy { it.key }
-            .joinToString("\n") { entry -> "${entry.key}|${entry.value}" }
+        PreferredSources.encode(values)
 
     private inline fun <reified T : Enum<T>> String?.toEnum(fallback: T): T =
         this?.let { value -> enumValues<T>().firstOrNull { it.name == value } } ?: fallback

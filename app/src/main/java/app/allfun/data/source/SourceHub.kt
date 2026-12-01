@@ -15,6 +15,7 @@ import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
 import app.allfun.data.security.SecretStore
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import app.allfun.data.net.arr
 import app.allfun.data.net.obj
 import app.allfun.data.net.str
@@ -442,7 +443,7 @@ class SourceHub(
         version: String? = null
     ): SourceEntity {
         if (source.isBlank()) error("That plugin file is empty")
-        val info = novelHost.loadPlugin(source)
+        val info = novelHost.inspect(source)
         val pluginId = info.optString("id").takeIf { it.isNotBlank() }
             ?: error("That plugin has no id")
         val pluginName = info.optString("name").takeIf { it.isNotBlank() } ?: pluginId
@@ -478,8 +479,12 @@ class SourceHub(
     }
 
     /** Installs a Stremio addon from its manifest URL (or the addon's base URL). */
-    suspend fun addStremio(rawUrl: String): Result<SourceEntity> = runCatching {
+    suspend fun addStremio(
+        rawUrl: String,
+        allowCleartext: Boolean = false
+    ): Result<SourceEntity> = runCatching {
         val base = normalize(rawUrl)
+        approveCleartextIfConsented(base, allowCleartext)
         http.policy?.requireAllowed(base)
         val manifest = http.getJson("$base/manifest.json").jsonObject
         val name = manifest.str("name") ?: error("That addon has no manifest name")
@@ -528,9 +533,11 @@ class SourceHub(
     suspend fun addJellyfin(
         rawUrl: String,
         username: String,
-        password: String
+        password: String,
+        allowCleartext: Boolean = false
     ): Result<SourceEntity> = runCatching {
         val base = normalize(rawUrl)
+        approveCleartextIfConsented(base, allowCleartext)
         http.policy?.requireAllowed(base)
         val authHeader =
             """MediaBrowser Client="AllFun", Device="Android", DeviceId="allfun-android", Version="${BuildConfig.VERSION_NAME}""""
@@ -587,6 +594,18 @@ class SourceHub(
             val stillUsed = sourceDao.all().any { it.configJson?.contains("\"plugin\":\"$plugin\"") == true }
             if (!stillUsed) File(File(appContext.filesDir, "lnreader"), plugin).delete()
         }
+    }
+
+    /**
+     * The user explicitly ticked "use unencrypted HTTP" for this server. Approval is per
+     * host and persisted; the policy still refuses plain HTTP for every other address,
+     * and this is the only place an approval can be granted.
+     */
+    private fun approveCleartextIfConsented(base: String, allowCleartext: Boolean) {
+        if (!allowCleartext) return
+        if (!base.startsWith("http://", ignoreCase = true)) return
+        val host = base.toHttpUrlOrNull()?.host ?: return
+        http.policy?.approveCleartext(host)
     }
 
     private fun normalize(raw: String): String {

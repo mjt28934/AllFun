@@ -1,19 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Default-deny: every connection must use TLS. The only cleartext exceptions are loopback
-  and the Android emulator's host alias, which never leave the device. A LAN Jellyfin or
-  Stremio server therefore needs HTTPS; the runtime NetworkPolicy also refuses plain HTTP
-  for any host the user has not explicitly approved.
+  Android's network security config is static per app: it cannot name a LAN server the user
+  adds later, and a base-config deny therefore blocks every plain-HTTP host permanently,
+  including the ones the user explicitly approved for their own Jellyfin or Stremio server.
+
+  Cleartext is therefore permitted here, and the real gate is the runtime policy in
+  data/net/NetworkPolicy.kt: it refuses plain HTTP for every host that has not been
+  explicitly approved, on every redirect hop, on every client AllFun derives (Coil,
+  downloads, the updater and extension traffic). HTTPS is never restricted.
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false">
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>
     </base-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">localhost</domain>
-        <domain includeSubdomains="false">127.0.0.1</domain>
-        <domain includeSubdomains="false">10.0.2.2</domain>
-    </domain-config>
 </network-security-config>

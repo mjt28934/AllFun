@@ -16,6 +16,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -49,6 +51,13 @@ class NovelPluginHost(context: Context, private val http: Http) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     private var webView: WebView? = null
+
+    /**
+     * The runtime is one WebView with one plugin scope, so installing a bundle and using
+     * it must not interleave with another source doing the same thing.
+     */
+    private val pluginLock = Mutex()
+
     private var ready = CompletableDeferred<Unit>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
     private val callIds = AtomicLong(0)
@@ -164,8 +173,11 @@ class NovelPluginHost(context: Context, private val http: Http) {
         val view = WebView(appContext)
         view.settings.javaScriptEnabled = true
         view.settings.domStorageEnabled = true
-        view.settings.allowFileAccess = true
-        view.settings.allowContentAccess = true
+        // The plugin's network goes through AllFunBridge and the host document is an asset
+        // (assets stay reachable with file access off), so the WebView itself needs no
+        // filesystem or content provider access.
+        view.settings.allowFileAccess = false
+        view.settings.allowContentAccess = false
         view.settings.blockNetworkImage = false
         view.settings.loadsImagesAutomatically = false
         view.webChromeClient = object : WebChromeClient() {
@@ -179,6 +191,30 @@ class NovelPluginHost(context: Context, private val http: Http) {
         view.loadUrl("file:///android_asset/lnreader/host.html")
         return view
     }
+
+    /**
+     * Runs [block] with [pluginId] installed, serialising the whole load-and-call step.
+     * Two novel sources share this host, so without the lock one source's bundle could
+     * replace another's between its load and its call.
+     */
+    suspend fun <T> withPlugin(
+        pluginId: String,
+        source: () -> String,
+        block: suspend () -> T
+    ): T = pluginLock.withLock {
+        if (loadedPluginId != pluginId) {
+            // The previous bundle is gone the moment the next one is evaluated.
+            loadedPluginId = null
+            loadPlugin(source())
+        }
+        block()
+    }
+
+    /**
+     * Loads a bundle once, for validation while installing a new source. Takes the same
+     * lock as [withPlugin], so an install cannot swap the bundle under a running call.
+     */
+    suspend fun inspect(source: String): JSONObject = pluginLock.withLock { loadPlugin(source) }
 
     /** Loads a plugin bundle and returns its metadata (`id`, `name`, `site`, `version`). */
     suspend fun loadPlugin(source: String): JSONObject {
@@ -213,7 +249,13 @@ class NovelPluginHost(context: Context, private val http: Http) {
         withContext(Dispatchers.Main) {
             webView?.evaluateJavascript(script, null)
         }
-        val payload = withTimeout(60_000) { deferred.await() }
+        // A timed-out call must not leave its entry behind: the plugin can answer late,
+        // and an unanswered id would otherwise stay in the map for the whole process.
+        val payload = try {
+            withTimeout(60_000) { deferred.await() }
+        } finally {
+            pending.remove(callId)
+        }
         Log.d(TAG, "call $method -> ${payload.take(160)}")
         return payload
     }
@@ -235,7 +277,11 @@ class NovelPluginHost(context: Context, private val http: Http) {
         withContext(Dispatchers.Main) {
             webView?.evaluateJavascript(script, null)
         }
-        val payload = withTimeout(30_000) { deferred.await() }
+        val payload = try {
+            withTimeout(30_000) { deferred.await() }
+        } finally {
+            pending.remove(callId)
+        }
         return JSONObject(payload.ifBlank { "{}" })
     }
 

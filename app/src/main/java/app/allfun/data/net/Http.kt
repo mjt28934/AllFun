@@ -217,13 +217,15 @@ class Http(
             else -> builder.get()
         }
         client.newCall(builder.build()).execute().use { response ->
-            val bytes = if (binary) response.body?.bytes() else null
+            // Plugins are untrusted input, so their binary payloads get the same ceiling
+            // as every other response instead of being read into the heap whole.
+            val bytes = if (binary) response.body?.readBoundedBytes() else null
             RawResponse(
                 status = response.code,
                 statusText = response.message,
                 url = response.request.url.toString(),
                 headers = response.headers.toMap(),
-                body = if (binary) "" else response.body?.string().orEmpty(),
+                body = if (binary) "" else response.body?.readBoundedText().orEmpty(),
                 bytes = bytes
             )
         }
@@ -258,6 +260,30 @@ class Http(
         }
         val charset = contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
         return String(bytes, charset)
+    }
+
+    private fun ResponseBody.readBoundedBytes(maxBytes: Long = MAX_TEXT_BYTES): ByteArray {
+        val declared = contentLength()
+        if (declared > maxBytes) {
+            throw IOException("The response is larger than the ${maxBytes / (1024 * 1024)} MB limit")
+        }
+        return byteStream().use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IOException(
+                        "The response is larger than the ${maxBytes / (1024 * 1024)} MB limit"
+                    )
+                }
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray()
+        }
     }
 
     private companion object {

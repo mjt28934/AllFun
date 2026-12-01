@@ -13,6 +13,10 @@ import app.allfun.data.db.ProgressDao
 import app.allfun.data.db.ProgressEntity
 import app.allfun.data.db.ReadingMarkDao
 import app.allfun.data.db.ReadingMarkEntity
+import app.allfun.data.settings.AccentPalette
+import app.allfun.data.settings.AppTextSize
+import app.allfun.data.settings.CornerStyle
+import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
@@ -21,6 +25,7 @@ import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryConfig
+import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.settings.ThemeMode
@@ -58,14 +63,22 @@ data class BackupSettings(
     val novelPaged: Boolean = false,
     val dynamicColor: Boolean = true,
     val themeMode: String = ThemeMode.DARK.name,
+    val amoledBlack: Boolean = false,
+    val accent: String = AccentPalette.AMBER.name,
     val tone: String = ThemeTone.WARM.name,
+    val cornerStyle: String = CornerStyle.ROUNDED.name,
+    val appTextSize: String = AppTextSize.SYSTEM.name,
     val libraryView: String = LibraryView.GRID.name,
+    val libraryGrid: String = LibraryGrid.COMPACT.name,
     val librarySort: String = LibrarySort.RECENTLY_UPDATED.name,
     val mangaFit: String = MangaFit.WIDTH.name,
     val readingDirection: String = ReadingDirection.LTR.name,
+    val readerKeepScreenOn: Boolean = true,
     val reduceMotion: Boolean = false,
     val resumePlayback: Boolean = true,
     val subtitlesEnabled: Boolean = true,
+    val autoPlayNext: Boolean = true,
+    val seekStep: String = SeekStep.TEN.name,
     val playbackSpeed: String = PlaybackSpeed.NORMAL.name,
     val videoFit: String = VideoFit.FIT.name,
     val playerKeepScreenOn: Boolean = true,
@@ -304,14 +317,22 @@ class BackupManager(
         novelPaged = novelPaged,
         dynamicColor = dynamicColor,
         themeMode = themeMode.name,
+        amoledBlack = amoledBlack,
+        accent = accent.name,
         tone = tone.name,
+        cornerStyle = cornerStyle.name,
+        appTextSize = appTextSize.name,
         libraryView = libraryView.name,
+        libraryGrid = libraryGrid.name,
         librarySort = librarySort.name,
         mangaFit = mangaFit.name,
         readingDirection = readingDirection.name,
+        readerKeepScreenOn = readerKeepScreenOn,
         reduceMotion = reduceMotion,
         resumePlayback = resumePlayback,
         subtitlesEnabled = subtitlesEnabled,
+        autoPlayNext = autoPlayNext,
+        seekStep = seekStep.name,
         playbackSpeed = playbackSpeed.name,
         videoFit = videoFit.name,
         playerKeepScreenOn = playerKeepScreenOn,
@@ -341,14 +362,22 @@ class BackupManager(
             novelPaged = novelPaged,
             dynamicColor = dynamicColor,
             themeMode = themeMode.enumOr(ThemeMode.entries, current.themeMode),
+            amoledBlack = amoledBlack,
+            accent = accent.enumOr(AccentPalette.entries, current.accent),
             tone = tone.enumOr(ThemeTone.entries, current.tone),
+            cornerStyle = cornerStyle.enumOr(CornerStyle.entries, current.cornerStyle),
+            appTextSize = appTextSize.enumOr(AppTextSize.entries, current.appTextSize),
             libraryView = libraryView.enumOr(LibraryView.entries, current.libraryView),
+            libraryGrid = libraryGrid.enumOr(LibraryGrid.entries, current.libraryGrid),
             librarySort = librarySort.enumOr(LibrarySort.entries, current.librarySort),
             mangaFit = mangaFit.enumOr(MangaFit.entries, current.mangaFit),
             readingDirection = readingDirection.enumOr(ReadingDirection.entries, current.readingDirection),
+            readerKeepScreenOn = readerKeepScreenOn,
             reduceMotion = reduceMotion,
             resumePlayback = resumePlayback,
             subtitlesEnabled = subtitlesEnabled,
+            autoPlayNext = autoPlayNext,
+            seekStep = seekStep.enumOr(SeekStep.entries, current.seekStep),
             playbackSpeed = playbackSpeed.enumOr(PlaybackSpeed.entries, current.playbackSpeed),
             videoFit = videoFit.enumOr(VideoFit.entries, current.videoFit),
             playerKeepScreenOn = playerKeepScreenOn,

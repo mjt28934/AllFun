@@ -152,13 +152,16 @@ fun QuickAddButton(
             placeholder = "https://example.com/manifest.json",
             confirmLabel = "Add",
             warnOnHttp = true,
-            onConfirm = { vm.addStremio(it); dialog = QuickAddDialog.NONE },
+            onConfirm = { url, allowHttp ->
+                vm.addStremio(url, allowHttp)
+                dialog = QuickAddDialog.NONE
+            },
             onDismiss = { dialog = QuickAddDialog.NONE }
         )
 
         QuickAddDialog.JELLYFIN -> JellyfinDialog(
-            onConfirm = { url, user, pass ->
-                vm.addJellyfin(url, user, pass)
+            onConfirm = { url, user, pass, allowHttp ->
+                vm.addJellyfin(url, user, pass, allowHttp)
                 dialog = QuickAddDialog.NONE
             },
             onDismiss = { dialog = QuickAddDialog.NONE }
@@ -229,7 +232,8 @@ private fun TextPromptDialog(
     placeholder: String,
     confirmLabel: String,
     warnOnHttp: Boolean = false,
-    onConfirm: (String) -> Unit,
+    /** Second value is the user's explicit consent to plain HTTP for this host. */
+    onConfirm: (String, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var value by remember { mutableStateOf("") }
@@ -265,7 +269,7 @@ private fun TextPromptDialog(
             )
             AllFunButton(
                 text = confirmLabel,
-                onClick = { onConfirm(value.trim()) },
+                onClick = { onConfirm(value.trim(), allowHttp) },
                 enabled = value.isNotBlank() &&
                     (!warnOnHttp || !value.trim().startsWith("http://", ignoreCase = true) || allowHttp),
                 modifier = Modifier.weight(1f)
@@ -276,7 +280,7 @@ private fun TextPromptDialog(
 
 @Composable
 private fun JellyfinDialog(
-    onConfirm: (String, String, String) -> Unit,
+    onConfirm: (String, String, String, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     var url by remember { mutableStateOf("") }
@@ -328,7 +332,7 @@ private fun JellyfinDialog(
             )
             AllFunButton(
                 text = "Connect",
-                onClick = { onConfirm(url.trim(), user.trim(), pass) },
+                onClick = { onConfirm(url.trim(), user.trim(), pass, allowHttp) },
                 enabled = url.isNotBlank() && user.isNotBlank() &&
                     (!url.trim().startsWith("http://", ignoreCase = true) || allowHttp),
                 modifier = Modifier.weight(1f)
@@ -387,17 +391,22 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
         }
     }
 
-    fun addStremio(url: String) {
+    fun addStremio(url: String, allowCleartext: Boolean = false) {
         viewModelScope.launch {
-            container.sourceHub.addStremio(url)
+            container.sourceHub.addStremio(url, allowCleartext)
                 .onSuccess { _messages.send("Added ${it.name}") }
                 .onFailure { _messages.send("Could not add addon: ${it.userMessage("the addon")}") }
         }
     }
 
-    fun addJellyfin(url: String, username: String, password: String) {
+    fun addJellyfin(
+        url: String,
+        username: String,
+        password: String,
+        allowCleartext: Boolean = false
+    ) {
         viewModelScope.launch {
-            container.sourceHub.addJellyfin(url, username, password)
+            container.sourceHub.addJellyfin(url, username, password, allowCleartext)
                 .onSuccess { _messages.send("Connected to ${it.name}") }
                 .onFailure { _messages.send("Jellyfin: ${it.userMessage("the server")}") }
         }

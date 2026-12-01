@@ -16,9 +16,9 @@ import java.io.IOException
  * ones Coil, downloads, updates and extensions derive from, and it runs again on every
  * redirect so a permitted host cannot bounce the app onto a cleartext one.
  *
- * The platform layer additionally refuses cleartext for every host except loopback and
- * the emulator host (see `res/xml/network_security_config.xml`). That is the strongest
- * supported configuration; the static config cannot be widened at runtime.
+ * This is the only layer that can enforce the rule: the network security config in
+ * `res/xml/network_security_config.xml` is fixed at build time and cannot name a LAN
+ * server the user adds later, so it permits cleartext and leaves the decision here.
  */
 class NetworkPolicy(context: Context? = null) {
 

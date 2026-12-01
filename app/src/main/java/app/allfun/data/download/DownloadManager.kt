@@ -174,6 +174,16 @@ class DownloadManager(
     /** Re-evaluates the queue; used after a setting or network change. */
     suspend fun kick() = pump()
 
+    /**
+     * Whether the provider that owns [mediaId] can save units to disk at all. The queue
+     * cannot tell the difference between "nothing to add" and "this source has no
+     * downloads", so callers ask this first and report the real reason.
+     */
+    suspend fun canDownload(mediaId: String): Boolean {
+        val media = mediaDao.byId(mediaId) ?: return false
+        return sourceHub.sourceFor(media.sourceId)?.supportsDownloads == true
+    }
+
     suspend fun enqueue(mediaId: String, unitIds: List<String>): Int {
         val media = mediaDao.byId(mediaId) ?: return 0
         val provider = sourceHub.sourceFor(media.sourceId)

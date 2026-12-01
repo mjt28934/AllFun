@@ -303,6 +303,10 @@ class DetailViewModel(
                 _messages.send("This provider has not listed any chapters or episodes yet.")
                 return@launch
             }
+            if (!container.downloads.canDownload(mediaId)) {
+                _messages.send("This provider does not offer downloads.")
+                return@launch
+            }
             val queued = container.downloads.enqueue(mediaId, ids)
             _messages.send(
                 when {

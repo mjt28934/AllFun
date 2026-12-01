@@ -8,8 +8,6 @@ import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
 import app.allfun.data.model.UnitStub
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.jsoup.Jsoup
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,37 +34,47 @@ class LnReaderMediaSource(
     override val chaptersAreRemote = true
 
     private val site = (entity.baseUrl ?: "").trimEnd('/')
-    private val loadLock = Mutex()
 
     override fun catalogs(): List<Catalog> = listOf(
-        Catalog("popular", "Popular"),
-        Catalog("latest", "Latest")
+        Catalog(CATALOG_POPULAR, "Popular"),
+        Catalog(CATALOG_LATEST, "Latest")
     )
 
-    private suspend fun ensureLoaded() {
-        if (host.loadedPluginId == pluginId) return
-        loadLock.withLock {
-            if (host.loadedPluginId == pluginId) return
+    /**
+     * Runs one plugin operation with this source's bundle installed.
+     *
+     * The host owns a single WebView and a single plugin scope, so installing the bundle
+     * and making the call have to be one atomic step. A per-instance lock was not enough:
+     * with two novel sources enabled, the other source could load its plugin between this
+     * one's load and its call, so results came from the wrong site.
+     */
+    private suspend fun <T> onPlugin(block: suspend () -> T): T = host.withPlugin(
+        pluginId = pluginId,
+        source = {
             if (!pluginFile.exists()) error("Plugin file is missing")
-            host.loadPlugin(pluginFile.readText())
-        }
-    }
+            pluginFile.readText()
+        },
+        block = block
+    )
 
     override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
-        ensureLoaded()
-        val raw = host.call("popular", "[${page.coerceAtLeast(1)}]")
+        // Latest is a different feed in LNReader's API. Plugins that only implement
+        // popularNovels answer it with nothing, so the shelf is absent instead of being a
+        // copy of Popular under a second label.
+        val method = if (catalog == CATALOG_LATEST) "latest" else "popular"
+        val raw = onPlugin { host.call(method, "[${page.coerceAtLeast(1)}]") }
         return novels(raw)
     }
 
     override suspend fun search(query: String, page: Int): List<MediaStub> {
-        ensureLoaded()
         val args = JSONArray().put(query).put(page.coerceAtLeast(1)).toString()
-        return novels(host.call("search", args))
+        return novels(onPlugin { host.call("search", args) })
     }
 
     override suspend fun details(key: String): MediaDetails {
-        ensureLoaded()
-        val novel = host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
+        val novel = onPlugin {
+            host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
+        }
         val chapters = novel.optJSONArray("chapters") ?: JSONArray()
         return MediaDetails(
             key = key,
@@ -87,8 +95,9 @@ class LnReaderMediaSource(
     }
 
     override suspend fun units(key: String): List<UnitStub> {
-        ensureLoaded()
-        val novel = host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
+        val novel = onPlugin {
+            host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
+        }
         val chapters = novel.optJSONArray("chapters") ?: return emptyList()
         val total = chapters.length()
         return (0 until total).mapNotNull { index ->
@@ -121,8 +130,9 @@ class LnReaderMediaSource(
      * fragment reaches the WebView.
      */
     override suspend fun chapterBody(key: String, unitId: String): String? {
-        ensureLoaded()
-        val raw = host.call("chapter", JSONArray().put(unitId).toString())
+        val raw = onPlugin {
+            host.call("chapter", JSONArray().put(unitId).toString())
+        }
         val html = runCatching { JSONArray("[$raw]").optString(0) }.getOrElse { raw }
         if (html.isBlank()) return null
         return sanitize(html)
@@ -169,5 +179,10 @@ class LnReaderMediaSource(
         if (path.startsWith("data:")) return path
         if (site.isEmpty()) return path
         return if (path.startsWith("/")) site + path else "$site/$path"
+    }
+
+    private companion object {
+        const val CATALOG_POPULAR = "popular"
+        const val CATALOG_LATEST = "latest"
     }
 }

@@ -8,7 +8,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.allfun.data.settings.AccentPalette
+import app.allfun.data.settings.AppTextSize
+import app.allfun.data.settings.CornerStyle
+import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.PlaybackSpeed
+import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.VideoFit
 
 class BackupFormatTest {
@@ -79,5 +84,44 @@ class BackupFormatTest {
         assertEquals(VideoFit.FIT.name, actual.videoFit)
         assertTrue(actual.playerKeepScreenOn)
         assertTrue(actual.rememberSearchHistory)
+    }
+
+    @Test
+    fun appearanceSettingsSurviveJsonRoundTrip() {
+        val expected = BackupSettings(
+            amoledBlack = true,
+            accent = AccentPalette.VIOLET.name,
+            cornerStyle = CornerStyle.SHARP.name,
+            appTextSize = AppTextSize.LARGE.name,
+            libraryGrid = LibraryGrid.LARGE.name,
+            readerKeepScreenOn = false,
+            autoPlayNext = false,
+            seekStep = SeekStep.THIRTY.name
+        )
+
+        val actual = json.decodeFromString<BackupSettings>(json.encodeToString(expected))
+
+        assertTrue(actual.amoledBlack)
+        assertEquals(AccentPalette.VIOLET.name, actual.accent)
+        assertEquals(CornerStyle.SHARP.name, actual.cornerStyle)
+        assertEquals(AppTextSize.LARGE.name, actual.appTextSize)
+        assertEquals(LibraryGrid.LARGE.name, actual.libraryGrid)
+        assertFalse(actual.readerKeepScreenOn)
+        assertFalse(actual.autoPlayNext)
+        assertEquals(SeekStep.THIRTY.name, actual.seekStep)
+    }
+
+    @Test
+    fun olderSettingsWithoutAppearanceFieldsKeepDefaults() {
+        val actual = json.decodeFromString<BackupSettings>("{}")
+
+        assertFalse(actual.amoledBlack)
+        assertEquals(AccentPalette.AMBER.name, actual.accent)
+        assertEquals(CornerStyle.ROUNDED.name, actual.cornerStyle)
+        assertEquals(AppTextSize.SYSTEM.name, actual.appTextSize)
+        assertEquals(LibraryGrid.COMPACT.name, actual.libraryGrid)
+        assertTrue(actual.readerKeepScreenOn)
+        assertTrue(actual.autoPlayNext)
+        assertEquals(SeekStep.TEN.name, actual.seekStep)
     }
 }
