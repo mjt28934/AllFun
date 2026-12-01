@@ -92,6 +92,7 @@ import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.ChapterPickerDialog
+import app.allfun.ui.components.ImmersiveMode
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
@@ -154,6 +155,9 @@ fun NovelReaderScreen(
 
     // Reading is a foreground activity; by default the screen should not dim mid-chapter.
     val rootView = LocalView.current
+    // A page of a book has no clock or battery on it: the status and nav bars leave while
+    // the reader is open and a swipe from the edge brings them back for a moment.
+    ImmersiveMode()
     DisposableEffect(rootView, appSettings.readerKeepScreenOn) {
         val previous = rootView.keepScreenOn
         rootView.keepScreenOn = appSettings.readerKeepScreenOn
@@ -952,8 +956,9 @@ private fun injectReaderTheme(
         "-webkit-hyphens:auto !important;hyphens:auto !important;" +
         "overflow-wrap:break-word !important;" +
         // The reader's own bars float over the WebView, so the document needs top and
-        // bottom padding tall enough to clear them; 132px/96px work at this bar height.
-        "padding:132px 24px 96px !important;max-width:$bodyWidth !important;" +
+        // bottom padding tall enough to clear them; the bars are shorter now that the
+        // system status bar is hidden while reading.
+        "padding:116px 24px 84px !important;max-width:$bodyWidth !important;" +
         "margin:0 auto !important;}" +
         "p{margin:0 0 .42em !important;color:${palette.text} !important;" +
         "text-indent:1.4em !important;text-align:justify !important;" +

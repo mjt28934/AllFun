@@ -5,8 +5,10 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Deep indigo field instead of a flat fill: the launcher crops this to a circle,
-         squircle or rounded square, and the diagonal light keeps all three interesting. -->
+    <!-- A warm cloth-bound cover, not a cold app-store gradient: the app's default theme is
+         the warm dark reading room, so the icon uses the same brown-black page and lamp
+         light. Launchers crop this to a circle, squircle or rounded square; the diagonal
+         keeps all three from reading as a flat black tile. -->
     <path android:pathData="M0,0h108v108h-108z">
         <aapt:attr name="android:fillColor">
             <gradient
@@ -15,36 +17,24 @@
                 android:startY="0"
                 android:endX="108"
                 android:endY="108">
-                <item android:offset="0" android:color="#FF2A1F5E" />
-                <item android:offset="0.52" android:color="#FF151226" />
-                <item android:offset="1" android:color="#FF09090F" />
+                <item android:offset="0" android:color="#FF33281B" />
+                <item android:offset="0.55" android:color="#FF17120C" />
+                <item android:offset="1" android:color="#FF0A0806" />
             </gradient>
         </aapt:attr>
     </path>
-    <!-- Aurora glow behind the mark, strongest at the top right. -->
-    <path android:pathData="M78,4 m-52,0 a52,52 0 1,0 104,0 a52,52 0 1,0 -104,0">
+    <!-- The reading lamp above the mark. It warms the top of the cover the way the app's
+         amber accent warms a screen, without adding a second visible object. -->
+    <path android:pathData="M54,20 m-56,0 a56,56 0 1,0 112,0 a56,56 0 1,0 -112,0">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="radial"
-                android:centerX="78"
-                android:centerY="4"
+                android:centerX="54"
+                android:centerY="20"
                 android:gradientRadius="56">
-                <item android:offset="0" android:color="#8C7C5CFF" />
-                <item android:offset="0.6" android:color="#2E7C5CFF" />
-                <item android:offset="1" android:color="#007C5CFF" />
-            </gradient>
-        </aapt:attr>
-    </path>
-    <!-- A cooler counter-glow at the bottom left keeps the field from reading as one hue. -->
-    <path android:pathData="M14,104 m-46,0 a46,46 0 1,0 92,0 a46,46 0 1,0 -92,0">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:type="radial"
-                android:centerX="14"
-                android:centerY="104"
-                android:gradientRadius="48">
-                <item android:offset="0" android:color="#4D22D3EE" />
-                <item android:offset="1" android:color="#0022D3EE" />
+                <item android:offset="0" android:color="#4DE3A04A" />
+                <item android:offset="0.55" android:color="#1AE3A04A" />
+                <item android:offset="1" android:color="#00E3A04A" />
             </gradient>
         </aapt:attr>
     </path>

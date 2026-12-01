@@ -106,6 +106,7 @@ import app.allfun.data.settings.Settings
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.ChapterPickerDialog
+import app.allfun.ui.components.ImmersiveMode
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
@@ -145,6 +146,9 @@ fun MangaReaderScreen(
 
     // Reading is a foreground activity; by default the screen should not dim mid-chapter.
     val view = LocalView.current
+    // Pages fill the whole display: no clock, no battery, no gesture pill. A swipe from an
+    // edge reveals the bars for a moment.
+    ImmersiveMode()
     DisposableEffect(view, settings.readerKeepScreenOn) {
         val previous = view.keepScreenOn
         view.keepScreenOn = settings.readerKeepScreenOn

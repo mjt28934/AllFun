@@ -96,6 +96,7 @@ import app.allfun.data.settings.VideoFit
 import app.allfun.data.source.StremioTorrents
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
+import app.allfun.ui.components.ImmersiveMode
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
@@ -156,6 +157,10 @@ fun PlayerScreen(
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
     }
+
+    // A video owns the frame: the status and navigation bars leave while this screen is
+    // open, and a swipe from an edge brings them back until they time out again.
+    ImmersiveMode()
 
     fun pipParams(autoEnter: Boolean): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
