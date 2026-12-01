@@ -2,6 +2,7 @@ package app.allfun.data.download
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.ContextCompat
 import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.DownloadEntity
@@ -13,6 +14,7 @@ import app.allfun.data.model.MediaKind
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.net.Http
 import app.allfun.data.net.ImageHeaders
+import app.allfun.data.net.NetworkState
 import app.allfun.data.net.userMessage
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
@@ -79,16 +81,17 @@ class DownloadManager(
     private val sourceHub: SourceHub,
     private val torrentDownloads: TorrentDownloadEngine,
     private val settings: SettingsStore,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val storage: DownloadStorage,
+    private val notifier: DownloadNotifier? = null
 ) {
     private val appContext = context.applicationContext
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** App-private storage: removed with the app and needs no storage permission. */
-    val root: File = File(
-        appContext.getExternalFilesDir(null) ?: appContext.filesDir,
-        "downloads"
-    )
+    /** App-private storage, kept for reads of rows written before a folder was chosen. */
+    val root: File get() = storage.privateRoot
+
+    private val network = NetworkState(appContext)
 
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -128,19 +131,27 @@ class DownloadManager(
                     completedAt = null
                 )
                 DownloadStatus.COMPLETED -> {
-                    val file = row.path?.let(::File)
-                    val ok = file != null && file.exists() &&
-                        (if (file.isDirectory) file.listFiles()?.any() == true else file.length() > 0)
+                    val path = storage.parse(row.path)
+                    val ok = storage.exists(path) && storage.size(path) > 0
                     if (!ok) {
+                        // A revoked folder grant is not a lost file: keep the URI so the
+                        // download starts working again if the same folder is re-granted,
+                        // and tell the user what to do instead of making them re-download.
+                        val grantMissing = path?.scheme == "content" && !storage.owns(path)
                         dao.update(
                             key = row.key,
-                            status = DownloadStatus.FAILED,
+                            status = if (grantMissing) {
+                                DownloadStatus.COMPLETED
+                            } else {
+                                DownloadStatus.FAILED
+                            },
                             progress = row.progress,
                             bytes = row.downloadedBytes,
                             total = row.totalBytes,
-                            path = null,
-                            error = "The downloaded file is missing. Download it again.",
-                            note = null,
+                            path = if (grantMissing) row.path else null,
+                            error = if (grantMissing) null else
+                                "The downloaded file is missing. Download it again.",
+                            note = if (grantMissing) "Choose the downloads folder again" else null,
                             completedAt = row.completedAt
                         )
                     }
@@ -372,15 +383,37 @@ class DownloadManager(
     suspend fun usedBytes(): Long {
         val saved = root.takeIf { it.exists() }
             ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-        return saved + torrentDownloads.stagedBytes()
+        val shared = dao.all()
+            .filter { it.path?.contains("://") == true }
+            .sumOf { maxOf(it.totalBytes, it.downloadedBytes) }
+        return saved + shared + torrentDownloads.stagedBytes()
     }
 
     /** Per-title usage plus orphan/partial detection, reconciled against the queue rows. */
-    suspend fun storageReport(): StorageReport = StorageInspector.inspect(root, dao.all())
+    suspend fun storageReport(): StorageReport {
+        val rows = dao.all()
+        // Orphan detection only walks app storage; a user's own folder is never pruned.
+        val legacy = rows.filterNot { it.path?.contains("://") == true }
+        val report = StorageInspector.inspect(root, legacy)
+        val shared = rows
+            .filter { it.path?.contains("://") == true }
+            .groupBy { it.mediaId }
+            .map { (mediaId, group) ->
+                StorageEntry(
+                    mediaId = mediaId,
+                    title = group.first().mediaTitle,
+                    bytes = group.sumOf { maxOf(it.totalBytes, it.downloadedBytes) },
+                    files = group.count { it.status == DownloadStatus.COMPLETED },
+                    partial = group.any { it.status != DownloadStatus.COMPLETED }
+                )
+            }
+        return report.copy(entries = (report.entries + shared).sortedByDescending { it.bytes })
+    }
 
     /**
-     * Deletes files under the downloads directory that no queue row references. Returns
-     * the bytes freed. The caller confirms with the user first.
+     * Deletes files under the app's downloads directory that no queue row references.
+     * A folder the user picked is left alone: those files are theirs, not scratch space.
+     * The caller confirms with the user first.
      */
     suspend fun cleanupOrphans(): Long {
         val orphans = StorageInspector.orphanFiles(root, dao.all())
@@ -390,17 +423,89 @@ class DownloadManager(
         return freed
     }
 
+    /** Moves completed app-storage downloads into the selected folder. */
+    suspend fun moveCompletedToSelectedFolder(): Pair<Int, Long> = withContext(Dispatchers.IO) {        val now = settings.current()
+        val base = storage.base(now.downloadTreeUri, now.downloadTreeLabel)
+        if (base !is DownloadBase.Shared) return@withContext 0 to 0L
+        val rows = dao.all().filter {
+            it.status == DownloadStatus.COMPLETED && it.path?.contains("://") != true
+        }
+        var moved = 0
+        var bytes = 0L
+        rows.forEach { row ->
+            val source = row.path?.let(::File) ?: return@forEach
+            if (!source.exists()) return@forEach
+            val segments = storage.relativeToPrivate(source) ?: return@forEach
+            val target = if (source.isDirectory) {
+                val directory = storage.createDir(base, segments)
+                if (directory == null) {
+                    null
+                } else {
+                    val copied = mutableMapOf<String, String>()
+                    source.listFiles()?.forEach { child ->
+                        storage.importFile(directory, child.name, mimeOf(child), child)
+                            ?.let { copied[child.name] = it.toString() }
+                    }
+                    rewritePageManifest(source, directory, copied)
+                    directory
+                }
+            } else {
+                val directory = storage.createDir(base, segments.dropLast(1))
+                if (directory != null) {
+                    storage.importFile(directory, source.name, mimeOf(source), source)
+                } else {
+                    null
+                }
+            }
+            if (target == null) return@forEach
+            val size = storage.size(target)
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.COMPLETED,
+                progress = 100,
+                bytes = size,
+                total = size,
+                path = target.toString(),
+                error = null,
+                note = null,
+                completedAt = row.completedAt
+            )
+            source.deleteRecursively()
+            moved++
+            bytes += size
+        }
+        pruneEmptyDirectories()
+        moved to bytes
+    }
+
+    /**
+     * The page manifest stores absolute URIs so the reader can open files directly. Moving
+     * a chapter into the user's folder changes every page URI, so the manifest is rebuilt
+     * from the copies instead of leaving the reader pointing at deleted app storage.
+     */
+    private fun rewritePageManifest(source: File, directory: Uri, copied: Map<String, String>) {
+        val manifest = File(source, PAGES_MANIFEST)
+        if (!manifest.isFile) return
+        val entries = runCatching {
+            (json.parseToJsonElement(manifest.readText()) as? kotlinx.serialization.json.JsonArray)
+                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+        }.getOrNull() ?: return
+        val moved = entries.mapNotNull { copied[it.substringAfterLast('/')] }
+        if (moved.size != entries.size) return
+        val target = storage.child(directory, PAGES_MANIFEST) ?: return
+        storage.writeText(target, buildJsonArray { moved.forEach { add(it) } }.toString())
+    }
+
     /**
      * Drops failed/cancelled rows and their partial files, so a long queue cannot keep
      * half-downloaded chapters forever. Completed downloads are never touched.
-     */
-    suspend fun removeStalePartials(): Int {
+     */    suspend fun removeStalePartials(): Int {
         val stale = dao.all().filter {
             it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
         }
         stale.forEach { row ->
             deleteFiles(row)
-            if (row.kind.isVideo) {
+            if (row.kind.isVideo && row.path?.contains("://") != true) {
                 StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
             }
             dao.delete(row.key)
@@ -423,30 +528,38 @@ class DownloadManager(
     suspend fun localPages(mediaId: String, unitId: String): List<String> {
         val row = dao.one(mediaId, unitId) ?: return emptyList()
         if (row.status != DownloadStatus.COMPLETED) return emptyList()
-        val directory = row.path?.let(::File)?.takeIf { it.isDirectory } ?: return emptyList()
-        val manifest = File(directory, PAGES_MANIFEST)
-        if (!manifest.isFile) return emptyList()
+        val directory = storage.parse(row.path) ?: return emptyList()
+        if (!storage.exists(directory)) return emptyList()
+        val manifest = storage.child(directory, PAGES_MANIFEST) ?: return emptyList()
         val names = runCatching {
-            json.parseToJsonElement(manifest.readText())
+            json.parseToJsonElement(storage.readText(manifest).orEmpty())
                 .let { element -> (element as? kotlinx.serialization.json.JsonArray) }
                 ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
         }.getOrNull().orEmpty()
-        val files = names.map { File(directory, it) }.filter { it.isFile && it.length() > 0 }
-        return if (files.size == names.size) files.map { it.toURI().toString() } else emptyList()
+        if (names.isEmpty()) return emptyList()
+        val files = names.map { entry ->
+            val uri = if (entry.contains("://")) {
+                storage.parse(entry)
+            } else {
+                storage.child(directory, entry)
+            }
+            uri?.takeIf { storage.exists(it) && storage.size(it) > 0 }
+        }
+        return if (files.all { it != null }) files.map { it!!.toString() } else emptyList()
     }
 
     suspend fun localChapter(mediaId: String, unitId: String): String? {
         val row = dao.one(mediaId, unitId) ?: return null
         if (row.status != DownloadStatus.COMPLETED) return null
-        val file = row.path?.let(::File)?.takeIf { it.isFile } ?: return null
-        return file.takeIf { it.length() > 0 }?.readText()
+        val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) } ?: return null
+        return storage.readText(file)
     }
 
     suspend fun localStream(mediaId: String, unitId: String): String? {
         val row = dao.one(mediaId, unitId) ?: return null
         if (row.status != DownloadStatus.COMPLETED) return null
-        val file = row.path?.let(::File)?.takeIf { it.isFile && it.length() > 0 } ?: return null
-        return file.toURI().toString()
+        val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) } ?: return null
+        return file.toString()
     }
 
     // ---------------------------------------------------------------------- queue
@@ -456,25 +569,13 @@ class DownloadManager(
             val settingsNow = settings.current()
             // A paused queue is explicit: nothing starts until the user taps Resume.
             if (settingsNow.downloadQueuePaused) return@withLock
-            val rows = dao.active().filter {
-                it.status != DownloadStatus.RUNNING || !running.containsKey(it.key)
+            // Wi-Fi only parks the queue on a metered connection instead of spending data.
+            if (settingsNow.wifiOnlyDownloads && network.isMetered()) {
+                dao.markWaitingForWifi()
+                return@withLock
             }
-            // Rows parked by the old Wi-Fi-only rule get a fresh start now that downloads
-            // use whatever connection is available.
-            rows.filter { it.status == DownloadStatus.WAITING && it.note == "Waiting for Wi-Fi" }
-                .forEach { row ->
-                    dao.update(
-                        key = row.key,
-                        status = DownloadStatus.QUEUED,
-                        progress = row.progress,
-                        bytes = row.downloadedBytes,
-                        total = row.totalBytes,
-                        path = row.path,
-                        error = null,
-                        note = null,
-                        completedAt = null
-                    )
-                }
+            // The connection is usable again: rows parked for Wi-Fi rejoin the queue.
+            dao.requeueWifiRows()
             val capacity = (MAX_CONCURRENT_DOWNLOADS - running.size).coerceAtLeast(0)
             if (capacity == 0) return
             dao.active()
@@ -538,7 +639,7 @@ class DownloadManager(
                 if (runTokens.containsKey(row.key)) return@forEach
                 if (live[row.key]?.status?.isActive == true) return@forEach
                 deleteFiles(row)
-                if (row.kind.isVideo) {
+                if (row.kind.isVideo && row.path?.contains("://") != true) {
                     StorageInspector.ownedPath(root, row.path)
                         ?.let { torrentDownloads.discardPartial(it) }
                 }
@@ -611,14 +712,13 @@ class DownloadManager(
     ) {
         val pages = source.pages(sourceKey, episode.sourceUnitId ?: episode.id)
         if (pages.isEmpty()) throw IOException("This provider returned no pages for that chapter.")
-        val directory = File(root, safe(row.mediaTitle) + "/" + safe(row.unitTitle))
-        directory.mkdirs()
+        val base = currentBase()
+        val directory = storage.createDir(base, unitSegments(row))
+            ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
         // A cancelled run can leave a half-written staging file; it is never a page.
-        directory.listFiles()
-            ?.filter { it.name.endsWith(PART_SUFFIX) }
-            ?.forEach { runCatching { it.delete() } }
-
+        // Staged writes keep the real page name honest on every provider.
         val names = arrayOfNulls<String>(pages.size)
+        val uris = arrayOfNulls<String>(pages.size)
         val done = AtomicInteger(0)
         val bytes = AtomicLong(0L)
         // A single chapter used to fetch one page at a time. A few connections per chapter
@@ -629,14 +729,19 @@ class DownloadManager(
             pages.mapIndexed { index, url ->
                 async {
                     val name = "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
-                    val target = File(directory, name)
+                    val existing = storage.child(directory, name)
                     // Reuse a page already written by an interrupted run; only fetch missing.
-                    if (!target.isFile || target.length() == 0L) {
-                        writePage(target, fetchBytes(url))
+                    if (!storage.nonEmpty(existing)) {
+                        val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
+                        val written = storage.writeStaged(directory, name, mime, fetchBytes(url))
+                            ?: throw IOException("Page ${index + 1} could not be saved.")
+                        uris[index] = written.toString()
+                    } else {
+                        uris[index] = existing.toString()
                     }
                     names[index] = name
                     val finished = done.incrementAndGet()
-                    val total = bytes.addAndGet(target.length())
+                    val total = bytes.addAndGet(storage.size(storage.child(directory, name)))
                     if (finished == pages.size || finished % publishEvery == 0) {
                         publish(
                             row,
@@ -644,20 +749,19 @@ class DownloadManager(
                             (finished * 100) / pages.size,
                             finished,
                             total,
-                            directory.path
+                            directory.toString()
                         )
                     }
                 }
             }.awaitAll()
         }
-        val ordered = names.mapIndexed { index, name ->
-            name ?: throw IOException("Page ${index + 1} did not download.")
+        val ordered = uris.mapIndexed { index, uri ->
+            uri ?: throw IOException("Page ${index + 1} did not download.")
         }
-        val manifest = File(directory, PAGES_MANIFEST)
-        manifest.writeText(
-            buildJsonArray { ordered.forEach { add(it) } }.toString()
-        )
-        complete(row, token, directory.path, bytes.get())
+        val manifest = storage.createFile(directory, PAGES_MANIFEST, "application/json")
+            ?: throw IOException("The chapter manifest could not be written.")
+        storage.writeText(manifest, buildJsonArray { ordered.forEach { add(it) } }.toString())
+        complete(row, token, directory.toString(), bytes.get())
     }
 
     private suspend fun downloadNovel(
@@ -672,14 +776,16 @@ class DownloadManager(
         if (text.isNullOrBlank()) {
             throw IOException("This provider returned no text for that chapter.")
         }
-        val directory = File(root, safe(row.mediaTitle) + "/" + safe(row.unitTitle))
-        directory.mkdirs()
-        val file = File(directory, "chapter.html")
+        val base = currentBase()
+        val directory = storage.createDir(base, unitSegments(row))
+            ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
+        val file = storage.createFile(directory, "chapter.html", "text/html")
+            ?: throw IOException("The chapter could not be saved.")
         val html = if (body != null) text else text
             .split(Regex("\n\\s*\n"))
             .joinToString("\n") { "<p>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</p>" }
-        file.writeText(html)
-        complete(row, token, file.path, file.length())
+        storage.writeText(file, html)
+        complete(row, token, file.toString(), html.toByteArray().size.toLong())
     }
 
     private suspend fun downloadVideo(
@@ -710,25 +816,62 @@ class DownloadManager(
         val stream = streams.firstOrNull { it.torrent == null && !isSegmented(it) }
             ?: streams.firstOrNull { it.torrent != null }
             ?: streams.first()
+        val base = currentBase()
+        val directory = storage.createDir(
+            base,
+            listOf(DownloadStorage.folderFor(row.kind), DownloadStorage.safeName(row.mediaTitle))
+        ) ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
         if (stream.torrent != null) {
-            val directory = File(root, safe(row.mediaTitle))
-            directory.mkdirs()
-            val base = File(directory, safe(row.unitTitle))
+            val name = DownloadStorage.safeName(row.unitTitle) +
+                extensionFor(stream.url, "mp4")
             // Persist the stable destination before metadata lookup; a pause during peer
-            // discovery must still know which retained piece directory belongs to this row.
-            publish(row, token, row.progress, 100, row.downloadedBytes, base.path)
-            val downloaded = torrentDownloads.download(stream.torrent, base) { progress ->
-                publish(
-                    row,
-                    token,
-                    progress.percent,
-                    0,
-                    progress.bytes,
-                    base.path,
-                    progress.total
-                )
+            // discovery must still know which retained pieces belong to this row.
+            publish(row, token, row.progress, 100, row.downloadedBytes, directory.toString())
+            if (base is DownloadBase.Private) {
+                val finalDir = directory.path?.let(::File)
+                    ?: throw IOException("The downloads folder is not available.")
+                val downloaded = torrentDownloads.download(stream.torrent, File(finalDir, name)) {
+                    progress ->
+                    publish(
+                        row,
+                        token,
+                        progress.percent,
+                        0,
+                        progress.bytes,
+                        directory.toString(),
+                        progress.total
+                    )
+                }
+                complete(row, token, downloaded.path, downloaded.length())
+                return
             }
-            complete(row, token, downloaded.path, downloaded.length())
+            // A user folder cannot be written with libtorrent's random access, so the
+            // torrent finishes in app staging and is copied into the folder once.
+            val staging = File(appContext.filesDir, "torrent-staging/${row.key.hashCode()}")
+                .apply { deleteRecursively(); mkdirs() }
+            try {
+                val downloaded = torrentDownloads.download(stream.torrent, File(staging, name)) {
+                    progress ->
+                    publish(
+                        row,
+                        token,
+                        progress.percent,
+                        0,
+                        progress.bytes,
+                        directory.toString(),
+                        progress.total
+                    )
+                }
+                val target = storage.importFile(
+                    directory,
+                    File(downloaded.path).name,
+                    "video/*",
+                    downloaded.path.let(::File)
+                ) ?: throw IOException("The film could not be copied into the downloads folder.")
+                complete(row, token, target.toString(), downloaded.length())
+            } finally {
+                staging.deleteRecursively()
+            }
             return
         }
         if (!stream.url.startsWith("http://", true) && !stream.url.startsWith("https://", true)) {
@@ -741,9 +884,10 @@ class DownloadManager(
                     "save. Stream it instead; AllFun will not store an unplayable playlist."
             )
         }
-        val directory = File(root, safe(row.mediaTitle))
-        directory.mkdirs()
-        val target = File(directory, safe(row.unitTitle) + extensionFor(stream.url, "mp4"))
+        val name = DownloadStorage.safeName(row.unitTitle) + extensionFor(stream.url, "mp4")
+        val target = storage.createFile(directory, name, "video/*")
+            ?: throw IOException("The film could not be created in the downloads folder.")
+        var written = 0L
         retryTransfer {
             val request = okhttp3.Request.Builder()
                 .url(stream.url)
@@ -761,18 +905,18 @@ class DownloadManager(
                         val body = response.body
                         val total = body.contentLength()
                         val input = body.byteStream()
-                        target.outputStream().use { output ->
+                        storage.openOutput(target).use { output ->
                             val buffer = ByteArray(256 * 1024)
-                            var written = 0L
+                            var count = 0L
                             var lastPercent = -2
                             var lastPublishAt = 0L
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read < 0) break
                                 output.write(buffer, 0, read)
-                                written += read
+                                count += read
                                 val percent =
-                                    if (total > 0) ((written * 100) / total).toInt() else -1
+                                    if (total > 0) ((count * 100) / total).toInt() else -1
                                 val now = System.currentTimeMillis()
                                 // A database write per 64 KB was itself slowing the file
                                 // down; report when the percentage moves, or twice a second
@@ -783,11 +927,12 @@ class DownloadManager(
                                     now - lastPublishAt >= PROGRESS_INTERVAL_MS
                                 }
                                 if (due) {
-                                    publish(row, token, percent, 100, written, target.path, total)
+                                    publish(row, token, percent, 100, count, target.toString(), total)
                                     lastPercent = percent
                                     lastPublishAt = now
                                 }
                             }
+                            written = count
                         }
                     }
                 }
@@ -795,9 +940,28 @@ class DownloadManager(
                 activeCalls.remove(row.key, call)
             }
         }
-        if (target.length() <= 0) throw IOException("The downloaded file is empty")
-        complete(row, token, target.path, target.length())
+        if (written <= 0) throw IOException("The downloaded file is empty")
+        complete(row, token, target.toString(), written)
     }
+
+    /** The folder new rows go into; a revoked grant fails the row instead of scattering files. */
+    private suspend fun currentBase(): DownloadBase {
+        val now = settings.current()
+        val base = storage.base(now.downloadTreeUri, now.downloadTreeLabel)
+        if (base is DownloadBase.Unavailable) {
+            throw IOException(
+                "The downloads folder is no longer accessible. Choose it again in " +
+                    "Settings → Downloads."
+            )
+        }
+        return base
+    }
+
+    private fun unitSegments(row: DownloadEntity): List<String> = listOf(
+        DownloadStorage.folderFor(row.kind),
+        DownloadStorage.safeName(row.mediaTitle),
+        DownloadStorage.safeName(row.unitTitle)
+    )
 
     // ------------------------------------------------------------------- helpers
 
@@ -856,16 +1020,6 @@ class DownloadManager(
                     }
                 }
             })
-        }
-    }
-
-    /** Writes a page through a staging file so cancellation never leaves a fake page. */
-    private fun writePage(target: File, data: ByteArray) {
-        val staging = File(target.parentFile, target.name + PART_SUFFIX)
-        staging.writeBytes(data)
-        if (!staging.renameTo(target)) {
-            staging.copyTo(target, overwrite = true)
-            staging.delete()
         }
     }
 
@@ -932,6 +1086,9 @@ class DownloadManager(
             // reads the downloads table, and inLibrary keeps the title visible elsewhere.
             mediaDao.setInLibrary(row.mediaId, true, now)
         }
+        if (isCurrent(row.key, token) && settings.current().notifyDownloads) {
+            notifier?.completed(row)
+        }
     }
 
     private suspend fun fail(row: DownloadEntity, token: Long, message: String) {
@@ -951,20 +1108,26 @@ class DownloadManager(
     }
 
     private fun deleteFiles(row: DownloadEntity) {
-        // A row's path comes from the database, which is not a trust boundary. Only
-        // delete inside the app's own downloads directory; a corrupted/imported path
-        // must never turn "remove download" into an arbitrary file delete.
-        val path = StorageInspector.ownedPath(root, row.path) ?: return
-        runCatching {
-            if (path.isDirectory) path.deleteRecursively() else path.delete()
-        }
+        // A row's path comes from the database, which is not a trust boundary. The storage
+        // layer only deletes inside app storage or a folder this app still holds a grant
+        // for, so a corrupted/imported path cannot become an arbitrary file delete.
+        storage.delete(storage.parse(row.path))
     }
 
-    private fun safe(name: String): String =
-        name.replace(Regex("""[\\/:*?"<>|]"""), "_")
-            .trim()
-            .take(60)
-            .ifBlank { "item" }
+    private fun mimeOf(file: File): String = when (
+        file.extension.lowercase()
+    ) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "webp" -> "image/webp"
+        "gif" -> "image/gif"
+        "json" -> "application/json"
+        "html", "htm" -> "text/html"
+        "mp4", "m4v" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        else -> "application/octet-stream"
+    }
 
     private fun extensionFor(url: String, fallback: String): String {
         val ext = url.substringBefore('?').substringAfterLast('.', "")
@@ -977,7 +1140,6 @@ class DownloadManager(
 
     companion object {
         private const val PAGES_MANIFEST = "pages.json"
-        private const val PART_SUFFIX = ".part"
 
         /** Fixed queue width: enough to keep a slow host busy without flooding the network. */
         const val MAX_CONCURRENT_DOWNLOADS = 10

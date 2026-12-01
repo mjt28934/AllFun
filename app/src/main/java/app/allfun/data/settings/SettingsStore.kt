@@ -161,7 +161,19 @@ data class Settings(
     /** Preferred provider per title: "CATEGORY|normalised title" -> source id. */
     val preferredSources: Map<String, String> = emptyMap(),
     /** True while the user has paused the whole queue, like Komikku's pause action. */
-    val downloadQueuePaused: Boolean = false
+    val downloadQueuePaused: Boolean = false,
+    /** Set once the welcome tour has been completed or skipped. */
+    val onboardingDone: Boolean = false,
+    /** The colophon curtain that plays while the first frame is prepared. */
+    val launchAnimation: Boolean = true,
+    /** Hold downloads while the current connection is metered. */
+    val wifiOnlyDownloads: Boolean = false,
+    /** Tell the user when a chapter, episode or film has finished saving. */
+    val notifyDownloads: Boolean = true,
+    /** Persisted tree URI for downloads, or null to use app storage. */
+    val downloadTreeUri: String? = null,
+    /** Readable name of the picked folder, so Settings need not query the provider. */
+    val downloadTreeLabel: String? = null
 )
 
 class SettingsStore(private val context: Context) {
@@ -200,6 +212,12 @@ class SettingsStore(private val context: Context) {
         val repositories = stringPreferencesKey("repositories")
         val preferredSources = stringPreferencesKey("preferred_sources")
         val downloadQueuePaused = booleanPreferencesKey("download_queue_paused")
+        val onboardingDone = booleanPreferencesKey("onboarding_done")
+        val launchAnimation = booleanPreferencesKey("launch_animation")
+        val wifiOnlyDownloads = booleanPreferencesKey("wifi_only_downloads")
+        val notifyDownloads = booleanPreferencesKey("notify_downloads")
+        val downloadTreeUri = stringPreferencesKey("download_tree_uri")
+        val downloadTreeLabel = stringPreferencesKey("download_tree_label")
     }
 
     val settings: Flow<Settings> = context.dataStore.data
@@ -238,7 +256,13 @@ class SettingsStore(private val context: Context) {
                 searchHistory = parseSearchHistory(prefs[Keys.searchHistory]),
                 repositories = parseRepositories(prefs[Keys.repositories]),
                 preferredSources = parsePreferredSources(prefs[Keys.preferredSources]),
-                downloadQueuePaused = prefs[Keys.downloadQueuePaused] ?: false
+                downloadQueuePaused = prefs[Keys.downloadQueuePaused] ?: false,
+                onboardingDone = prefs[Keys.onboardingDone] ?: false,
+                launchAnimation = prefs[Keys.launchAnimation] ?: true,
+                wifiOnlyDownloads = prefs[Keys.wifiOnlyDownloads] ?: false,
+                notifyDownloads = prefs[Keys.notifyDownloads] ?: true,
+                downloadTreeUri = prefs[Keys.downloadTreeUri],
+                downloadTreeLabel = prefs[Keys.downloadTreeLabel]
             )
         }
 
@@ -363,6 +387,35 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.downloadQueuePaused] = paused }
     }
 
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.dataStore.edit { it[Keys.onboardingDone] = done }
+    }
+
+    suspend fun setLaunchAnimation(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.launchAnimation] = enabled }
+    }
+
+    suspend fun setWifiOnlyDownloads(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.wifiOnlyDownloads] = enabled }
+    }
+
+    suspend fun setNotifyDownloads(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.notifyDownloads] = enabled }
+    }
+
+    /** A null [treeUri] switches back to app storage and drops the persisted grant. */
+    suspend fun setDownloadFolder(treeUri: String?, label: String?) {
+        context.dataStore.edit { prefs ->
+            if (treeUri == null) {
+                prefs.remove(Keys.downloadTreeUri)
+                prefs.remove(Keys.downloadTreeLabel)
+            } else {
+                prefs[Keys.downloadTreeUri] = treeUri
+                prefs[Keys.downloadTreeLabel] = label.orEmpty()
+            }
+        }
+    }
+
     /** Records a completed search; newest first, no duplicates, capped at 8 entries. */
     suspend fun addSearchTerm(term: String) {
         val clean = term.trim()
@@ -438,6 +491,9 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.autoCheckUpdates] = settings.autoCheckUpdates
             prefs[Keys.notifyUpdates] = settings.notifyUpdates
             prefs[Keys.downloadQueuePaused] = settings.downloadQueuePaused
+            prefs[Keys.launchAnimation] = settings.launchAnimation
+            prefs[Keys.wifiOnlyDownloads] = settings.wifiOnlyDownloads
+            prefs[Keys.notifyDownloads] = settings.notifyDownloads
             prefs[Keys.repositories] = settings.repositories
                 .distinctBy { repo -> "${repo.kind}:${repo.url}" }
                 .joinToString("\n") { repo -> "${repo.kind.name}|${repo.url}" }

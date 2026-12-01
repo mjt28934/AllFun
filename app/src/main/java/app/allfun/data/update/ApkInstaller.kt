@@ -27,7 +27,10 @@ class ApkInstaller(private val context: Context) {
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             session.openWrite("base.apk", 0, apk.length()).use { output ->
-                apk.inputStream().use { input -> input.copyTo(output, 64 * 1024) }
+                // A larger buffer cuts the number of ParcelFileDescriptor write calls for a
+                // 60 MB APK; the copy itself is unavoidable because the installer owns its
+                // own session storage.
+                apk.inputStream().use { input -> input.copyTo(output, 512 * 1024) }
                 session.fsync(output)
             }
 

@@ -52,7 +52,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,6 +78,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.flow.map
 import app.allfun.data.AppContainer
 import app.allfun.data.content.ContentCategory
 import app.allfun.data.model.MediaKind
@@ -85,6 +88,8 @@ import app.allfun.ui.detail.DetailScreen
 import app.allfun.ui.extensions.ExtensionsScreen
 import app.allfun.ui.library.LibraryScreen
 import app.allfun.ui.library.ReadingActivityScreen
+import app.allfun.ui.onboarding.LaunchCurtain
+import app.allfun.ui.onboarding.OnboardingScreen
 import app.allfun.ui.player.PlayerScreen
 import app.allfun.ui.reader.MangaReaderScreen
 import app.allfun.ui.reader.NovelReaderScreen
@@ -161,6 +166,16 @@ private val tabs = listOf(
 )
 
 private val tabRoutes = tabs.map { it.route }.toSet()
+
+/**
+ * The launch curtain belongs to process start, not to every time the root switches away
+ * from setup. This records the decision on the first settings emission, so finishing the
+ * welcome tour does not play the colophon a second time in the same run.
+ */
+private class LaunchDecision {
+    var decided = false
+    var play = false
+}
 
 /**
  * The bottom bar is the app's one piece of permanent chrome: a full-width surface1 strip
@@ -267,8 +282,30 @@ private fun RowScope.BottomBarItem(
 
 @Composable
 fun AllFunRoot(container: AppContainer) {
-    val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
+    // A null value means DataStore has not answered yet. Rendering the default Settings in
+    // that window would flash the welcome tour for someone who finished it months ago, so
+    // the first frame is an empty page in the right colour instead. The flow is remembered
+    // so a recomposition does not restart collection and briefly reset the value to null.
+    val settingsFlow = remember(container) {
+        container.settings.settings.map<Settings, Settings?> { it }
+    }
+    val loaded by settingsFlow.collectAsStateWithLifecycle(initialValue = null)
+    val settings = loaded ?: Settings()
+    val launch = remember { LaunchDecision() }
+    if (!launch.decided && loaded != null) {
+        launch.decided = true
+        launch.play = settings.onboardingDone && settings.launchAnimation
+    }
     AllFunTheme(settings) {
+        if (loaded == null) {
+            Box(Modifier.fillMaxSize().background(AllFun.colors.bg))
+            return@AllFunTheme
+        }
+        if (!settings.onboardingDone) {
+            OnboardingScreen(container = container)
+            return@AllFunTheme
+        }
+        val showLaunch = remember { mutableStateOf(launch.play) }
         val nav = rememberNavController()
         val backStackEntry by nav.currentBackStackEntryAsState()
         val currentRoute = backStackEntry?.destination?.route
@@ -320,8 +357,9 @@ fun AllFunRoot(container: AppContainer) {
             else fadeOut(tween(Motion.FAST))
         }
 
-        Scaffold(
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showBar) {
                     AllFunBottomBar(
@@ -556,6 +594,10 @@ fun AllFunRoot(container: AppContainer) {
                         onBack = { nav.popBackStack() }
                     )
                 }
+            }
+            }
+            if (showLaunch.value) {
+                LaunchCurtain(onFinished = { showLaunch.value = false })
             }
         }
     }

@@ -1,11 +1,16 @@
 package app.allfun.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import app.allfun.BuildConfig
 import app.allfun.data.backup.BackupManager
 import app.allfun.data.content.ContentRepository
 import app.allfun.data.db.AppDatabase
 import app.allfun.data.download.DownloadManager
+import app.allfun.data.download.DownloadNotifier
+import app.allfun.data.download.DownloadStorage
 import app.allfun.data.extension.ExtensionManager
 import app.allfun.data.extension.ExtensionRepository
 import app.allfun.data.extension.NovelPluginHost
@@ -98,6 +103,12 @@ class AppContainer(context: Context) {
     /** Real offline downloads: queue, files, offline reads and Library integration. */
     val downloads: DownloadManager
 
+    /** App storage or the folder the user picked; new downloads follow this destination. */
+    val downloadStorage = DownloadStorage(app)
+
+    /** One line when a download finishes, respecting the notification setting. */
+    val downloadNotifier = DownloadNotifier(app)
+
     /** libtorrent playback for Stremio addons that only return info hashes. */
     val torrents = TorrentEngine(app)
     val torrentDownloads = TorrentDownloadEngine(app)
@@ -132,7 +143,9 @@ class AppContainer(context: Context) {
             sourceHub = sourceHub,
             torrentDownloads = torrentDownloads,
             settings = settings,
-            scope = appScope
+            scope = appScope,
+            storage = downloadStorage,
+            notifier = downloadNotifier
         )
     }
 
@@ -149,6 +162,24 @@ class AppContainer(context: Context) {
             runCatching { sourceHub.reconcileInstalledExtensions() }
 
             runCatching { downloads.restore() }
+
+            // Wi-Fi only parks the queue; a network change must wake it again without
+            // waiting for the user to open the Downloads screen.
+            runCatching {
+                app.getSystemService(ConnectivityManager::class.java)
+                    ?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            appScope.launch { downloads.kick() }
+                        }
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            capabilities: NetworkCapabilities
+                        ) {
+                            appScope.launch { downloads.kick() }
+                        }
+                    })
+            }
 
             // 0.3 removed the bundled demo content. Earlier builds seeded a manga and an
             // EPUB into the library; drop both so an upgrade does not keep titles whose

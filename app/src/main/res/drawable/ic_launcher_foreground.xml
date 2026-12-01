@@ -5,17 +5,25 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- The mark is a serif "A" set on a short imprint rule: a publisher's colophon rather
-         than another play badge. The letter is wide and splayed like an open book standing
-         on its edges, the heavy left stem and light right stem give it the high-contrast
-         serif voice the app uses for headings, and the gold foil picks up the amber accent.
-         The 1.06 scale fills the mask a little more while keeping every point inside the
-         66dp adaptive safe circle. -->
+    <!-- The mark is a serif "A" standing on a short imprint rule: a publisher's colophon
+         rather than another play badge. The letter is wide and splayed like an open book
+         standing on its edges, a heavy left stem and light right stem give it the
+         high-contrast serif voice the app uses for headings, and the gold foil picks up the
+         amber accent.
+
+         The whole mark is scaled to 0.90 so every corner stays inside the 66dp adaptive
+         safe circle; launchers that crop to a 72dp circle only ever trim empty cover. -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="1.06"
-        android:scaleY="1.06">
+        android:scaleX="0.90"
+        android:scaleY="0.90">
+        <!-- Letterpress shadow: the foil sits a hair above the cover, so the mark keeps an
+             edge even at 48dp where the gradient itself is almost invisible. -->
+        <path
+            android:fillColor="#66140C05"
+            android:fillType="nonZero"
+            android:pathData="M55.2,28.7 L35.2,74.7 L43.2,74.7 L55.2,35.7 Z M55.2,28.7 L55.2,34.7 L72.2,74.7 L75.2,74.7 Z M51.7,28.7 L50.6,32.7 L59.8,32.7 L58.7,28.7 Z M32.2,70.7 L32.2,74.7 L46.2,74.7 L46.2,70.7 Z M68.2,70.7 L68.2,74.7 L79.2,74.7 L79.2,70.7 Z M41.2,59.7 L41.2,65.2 L69.2,65.2 L69.2,59.7 Z M41.2,80.2 L41.2,82.2 L69.2,82.2 L69.2,80.2 Z" />
         <path
             android:fillType="nonZero"
             android:pathData="M54,27.5 L34,73.5 L42,73.5 L54,34.5 Z M54,27.5 L54,33.5 L71,73.5 L74,73.5 Z M50.5,27.5 L49.4,31.5 L58.6,31.5 L57.5,27.5 Z M31,69.5 L31,73.5 L45,73.5 L45,69.5 Z M67,69.5 L67,73.5 L78,73.5 L78,69.5 Z M40,58.5 L40,64 L68,64 L68,58.5 Z M40,79 L40,81 L68,81 L68,79 Z"
@@ -36,5 +44,13 @@
                 </gradient>
             </aapt:attr>
         </path>
+        <!-- Two page edges under the rule turn the colophon into a closed book seen from
+             the front; they are narrower than the rule so the silhouette stays calm. -->
+        <path
+            android:fillColor="#99C57F30"
+            android:pathData="M44,84.4 L64,84.4 L64,86 L44,86 Z" />
+        <path
+            android:fillColor="#66C57F30"
+            android:pathData="M48.5,87.6 L59.5,87.6 L59.5,89 L48.5,89 Z" />
     </group>
 </vector>

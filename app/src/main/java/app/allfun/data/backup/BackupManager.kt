@@ -72,6 +72,9 @@ data class BackupSettings(
     val rememberSearchHistory: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val notifyUpdates: Boolean = true,
+    val launchAnimation: Boolean = true,
+    val wifiOnlyDownloads: Boolean = false,
+    val notifyDownloads: Boolean = true,
     val repositories: List<BackupRepository> = emptyList()
 )
 
@@ -262,7 +265,7 @@ class BackupManager(
         val existingEpisodeKeys = episodeDao.all()
             .mapTo(HashSet()) { it.mediaId + "\u0000" + it.id }
         val validated = BackupValidation.validate(file, existingMediaIds, existingEpisodeKeys)
-        val restoredSettings = file.settings?.toSettings(validated.repositories)
+        val restoredSettings = file.settings?.toSettings(settingsStore.current(), validated.repositories)
 
         // One Room transaction: a constraint failure rolls the whole restore back
         // instead of leaving half a library behind.
@@ -315,12 +318,22 @@ class BackupManager(
         rememberSearchHistory = rememberSearchHistory,
         autoCheckUpdates = autoCheckUpdates,
         notifyUpdates = notifyUpdates,
+        launchAnimation = launchAnimation,
+        wifiOnlyDownloads = wifiOnlyDownloads,
+        notifyDownloads = notifyDownloads,
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
     )
 
-    private fun BackupSettings.toSettings(repositories: List<RepositoryConfig>): Settings {
-        val current = Settings()
-        return Settings(
+    /**
+     * Fields a backup does not carry keep their current value. The chosen downloads folder
+     * is a device-specific grant, and the welcome tour must not run again after a restore,
+     * so [current] is the starting point instead of a fresh [Settings].
+     */
+    private fun BackupSettings.toSettings(
+        current: Settings,
+        repositories: List<RepositoryConfig>
+    ): Settings {
+        return current.copy(
             readerMode = readerMode.enumOr(ReaderMode.entries, current.readerMode),
             novelFontSize = novelFontSize.coerceIn(70, 180),
             novelLineSpacing = novelLineSpacing.coerceIn(1.2f, 2.4f),
@@ -342,6 +355,9 @@ class BackupManager(
             rememberSearchHistory = rememberSearchHistory,
             autoCheckUpdates = autoCheckUpdates,
             notifyUpdates = notifyUpdates,
+            launchAnimation = launchAnimation,
+            wifiOnlyDownloads = wifiOnlyDownloads,
+            notifyDownloads = notifyDownloads,
             repositories = repositories
         )
     }

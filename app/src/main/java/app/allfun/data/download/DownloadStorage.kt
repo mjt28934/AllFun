@@ -1,0 +1,313 @@
+package app.allfun.data.download
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.documentfile.provider.DocumentFile
+import app.allfun.data.model.MediaKind
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Where new downloads are written. [Private] is the app's own external folder, which is
+ * removed with the app; [Shared] is the tree the user picked with the system folder
+ * picker, so chapters and films stay on the phone after AllFun is uninstalled.
+ *
+ * Reads do not depend on this choice: every row stores the full URI of what it wrote, so
+ * an old private download keeps working after the user switches to a shared folder.
+ */
+sealed interface DownloadBase {
+    val label: String
+
+    data class Private(val root: File) : DownloadBase {
+        override val label: String get() = "App storage"
+    }
+
+    data class Shared(val tree: Uri, override val label: String) : DownloadBase
+
+    /** The persisted folder grant is gone; do not silently write somewhere else. */
+    data object Unavailable : DownloadBase {
+        override val label: String get() = "Downloads folder unavailable"
+    }
+}
+
+/**
+ * A thin filesystem over `File` and the Storage Access Framework. Both sides speak URIs:
+ * `file://` for app storage and `content://` for a picked folder, which is also what the
+ * image loader and the video player accept without a special case.
+ *
+ * The picked folder gets one `AllFun` directory inside it, then `Movies`, `Books` and
+ * `Manga`, so nothing is scattered across a folder the user shares with other apps.
+ */
+class DownloadStorage(private val context: Context) {
+
+    private val resolver = context.contentResolver
+
+    /** App-private storage: removed with the app and needs no storage permission. */
+    val privateRoot: File =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "downloads")
+
+    private val directoryCache = ConcurrentHashMap<String, Uri>()
+
+    fun parse(raw: String?): Uri? {
+        if (raw.isNullOrBlank()) return null
+        return if (raw.contains("://")) runCatching { Uri.parse(raw) }.getOrNull()
+        else Uri.fromFile(File(raw))
+    }
+
+    /**
+     * Resolves the current destination. A persisted grant is checked every time, because
+     * the user can revoke it from Android settings and the app must not keep writing.
+     */
+    fun base(treeUri: String?, label: String?): DownloadBase {
+        val tree = treeUri?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: return DownloadBase.Private(privateRoot)
+        val granted = resolver.persistedUriPermissions.any {
+            it.uri == tree && it.isWritePermission
+        }
+        if (!granted) return DownloadBase.Unavailable
+        return DownloadBase.Shared(tree, label?.takeIf { it.isNotBlank() } ?: "Chosen folder")
+    }
+
+    /**
+     * Keeps a tree the user just picked across restarts. Android only allows this while
+     * the result of the folder picker is still fresh, so it happens immediately.
+     */
+    fun adopt(tree: Uri): Boolean = runCatching {
+        resolver.takePersistableUriPermission(
+            tree,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        true
+    }.getOrDefault(false)
+
+    fun displayName(tree: Uri): String =
+        runCatching { DocumentFile.fromTreeUri(context, tree)?.name }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: "Chosen folder"
+
+    /** Creates every missing directory in [segments] under the base's `AllFun` folder. */
+    fun createDir(base: DownloadBase, segments: List<String>): Uri? = when (base) {
+        is DownloadBase.Private -> {
+            val dir = File(base.root, segments.joinToString(File.separator)).apply { mkdirs() }
+            Uri.fromFile(dir)
+        }
+        is DownloadBase.Shared -> createSharedDir(base, segments)
+        DownloadBase.Unavailable -> null
+    }
+
+    private fun createSharedDir(base: DownloadBase.Shared, segments: List<String>): Uri? {
+        var current = DocumentFile.fromTreeUri(context, base.tree) ?: return null
+        // The key includes the tree: switching folders in Settings must not reuse a cached
+        // URI from the previous provider.
+        var path = base.tree.toString()
+        for (name in listOf("AllFun") + segments) {
+            path = "$path|$name"
+            val cached = directoryCache[path]
+            if (cached != null) {
+                current = doc(cached) ?: return null
+                continue
+            }
+            val child = current.findFile(name)
+                ?.takeIf { it.isDirectory }
+                ?: current.createDirectory(name)
+                ?: return null
+            directoryCache[path] = child.uri
+            current = child
+        }
+        return current.uri
+    }
+
+    fun createFile(dir: Uri, name: String, mime: String): Uri? = when (dir.scheme) {
+        "file" -> {
+            val parent = dir.path?.let(::File) ?: return null
+            parent.mkdirs()
+            Uri.fromFile(File(parent, name))
+        }
+        else -> {
+            val document = doc(dir) ?: return null
+            document.findFile(name)?.uri ?: document.createFile(mime, name)?.uri
+        }
+    }
+
+    fun child(dir: Uri, name: String): Uri? = when (dir.scheme) {
+        "file" -> dir.path?.let { Uri.fromFile(File(it, name)) }
+        else -> doc(dir)?.findFile(name)?.uri
+    }
+
+    /** Writes in one pass through a `name.part` document, then renames it into place. */
+    fun writeStaged(dir: Uri, name: String, mime: String, bytes: ByteArray): Uri? {
+        if (dir.scheme == "file") {
+            val parent = dir.path?.let(::File) ?: return null
+            parent.mkdirs()
+            val target = File(parent, name)
+            val part = File(parent, "$name$PART_SUFFIX")
+            part.writeBytes(bytes)
+            if (part.renameTo(target)) return Uri.fromFile(target)
+            if (target.exists()) target.delete()
+            part.copyTo(target, overwrite = true)
+            part.delete()
+            return Uri.fromFile(target)
+        }
+        val part = createFile(dir, name + PART_SUFFIX, mime) ?: return null
+        write(part, bytes)
+        val renamed = DocumentFile.fromSingleUri(context, part)?.renameTo(name) == true
+        if (renamed) return child(dir, name) ?: part
+        val target = createFile(dir, name, mime) ?: run {
+            delete(part)
+            return null
+        }
+        copy(part, target)
+        delete(part)
+        return target
+    }
+
+    fun write(uri: Uri, bytes: ByteArray) {
+        resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+            ?: throw IOException("The downloads folder refused a file.")
+    }
+
+    fun writeText(uri: Uri, text: String) = write(uri, text.toByteArray(Charsets.UTF_8))
+
+    fun openOutput(uri: Uri) =
+        resolver.openOutputStream(uri, "wt")
+            ?: throw IOException("The downloads folder refused a file.")
+
+    fun readText(uri: Uri): String? = runCatching {
+        resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+    }.getOrNull()
+
+    fun exists(uri: Uri?): Boolean {
+        if (uri == null) return false
+        return when (uri.scheme) {
+            "content" -> doc(uri)?.exists() == true
+            else -> uri.path?.let { File(it).exists() } == true
+        }
+    }
+
+    fun size(uri: Uri?): Long {
+        if (uri == null) return 0L
+        return when (uri.scheme) {
+            "content" -> {
+                val document = doc(uri)
+                if (document?.isDirectory == true) {
+                    document.listFiles().sumOf { if (it.isDirectory) size(it.uri) else it.length() }
+                } else {
+                    document?.length() ?: 0L
+                }
+            }
+            else -> {
+                val file = uri.path?.let(::File) ?: return 0L
+                if (file.isDirectory) {
+                    file.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                } else {
+                    file.length()
+                }
+            }
+        }
+    }
+
+    fun nonEmpty(uri: Uri?): Boolean = exists(uri) && size(uri) > 0L
+
+    /** Deletes a file, or a directory with everything under it. */
+    fun delete(uri: Uri?) {
+        if (uri == null) return
+        if (!owns(uri)) return
+        runCatching {
+            when (uri.scheme) {
+                "content" -> {
+                    val document = doc(uri)
+                    if (document?.isDirectory == true) {
+                        document.listFiles().forEach { delete(it.uri) }
+                    }
+                    DocumentsContract.deleteDocument(resolver, uri)
+                }
+                else -> uri.path?.let { File(it).deleteRecursively() }
+            }
+        }
+    }
+
+    /** Copies [source] into [dir], used when a torrent finishes in private staging. */
+    fun importFile(dir: Uri, name: String, mime: String, source: File): Uri? {
+        if (dir.scheme == "file" && dir.path?.let { File(it).canonicalPath } ==
+            source.parentFile?.canonicalPath
+        ) {
+            return Uri.fromFile(source)
+        }
+        val target = createFile(dir, name, mime) ?: return null
+        resolver.openOutputStream(target, "wt")?.use { output ->
+            source.inputStream().use { input -> input.copyTo(output, 512 * 1024) }
+        } ?: return null
+        return target
+    }
+
+    private fun copy(from: Uri, to: Uri) {
+        resolver.openInputStream(from)?.use { input ->
+            resolver.openOutputStream(to, "wt")?.use { output ->
+                input.copyTo(output, 256 * 1024)
+            }
+        } ?: throw IOException("Could not copy a file inside the downloads folder.")
+    }
+
+    /**
+     * A row's path is data, not a trust boundary: only documents that live under one of
+     * the folders this app has a persisted grant for may be deleted.
+     */
+    fun owns(uri: Uri): Boolean = when (uri.scheme) {
+        "file" -> {
+            val root = runCatching { privateRoot.canonicalFile }.getOrNull() ?: return false
+            val file = uri.path?.let { runCatching { File(it).canonicalFile }.getOrNull() }
+                ?: return false
+            file == root || file.path.startsWith(root.path + File.separator)
+        }
+        "content" -> {
+            val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+                ?: return false
+            resolver.persistedUriPermissions.any { permission ->
+                val tree = permission.uri
+                if (!DocumentsContract.isTreeUri(tree)) return@any false
+                val treeId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
+                    .getOrNull() ?: return@any false
+                id == treeId || id.startsWith("$treeId/")
+            }
+        }
+        else -> false
+    }
+
+    /** The path of [file] relative to app storage, for moving old downloads into a tree. */
+    fun relativeToPrivate(file: File): List<String>? {
+        val root = runCatching { privateRoot.canonicalFile }.getOrNull() ?: return null
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return null
+        if (!target.path.startsWith(root.path + File.separator)) return null
+        return target.relativeTo(root).invariantSeparatorsPath
+            .split('/')
+            .filter { it.isNotBlank() }
+    }
+
+    private fun doc(uri: Uri): DocumentFile? = runCatching {
+        if (DocumentsContract.isTreeUri(uri)) {
+            DocumentFile.fromTreeUri(context, uri)
+        } else {
+            DocumentFile.fromSingleUri(context, uri)
+        }
+    }.getOrNull()
+
+    companion object {
+        private const val PART_SUFFIX = ".part"
+
+        fun folderFor(kind: MediaKind): String = when (kind) {
+            MediaKind.MANGA -> "Manga"
+            MediaKind.NOVEL -> "Books"
+            MediaKind.MOVIE, MediaKind.SERIES -> "Movies"
+        }
+
+        fun safeName(name: String): String =
+            name.replace(Regex("""[\\/:*?"<>|]"""), "_")
+                .trim()
+                .take(60)
+                .ifBlank { "item" }
+    }
+}

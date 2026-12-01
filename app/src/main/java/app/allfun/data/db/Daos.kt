@@ -380,6 +380,20 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE status IN ('FAILED', 'CANCELED')")
     suspend fun deleteFailedOrCanceled()
 
+    /** Parks freshly queued rows while Wi-Fi only is on and the connection is metered. */
+    @Query(
+        "UPDATE downloads SET status = 'WAITING', note = 'Waiting for Wi-Fi' " +
+            "WHERE status = 'QUEUED' AND (note IS NULL OR note != 'Paused')"
+    )
+    suspend fun markWaitingForWifi()
+
+    /** Returns rows parked for Wi-Fi to the queue once a usable network is back. */
+    @Query(
+        "UPDATE downloads SET status = 'QUEUED', note = NULL " +
+            "WHERE status = 'WAITING' AND note = 'Waiting for Wi-Fi'"
+    )
+    suspend fun requeueWifiRows()
+
     // Whole-queue and whole-title actions are single statements so the queue visibly
     // changes in one frame instead of row by row.
     // Individually paused rows stay WAITING with their own marker, so resuming the whole

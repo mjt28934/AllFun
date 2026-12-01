@@ -42,7 +42,8 @@ class UpdateNotifier(private val context: Context) {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(app.allfun.R.drawable.ic_stat_allfun)
+            .setColor(ContextCompat.getColor(context, app.allfun.R.color.brand_primary))
             .setContentTitle("AllFun ${release.versionName} is available")
             .setContentText("Open AllFun → Settings → App Updates to install it.")
             .setStyle(NotificationCompat.BigTextStyle().bigText(

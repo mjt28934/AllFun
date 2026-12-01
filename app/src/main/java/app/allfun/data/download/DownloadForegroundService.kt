@@ -88,7 +88,8 @@ class DownloadForegroundService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(app.allfun.R.drawable.ic_stat_allfun)
+            .setColor(androidx.core.content.ContextCompat.getColor(this, app.allfun.R.color.brand_primary))
             .setContentTitle("AllFun downloads")
             .setContentText(label)
             .setContentIntent(openApp)

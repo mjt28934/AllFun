@@ -145,6 +145,59 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---- Downloads --------------------------------------------------------------------
 
+    fun setWifiOnlyDownloads(enabled: Boolean) = launchSettings { setWifiOnlyDownloads(enabled) }
+
+    fun setNotifyDownloads(enabled: Boolean) = launchSettings { setNotifyDownloads(enabled) }
+
+    fun setLaunchAnimation(enabled: Boolean) = launchSettings { setLaunchAnimation(enabled) }
+
+    /** Shows the welcome tour again; Settings is reachable, so nothing is lost. */
+    fun replayOnboarding() = launchSettings { setOnboardingDone(false) }
+
+    /** Persists the tree the system picker returned and starts writing new files there. */
+    fun setDownloadFolder(uri: Uri) {
+        viewModelScope.launch {
+            if (!container.downloadStorage.adopt(uri)) {
+                _messages.tryEmit(
+                    "AllFun could not keep access to that folder. Choose another one."
+                )
+                return@launch
+            }
+            val label = withContext(Dispatchers.IO) {
+                container.downloadStorage.displayName(uri)
+            }
+            container.settings.setDownloadFolder(uri.toString(), label)
+            _messages.tryEmit("New downloads will be saved in $label.")
+        }
+    }
+
+    fun useAppStorage() {
+        viewModelScope.launch {
+            container.settings.setDownloadFolder(null, null)
+            _messages.tryEmit("New downloads will use AllFun's private app storage.")
+        }
+    }
+
+    /** Copies completed app-storage downloads into the chosen folder, one row at a time. */
+    fun moveCompletedDownloads() {
+        if (_busy.value != null) return
+        _busy.value = "Moving downloads"
+        viewModelScope.launch {
+            val (count, bytes) = withContext(Dispatchers.IO) {
+                container.downloads.moveCompletedToSelectedFolder()
+            }
+            refreshStorage()
+            _messages.tryEmit(
+                when {
+                    count == 0 -> "There were no completed downloads in app storage to move."
+                    else -> "Moved $count download" + (if (count == 1) "" else "s") +
+                        ", ${formatBytes(bytes)}. The queue now points at the new folder."
+                }
+            )
+            _busy.value = null
+        }
+    }
+
     // ---- Storage ----------------------------------------------------------------------
 
     fun refreshStorage() {

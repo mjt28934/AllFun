@@ -1,6 +1,8 @@
 package app.allfun.ui.settings
 
 import android.net.Uri
+import android.os.Build
+import android.Manifest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -107,6 +109,7 @@ import app.allfun.ui.components.Overline
 import app.allfun.ui.components.SearchField
 import app.allfun.ui.components.SettingsGroup
 import app.allfun.ui.components.SettingsRow
+import app.allfun.ui.components.rememberDownloadFolderPicker
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
@@ -127,6 +130,7 @@ private enum class SettingsPage(val label: String) {
     LIBRARY("Library"),
     READING("Reading"),
     PLAYBACK("Playback"),
+    DOWNLOADS("Downloads"),
     STORAGE("Storage"),
     NETWORK("Network"),
     BACKUP("Backup"),
@@ -175,6 +179,10 @@ fun SettingsScreen(
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) pendingImport = uri }
+    val folderPicker = rememberDownloadFolderPicker { uri -> vm.setDownloadFolder(uri) }
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     BackHandler(enabled = page != null) { page = null }
 
@@ -192,7 +200,6 @@ fun SettingsScreen(
                 onOpenPage = { page = it },
                 onManageExtensions = onManageExtensions,
                 onOpenUpdates = onOpenUpdates,
-                onOpenDownloads = onOpenDownloads,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -210,6 +217,13 @@ fun SettingsScreen(
                 onExport = { exportLauncher.launch(suggestedName) },
                 onImport = {
                     importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                },
+                onPickFolder = folderPicker,
+                onOpenDownloads = onOpenDownloads,
+                onRequestNotifications = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 },
                 modifier = Modifier
                     .fillMaxSize()
@@ -261,11 +275,10 @@ private fun SettingsHub(
     onOpenPage: (SettingsPage) -> Unit,
     onManageExtensions: () -> Unit,
     onOpenUpdates: () -> Unit,
-    onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val entries = settingsEntries(settings, onManageExtensions, onOpenUpdates, onOpenDownloads)
+    val entries = settingsEntries(settings, onManageExtensions, onOpenUpdates)
     val needle = query.trim().lowercase(Locale.ROOT)
     val visible = entries.filter { entry ->
         needle.isBlank() ||
@@ -362,8 +375,7 @@ private fun SettingsEntryRow(
 private fun settingsEntries(
     settings: Settings,
     onManageExtensions: () -> Unit,
-    onOpenUpdates: () -> Unit,
-    onOpenDownloads: () -> Unit
+    onOpenUpdates: () -> Unit
 ): List<SettingsEntry> = listOf(
     SettingsEntry(
         title = "Appearance",
@@ -404,11 +416,13 @@ private fun settingsEntries(
     ),
     SettingsEntry(
         title = "Downloads",
-        subtitle = "Queue, retries and offline storage",
+        subtitle = (settings.downloadTreeLabel ?: "App storage") + " · " +
+            (if (settings.wifiOnlyDownloads) "Wi-Fi only" else "Any connection"),
         icon = Icons.Outlined.Download,
-        value = "10 at a time",
-        action = onOpenDownloads,
-        keywords = "offline download queue storage chapters parallel"
+        value = "Open",
+        page = SettingsPage.DOWNLOADS,
+        keywords = "offline download queue storage folder sd card notifications wifi data " +
+            "chapters parallel"
     ),
     SettingsEntry(
         title = "Extensions",
@@ -471,6 +485,9 @@ private fun SettingsPageContent(
     onBack: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onPickFolder: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onRequestNotifications: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val uriHandler = LocalUriHandler.current
@@ -805,6 +822,132 @@ private fun SettingsPageContent(
                 }
             }
 
+            SettingsPage.DOWNLOADS -> item {
+                Column {
+                    val picked = settings.downloadTreeUri != null
+                    SettingsSection("Download folder") {
+                        Overline("Destination")
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = settings.downloadTreeLabel ?: "App storage",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = AllFun.colors.textPrimary
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (picked) {
+                                "New files go into an AllFun folder inside this one, sorted " +
+                                    "into Manga, Books and Movies. They stay after AllFun is " +
+                                    "uninstalled and do not appear in the gallery."
+                            } else {
+                                "AllFun's private downloads folder. It needs no storage " +
+                                    "permission and is removed when AllFun is uninstalled."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AllFunButton(
+                                text = if (picked) "Change folder" else "Choose folder",
+                                onClick = onPickFolder,
+                                variant = AllFunButtonVariant.SECONDARY,
+                                enabled = busy == null
+                            )
+                            if (picked) {
+                                AllFunButton(
+                                    text = "Use app storage",
+                                    onClick = vm::useAppStorage,
+                                    variant = AllFunButtonVariant.TEXT
+                                )
+                            }
+                        }
+                        if (picked) {
+                            Spacer(Modifier.height(10.dp))
+                            AllFunButton(
+                                text = "Move completed downloads here",
+                                onClick = { storageAction = "move" },
+                                variant = AllFunButtonVariant.SECONDARY,
+                                enabled = busy == null
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = "Copies finished chapters, books and films from app " +
+                                    "storage into the chosen folder, then points the queue at " +
+                                    "the copies. Nothing is downloaded again.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AllFun.colors.textSecondary
+                            )
+                        }
+                    }
+                    SettingsSection("Connections") {
+                        SwitchRow(
+                            title = "Wi-Fi only",
+                            subtitle = "Hold queued downloads on mobile data and resume when " +
+                                "Wi-Fi is back",
+                            checked = settings.wifiOnlyDownloads,
+                            onChange = vm::setWifiOnlyDownloads
+                        )
+                    }
+                    SettingsSection("Notifications") {
+                        SwitchRow(
+                            title = "Finished downloads",
+                            subtitle = "One quiet line when a chapter, episode or film is saved",
+                            checked = settings.notifyDownloads,
+                            onChange = { enabled ->
+                                vm.setNotifyDownloads(enabled)
+                                if (enabled) onRequestNotifications()
+                            }
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Android can still block AllFun notifications. If the line " +
+                                "never appears, allow notifications for AllFun in system settings.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                    SettingsSection("Queue") {
+                        AllFunButton(
+                            text = "Open download queue",
+                            onClick = onOpenDownloads,
+                            variant = AllFunButtonVariant.SECONDARY,
+                            icon = Icons.Outlined.Download
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Up to 10 files are fetched at once; pages inside one " +
+                                "chapter use several connections. A finished title stays " +
+                                "readable without a connection.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                    SettingsSection("Welcome") {
+                        SwitchRow(
+                            title = "Play the launch animation",
+                            subtitle = "Shows the AllFun colophon while the first screen is prepared",
+                            checked = settings.launchAnimation,
+                            onChange = vm::setLaunchAnimation
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        AllFunButton(
+                            text = "Replay the welcome tour",
+                            onClick = vm::replayOnboarding,
+                            variant = AllFunButtonVariant.SECONDARY,
+                            icon = Icons.Outlined.Restore
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Opens the three setup steps again: appearance, download " +
+                                "folder and notifications. Nothing in your library changes.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
+                }
+            }
+
             SettingsPage.STORAGE -> item {
                 SettingsSection("Storage") {
                     val stats = storage
@@ -1060,6 +1203,18 @@ private fun SettingsPageContent(
             onConfirm = {
                 storageAction = null
                 vm.removeStalePartials()
+            },
+            onDismiss = { storageAction = null }
+        )
+        "move" -> AllFunDialog(
+            title = "Move completed downloads?",
+            message = "Finished chapters, books and films in app storage are copied into the " +
+                "chosen folder, and the queue is pointed at the copies. Keep AllFun open " +
+                "until this finishes; large films take a while.",
+            confirmLabel = "Move files",
+            onConfirm = {
+                storageAction = null
+                vm.moveCompletedDownloads()
             },
             onDismiss = { storageAction = null }
         )
