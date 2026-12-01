@@ -43,8 +43,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.13.2-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.13.2-release.apk.sha256
+(Get-FileHash .\AllFun-0.13.5-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.13.5-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -58,8 +58,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **117 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast and paged chapter-end tests |
-| APK metadata | `app.allfun`, `versionCode 1302`, `versionName 0.13.2`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **118 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests |
+| APK metadata | `app.allfun`, `versionCode 1305`, `versionName 0.13.5`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -73,12 +73,15 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.13.0 verification | `:app:testDebugUnitTest` (113 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests, verified the signed APK and published it; emulator runtime verification was not available |
 | 0.13.1 verification | `:app:testDebugUnitTest` (115 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; emulator runtime verification was not available |
 | 0.13.2 verification | `:app:testDebugUnitTest` (117 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
+| 0.13.5 verification | `:app:testDebugUnitTest` (118 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
 | Catalogue-only addons | An addon declaring `resources: ["catalog"]` (Streaming Catalogs shape) renders its shelf, and its titles open with metadata from Cinemeta instead of failing with "returned a web page"; no `meta` request is sent to an addon that does not declare it |
 | Category screens | Movies, Books and Manga render one vertical adaptive grid (no horizontal shelves or separate "see all" screen); a provider identity row and provider issues sit above the grid; the chip row offers Popular, Latest, A-Z and By source; the header shows title/source/issue counts; filters, favorites and load-more stay in place |
-| Reader chrome | Manga vertical mode keeps the bars hidden while scrolling and toggles them only on a real tap (180 ms grace after a scroll); the novel reader reports taps from inside the document and ignores taps that stop a scroll |
+| Reader chrome | Manga vertical mode keeps the bars hidden while scrolling and toggles them only on a real tap (180 ms grace after a scroll); the novel reader reports taps from inside the document and ignores taps that stop a scroll; paged novels snap to whole pages and report Page X of Y |
+| Immersive screens | The player and both readers hide the status and navigation bars; a swipe from an edge reveals them for a moment, and leaving restores them |
+| App icon | Warm cloth-bound adaptive icon with a gold-foil serif colophon and imprint rule; matching monochrome layer for themed icons; the splash uses the same warm page-black |
 | Detail pages | Open on the tap frame from a catalogue stub and enrich metadata, sources and episodes in the background; no blocking spinner, and a title with no `meta` provider keeps its stub |
 | Download queue order | Persisted `queueOrder` survives restart; newest chapter first on enqueue; move item/title to top or bottom and the sort menu rewrite the same order |
 | Unified content layer | Three categories are built from every enabled source of the matching kind: staged arrival, round-robin shelves, title dedupe with provider merging, per-request timeouts and a feed budget, provider state reporting with Retry and diagnostics, pagination, global search grouped by category, and a remembered preferred source per title |
@@ -98,9 +101,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Appearance now also has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → download with progress → SHA-256 + package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.13.1](https://github.com/mjt28934/AllFun/releases/tag/v0.13.1) - `AllFun-0.13.1-release.apk`, 62,382,199 bytes, SHA-256 `07e4f82f63b74b2d45dfd6cfe41eb471e358c32791a3e60e2d903e54154f8ad9` |
-| Current release | [v0.13.2](https://github.com/mjt28934/AllFun/releases/tag/v0.13.2) - `AllFun-0.13.2-release.apk`, 62,382,203 bytes, SHA-256 `2b4945e877c499ed2af72ea1ea7a2195f29cbdeb8979b929804c7dc25c936f61` |
-| Version | `0.13.2` (versionCode 1302) |
+| Previous release | [v0.13.2](https://github.com/mjt28934/AllFun/releases/tag/v0.13.2) - `AllFun-0.13.2-release.apk`, 62,382,203 bytes, SHA-256 `2b4945e877c499ed2af72ea1ea7a2195f29cbdeb8979b929804c7dc25c936f61` |
+| Current release | [v0.13.5](https://github.com/mjt28934/AllFun/releases/tag/v0.13.5) - `AllFun-0.13.5-release.apk`; size and SHA-256 are recorded from the published `.sha256` asset |
+| Version | `0.13.5` (versionCode 1305) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
