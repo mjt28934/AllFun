@@ -73,6 +73,33 @@ class DownloadsQueueTest {
     }
 
     @Test
+    fun `whole queue pause parks queued and running rows but keeps saved and individual pauses`() {
+        val rows = listOf(
+            row("running", status = DownloadStatus.RUNNING, order = 1),
+            row("queued", status = DownloadStatus.QUEUED, order = 2),
+            // A row the user paused on its own must not become a global pause.
+            row("individual", status = DownloadStatus.WAITING, note = "Paused", order = 3),
+            row("saved", status = DownloadStatus.COMPLETED, order = 4)
+        )
+        // pauseActive() is one UPDATE for QUEUED/RUNNING rows.
+        val afterPause = rows.map {
+            if (it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED) {
+                it.copy(status = DownloadStatus.QUEUED, note = "Paused")
+            } else {
+                it
+            }
+        }
+
+        val state = DownloadsUiState(rows = afterPause, paused = true)
+
+        assertEquals(3, state.pausedCount)
+        assertEquals(3, state.activeCount)
+        assertTrue(state.paused)
+        assertEquals(1, state.completed.size)
+        assertTrue(state.rows.first { it.key == "individual" }.isPaused)
+    }
+
+    @Test
     fun `groups follow the first queued item and keep one title together`() {
         val state = DownloadsUiState(
             rows = listOf(

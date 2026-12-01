@@ -343,6 +343,12 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE mediaId = :mediaId AND unitId = :unitId")
     suspend fun one(mediaId: String, unitId: String): DownloadEntity?
 
+    @Query("SELECT * FROM downloads WHERE key = :key")
+    suspend fun byKey(key: String): DownloadEntity?
+
+    @Query("SELECT * FROM downloads WHERE key IN (:keys)")
+    suspend fun byKeys(keys: List<String>): List<DownloadEntity>
+
     @Query("SELECT * FROM downloads WHERE status IN ('QUEUED', 'WAITING', 'RUNNING') ORDER BY queueOrder, createdAt")
     suspend fun active(): List<DownloadEntity>
 
@@ -370,6 +376,55 @@ interface DownloadDao {
 
     @Query("DELETE FROM downloads WHERE status IN ('COMPLETED', 'FAILED', 'CANCELED')")
     suspend fun clearFinished()
+
+    @Query("DELETE FROM downloads WHERE status IN ('FAILED', 'CANCELED')")
+    suspend fun deleteFailedOrCanceled()
+
+    // Whole-queue and whole-title actions are single statements so the queue visibly
+    // changes in one frame instead of row by row.
+    // Individually paused rows stay WAITING with their own marker, so resuming the whole
+    // queue does not quietly restart something the user parked on purpose.
+    @Query(
+        "UPDATE downloads SET status = 'QUEUED', note = 'Paused', error = NULL, " +
+            "completedAt = NULL WHERE status IN ('QUEUED', 'RUNNING')"
+    )
+    suspend fun pauseActive()
+
+    @Query(
+        "UPDATE downloads SET status = 'WAITING', note = 'Paused', error = NULL, " +
+            "completedAt = NULL WHERE key IN (:keys) " +
+            "AND status IN ('QUEUED', 'WAITING', 'RUNNING')"
+    )
+    suspend fun pauseKeys(keys: List<String>)
+
+    @Query(
+        "UPDATE downloads SET status = 'CANCELED', progress = 0, downloadedBytes = 0, " +
+            "totalBytes = 0, path = NULL, error = NULL, note = 'Cancelled', " +
+            "completedAt = NULL WHERE key IN (:keys)"
+    )
+    suspend fun cancelKeys(keys: List<String>)
+
+    @Query(
+        "UPDATE downloads SET status = 'CANCELED', progress = 0, downloadedBytes = 0, " +
+            "totalBytes = 0, path = NULL, error = NULL, note = 'Cancelled', " +
+            "completedAt = NULL WHERE status IN ('QUEUED', 'WAITING', 'RUNNING')"
+    )
+    suspend fun cancelActive()
+
+    @Query(
+        "UPDATE downloads SET status = 'QUEUED', error = NULL, note = NULL, " +
+            "completedAt = NULL WHERE key IN (:keys) AND status != 'COMPLETED'"
+    )
+    suspend fun resumeKeys(keys: List<String>)
+
+    @Query(
+        "UPDATE downloads SET status = 'QUEUED', error = NULL, note = NULL, " +
+            "completedAt = NULL WHERE status = 'FAILED'"
+    )
+    suspend fun retryFailed()
+
+    @Query("UPDATE downloads SET note = NULL WHERE status = 'QUEUED' AND note = 'Paused'")
+    suspend fun clearPausedNotes()
 
     @Query("SELECT COUNT(*) FROM downloads WHERE status IN ('QUEUED', 'WAITING', 'RUNNING')")
     suspend fun activeCount(): Int

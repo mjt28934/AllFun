@@ -23,19 +23,32 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Queue orderings offered by the Downloads screen. Like Komikku, choosing one really
@@ -81,6 +94,21 @@ class DownloadManager(
 
     private val running = ConcurrentHashMap<String, Job>()
     private val pumpLock = Mutex()
+
+    /**
+     * Each worker run owns a token. Pause/cancel removes the token before it touches the
+     * row, so a worker blocked in a socket read cannot write "RUNNING" over the state the
+     * user just asked for when its read finally returns.
+     */
+    private val runTokens = ConcurrentHashMap<String, Long>()
+    private val tokenSeq = AtomicLong()
+    private val stateLock = Mutex()
+
+    /** Calls blocked on a video body, cancelled the moment the queue is paused. */
+    private val activeCalls = ConcurrentHashMap<String, Call>()
+
+    /** Bounded page fan-out: one chapter uses several connections, the queue stays polite. */
+    private val pagePermits = Semaphore(MAX_PARALLEL_PAGE_FETCHES)
 
     /** Serialises queue reordering so two quick menu taps cannot interleave writes. */
     private val orderLock = Mutex()
@@ -245,59 +273,18 @@ class DownloadManager(
     /** Stops the whole queue; queued rows keep their place and partial files. */
     suspend fun pauseAll() {
         settings.setDownloadQueuePaused(true)
-        dao.active()
-            .filter { running.containsKey(it.key) || it.status == DownloadStatus.RUNNING }
-            .forEach { row ->
-                running.remove(row.key)?.cancelAndJoin()
-                val current = dao.one(row.mediaId, row.unitId) ?: row
-                dao.update(
-                    key = row.key,
-                    status = DownloadStatus.QUEUED,
-                    progress = current.progress,
-                    bytes = current.downloadedBytes,
-                    total = current.totalBytes,
-                    path = current.path,
-                    error = null,
-                    note = "Paused",
-                    completedAt = null
-                )
-            }
+        // Token removal and cancellation happen first and never wait for a socket read.
+        // The row update is one statement, so the list changes in a single frame.
+        stopRuns(dao.active().map { it.key })
+        dao.pauseActive()
     }
 
     /** Resumes the queue and retries rows that failed, like Komikku's start action. */
     suspend fun startAll() {
         settings.setDownloadQueuePaused(false)
-        dao.all()
-            .filter { it.status == DownloadStatus.FAILED }
-            .forEach { row ->
-                dao.update(
-                    key = row.key,
-                    status = DownloadStatus.QUEUED,
-                    progress = row.progress,
-                    bytes = row.downloadedBytes,
-                    total = row.totalBytes,
-                    path = row.path,
-                    error = null,
-                    note = null,
-                    completedAt = null
-                )
-            }
+        dao.retryFailed()
         // Clear the paused marker so the rows stopped by the pause action really restart.
-        dao.active()
-            .filter { it.status == DownloadStatus.QUEUED && it.note == "Paused" }
-            .forEach { row ->
-                dao.update(
-                    key = row.key,
-                    status = DownloadStatus.QUEUED,
-                    progress = row.progress,
-                    bytes = row.downloadedBytes,
-                    total = row.totalBytes,
-                    path = row.path,
-                    error = null,
-                    note = null,
-                    completedAt = null
-                )
-            }
+        dao.clearPausedNotes()
         if (dao.active().any { it.note != "Paused" }) startDownloadService()
         pump()
     }
@@ -305,69 +292,57 @@ class DownloadManager(
     /**
      * Cancels everything still queued and deletes its partial files. Completed downloads
      * stay: they are real files on disk and the Library's offline filter depends on them.
+     *
+     * Rows change state before any file is touched. Deleting a title with hundreds of
+     * pages used to block the action behind `cancelAndJoin`; now the queue empties at once
+     * and the cleanup runs on the IO dispatcher.
      */
     suspend fun clearQueue(): Int {
         val active = dao.active()
-        active.forEach { cancel(it.key) }
-        dao.all()
-            .filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }
-            .forEach { dao.delete(it.key) }
+        val stale = dao.all().filter {
+            it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
+        }
+        if (active.isEmpty() && stale.isEmpty()) return 0
+        if (active.isNotEmpty()) stopRuns(active.map { it.key })
+        dao.cancelActive()
+        dao.deleteFailedOrCanceled()
+        // Failed and cancelled rows were cleared from the list too, so their leftover
+        // partial files go with them instead of becoming orphans on disk.
+        deleteFilesAsync(active + stale)
         return active.size
     }
 
-    suspend fun cancel(key: String) {
-        // Wait for the worker to really stop, so its last progress write cannot land after
-        // the CANCELED status and leave a row that looks active forever.
-        running.remove(key)?.cancelAndJoin()
-        val row = dao.all().firstOrNull { it.key == key } ?: return
-        deleteFiles(row)
-        if (row.kind.isVideo) {
-            StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
-        }
-        dao.update(
-            key = key,
-            status = DownloadStatus.CANCELED,
-            progress = 0,
-            bytes = 0,
-            total = 0,
-            path = null,
-            error = null,
-            note = "Cancelled",
-            completedAt = null
-        )
+    suspend fun cancel(key: String) = cancelAll(listOf(key))
+
+    /** Cancels a whole title's active rows in one database write, then cleans up files. */
+    suspend fun cancelAll(keys: List<String>) {
+        if (keys.isEmpty()) return
+        val rows = dao.byKeys(keys).filter { it.status.isActive }
+        if (rows.isEmpty()) return
+        stopRuns(rows.map { it.key })
+        dao.cancelKeys(rows.map { it.key })
+        deleteFilesAsync(rows)
+        // The cancelled workers freed queue slots; hand them to waiting rows.
+        pump()
     }
 
-    suspend fun pause(key: String) {
-        running.remove(key)?.cancelAndJoin()
-        val row = dao.all().firstOrNull { it.key == key } ?: return
-        if (row.status != DownloadStatus.RUNNING && row.status != DownloadStatus.QUEUED) return
-        dao.update(
-            key = key,
-            status = DownloadStatus.WAITING,
-            progress = row.progress,
-            bytes = row.downloadedBytes,
-            total = row.totalBytes,
-            path = row.path,
-            error = null,
-            note = "Paused",
-            completedAt = null
-        )
+    suspend fun pause(key: String) = pauseKeys(listOf(key))
+
+    /** Pauses a whole title's rows in one database write. */
+    suspend fun pauseKeys(keys: List<String>) {
+        if (keys.isEmpty()) return
+        stopRuns(keys)
+        dao.pauseKeys(keys)
+        // Paused rows no longer hold a slot; let the rest of the queue use it.
+        pump()
     }
 
-    suspend fun resume(key: String) {
-        val row = dao.all().firstOrNull { it.key == key } ?: return
-        if (row.status == DownloadStatus.COMPLETED) return
-        dao.update(
-            key = key,
-            status = DownloadStatus.QUEUED,
-            progress = row.progress,
-            bytes = row.downloadedBytes,
-            total = row.totalBytes,
-            path = row.path,
-            error = null,
-            note = null,
-            completedAt = null
-        )
+    suspend fun resume(key: String) = resumeAll(listOf(key))
+
+    /** Resumes a whole title's rows in one write. */
+    suspend fun resumeAll(keys: List<String>) {
+        if (keys.isEmpty()) return
+        dao.resumeKeys(keys)
         startDownloadService()
         pump()
     }
@@ -376,23 +351,21 @@ class DownloadManager(
 
     /** Removes the row and any files it owns. Confirmation is the caller's job. */
     suspend fun remove(key: String) {
-        running.remove(key)?.cancelAndJoin()
-        val row = dao.all().firstOrNull { it.key == key } ?: return
-        deleteFiles(row)
-        if (row.kind.isVideo) {
-            StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
-        }
+        stopRuns(listOf(key))
+        val row = dao.byKey(key) ?: return
+        // Drop the row first so it leaves the screen immediately; file deletion follows.
         dao.delete(key)
+        deleteFilesAsync(listOf(row))
+        pump()
     }
 
     suspend fun clearFinished() {
-        dao.all().filter { it.status == DownloadStatus.COMPLETED ||
+        val finished = dao.all().filter { it.status == DownloadStatus.COMPLETED ||
             it.status == DownloadStatus.FAILED ||
             it.status == DownloadStatus.CANCELED }
-            .forEach { row ->
-                deleteFiles(row)
-                dao.delete(row.key)
-            }
+        if (finished.isEmpty()) return
+        dao.clearFinished()
+        deleteFilesAsync(finished)
     }
 
     /** All owned download bytes on disk, including partial files and staged torrent pieces. */
@@ -513,21 +486,74 @@ class DownloadManager(
                 }
                 .take(capacity)
                 .forEach { row ->
+                    val token = tokenSeq.incrementAndGet()
+                    runTokens[row.key] = token
                     // Start lazily so the job is in the map before it can possibly finish.
                     // Without this, a fast failure could complete before the assignment and
                     // leave a dead job counted against the concurrency limit forever.
-                    val job = scope.launch(start = CoroutineStart.LAZY) { run(row) }
+                    val job = scope.launch(start = CoroutineStart.LAZY) { run(row, token) }
                     running[row.key] = job
                     job.invokeOnCompletion {
-                        running.remove(row.key)
-                        // A finished worker frees a slot. Re-pumping here is what keeps a
-                        // queue of more than `MAX_CONCURRENT_DOWNLOADS` rows moving; before,
-                        // only enqueue/network events called pump(), so later rows never
-                        // started.
-                        scope.launch { pump() }
+                        // Only the run that still owns the key may release it; a pause and
+                        // an immediate resume can put a new job under the same key.
+                        if (running.remove(row.key, job)) {
+                            runTokens.remove(row.key, token)
+                            // A finished worker frees a slot. Re-pumping here is what keeps
+                            // a queue of more than `MAX_CONCURRENT_DOWNLOADS` rows moving.
+                            scope.launch { pump() }
+                        }
                     }
                     job.start()
                 }
+        }
+    }
+
+    /**
+     * Removes the run token and cancels the worker without joining it. Joining used to make
+     * "pause all" wait for every blocked socket read; the token makes the worker's late
+     * writes harmless instead.
+     */
+    private suspend fun stopRuns(keys: Collection<String>) {
+        if (keys.isEmpty()) return
+        stateLock.withLock {
+            keys.forEach { key ->
+                runTokens.remove(key)
+                activeCalls.remove(key)?.cancel()
+                running.remove(key)?.cancel()
+            }
+        }
+    }
+
+    /** Deletes a cancelled batch's files off the main thread, after its rows are gone. */
+    private fun deleteFilesAsync(rows: List<DownloadEntity>) {
+        if (rows.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            // The user can re-queue the same chapter before cleanup finishes. A live row
+            // (or a worker holding its token) may already be writing that folder again,
+            // so those paths are left alone instead of wiping fresh progress.
+            val live = runCatching { dao.byKeys(rows.map { it.key }) }
+                .getOrDefault(emptyList())
+                .associateBy { it.key }
+            rows.forEach { row ->
+                if (runTokens.containsKey(row.key)) return@forEach
+                if (live[row.key]?.status?.isActive == true) return@forEach
+                deleteFiles(row)
+                if (row.kind.isVideo) {
+                    StorageInspector.ownedPath(root, row.path)
+                        ?.let { torrentDownloads.discardPartial(it) }
+                }
+            }
+        }
+    }
+
+    /** Runs a row write only while this worker still owns the row. */
+    private suspend fun writeIfCurrent(
+        key: String,
+        token: Long,
+        write: suspend () -> Unit
+    ) {
+        stateLock.withLock {
+            if (runTokens[key] == token) write()
         }
     }
 
@@ -540,75 +566,106 @@ class DownloadManager(
         }
     }
 
-    private suspend fun run(row: DownloadEntity) {
+    private suspend fun run(row: DownloadEntity, token: Long) {
+        // A pause can land between pump() choosing this row and the job starting.
+        if (!isCurrent(row.key, token)) return
+        if (settings.current().downloadQueuePaused) return
         val media = mediaDao.byId(row.mediaId)
         if (media == null) {
-            fail(row, "This title is no longer in the library.")
+            fail(row, token, "This title is no longer in the library.")
             return
         }
         val episode = episodeDao.one(row.mediaId, row.unitId)
         if (episode == null) {
-            fail(row, "That chapter or episode no longer exists.")
+            fail(row, token, "That chapter or episode no longer exists.")
             return
         }
         val source = sourceHub.sourceFor(media.sourceId)
         if (source == null) {
-            fail(row, "Install the extension that provides this title to download it.")
+            fail(row, token, "Install the extension that provides this title to download it.")
             return
         }
-        markRunning(row)
+        markRunning(row, token)
         try {
             when (row.kind) {
-                MediaKind.MANGA -> downloadManga(row, media.sourceKey, episode, source)
-                MediaKind.NOVEL -> downloadNovel(row, media.sourceKey, episode, source)
+                MediaKind.MANGA -> downloadManga(row, media.sourceKey, episode, source, token)
+                MediaKind.NOVEL -> downloadNovel(row, media.sourceKey, episode, source, token)
                 MediaKind.MOVIE, MediaKind.SERIES ->
-                    downloadVideo(row, media.sourceKey, episode, source)
+                    downloadVideo(row, media.sourceKey, episode, source, token)
             }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            fail(row, error.userMessage("this download"))
+            fail(row, token, error.userMessage("this download"))
         }
     }
+
+    private fun isCurrent(key: String, token: Long): Boolean = runTokens[key] == token
 
     private suspend fun downloadManga(
         row: DownloadEntity,
         sourceKey: String,
         episode: app.allfun.data.db.EpisodeEntity,
-        source: app.allfun.data.source.MediaSource
+        source: app.allfun.data.source.MediaSource,
+        token: Long
     ) {
         val pages = source.pages(sourceKey, episode.sourceUnitId ?: episode.id)
         if (pages.isEmpty()) throw IOException("This provider returned no pages for that chapter.")
         val directory = File(root, safe(row.mediaTitle) + "/" + safe(row.unitTitle))
         directory.mkdirs()
-        val names = mutableListOf<String>()
-        var done = 0
-        var bytes = 0L
-        pages.forEachIndexed { index, url ->
-            val name = "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
-            val target = File(directory, name)
-            // Reuse a page already written by an interrupted run; only fetch what is missing.
-            if (!target.isFile || target.length() == 0L) {
-                val data = fetchBytes(url)
-                target.writeBytes(data)
-            }
-            names += name
-            bytes += target.length()
-            done++
-            publish(row, (done * 100) / pages.size, done, bytes, directory.path)
+        // A cancelled run can leave a half-written staging file; it is never a page.
+        directory.listFiles()
+            ?.filter { it.name.endsWith(PART_SUFFIX) }
+            ?.forEach { runCatching { it.delete() } }
+
+        val names = arrayOfNulls<String>(pages.size)
+        val done = AtomicInteger(0)
+        val bytes = AtomicLong(0L)
+        // A single chapter used to fetch one page at a time. A few connections per chapter
+        // make a 60-page chapter finish in a fraction of the time; the shared permit pool
+        // keeps ten active chapters from opening hundreds of sockets at once.
+        val publishEvery = (pages.size / 20).coerceAtLeast(1)
+        coroutineScope {
+            pages.mapIndexed { index, url ->
+                async {
+                    val name = "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
+                    val target = File(directory, name)
+                    // Reuse a page already written by an interrupted run; only fetch missing.
+                    if (!target.isFile || target.length() == 0L) {
+                        writePage(target, fetchBytes(url))
+                    }
+                    names[index] = name
+                    val finished = done.incrementAndGet()
+                    val total = bytes.addAndGet(target.length())
+                    if (finished == pages.size || finished % publishEvery == 0) {
+                        publish(
+                            row,
+                            token,
+                            (finished * 100) / pages.size,
+                            finished,
+                            total,
+                            directory.path
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+        val ordered = names.mapIndexed { index, name ->
+            name ?: throw IOException("Page ${index + 1} did not download.")
         }
         val manifest = File(directory, PAGES_MANIFEST)
         manifest.writeText(
-            buildJsonArray { names.forEach { add(it) } }.toString()
+            buildJsonArray { ordered.forEach { add(it) } }.toString()
         )
-        complete(row, directory.path, bytes)
+        complete(row, token, directory.path, bytes.get())
     }
 
     private suspend fun downloadNovel(
         row: DownloadEntity,
         sourceKey: String,
         episode: app.allfun.data.db.EpisodeEntity,
-        source: app.allfun.data.source.MediaSource
+        source: app.allfun.data.source.MediaSource,
+        token: Long
     ) {
         val body = source.chapterBody(sourceKey, episode.sourceUnitId ?: episode.id)
         val text = body ?: source.chapterText(sourceKey, episode.sourceUnitId ?: episode.id)
@@ -622,14 +679,15 @@ class DownloadManager(
             .split(Regex("\n\\s*\n"))
             .joinToString("\n") { "<p>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</p>" }
         file.writeText(html)
-        complete(row, file.path, file.length())
+        complete(row, token, file.path, file.length())
     }
 
     private suspend fun downloadVideo(
         row: DownloadEntity,
         sourceKey: String,
         episode: app.allfun.data.db.EpisodeEntity,
-        source: app.allfun.data.source.MediaSource
+        source: app.allfun.data.source.MediaSource,
+        token: Long
     ) {
         val streams = sourceHub.streamsFor(
             originSourceId = source.id,
@@ -658,10 +716,11 @@ class DownloadManager(
             val base = File(directory, safe(row.unitTitle))
             // Persist the stable destination before metadata lookup; a pause during peer
             // discovery must still know which retained piece directory belongs to this row.
-            publish(row, row.progress, 100, row.downloadedBytes, base.path)
+            publish(row, token, row.progress, 100, row.downloadedBytes, base.path)
             val downloaded = torrentDownloads.download(stream.torrent, base) { progress ->
                 publish(
                     row,
+                    token,
                     progress.percent,
                     0,
                     progress.bytes,
@@ -669,7 +728,7 @@ class DownloadManager(
                     progress.total
                 )
             }
-            complete(row, downloaded.path, downloaded.length())
+            complete(row, token, downloaded.path, downloaded.length())
             return
         }
         if (!stream.url.startsWith("http://", true) && !stream.url.startsWith("https://", true)) {
@@ -690,29 +749,54 @@ class DownloadManager(
                 .url(stream.url)
                 .apply { stream.headers.forEach { (key, value) -> header(key, value) } }
                 .build()
-            http.client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("HTTP ${response.code} while downloading this file")
-                }
-                val body = response.body ?: throw IOException("The provider sent an empty file")
-                val total = body.contentLength()
-                val input = body.byteStream()
-                target.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    var written = 0L
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        val percent = if (total > 0) ((written * 100) / total).toInt() else -1
-                        publish(row, percent, 100, written, target.path, total)
+            val call = http.client.newCall(request)
+            // stopRuns() cancels this call, so a pause does not wait for the next read.
+            activeCalls[row.key] = call
+            try {
+                withContext(Dispatchers.IO) {
+                    call.execute().use { response ->
+                        if (!response.isSuccessful) {
+                            throw IOException("HTTP ${response.code} while downloading this file")
+                        }
+                        val body = response.body
+                        val total = body.contentLength()
+                        val input = body.byteStream()
+                        target.outputStream().use { output ->
+                            val buffer = ByteArray(256 * 1024)
+                            var written = 0L
+                            var lastPercent = -2
+                            var lastPublishAt = 0L
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                written += read
+                                val percent =
+                                    if (total > 0) ((written * 100) / total).toInt() else -1
+                                val now = System.currentTimeMillis()
+                                // A database write per 64 KB was itself slowing the file
+                                // down; report when the percentage moves, or twice a second
+                                // when the server sent no length.
+                                val due = if (percent >= 0) {
+                                    percent != lastPercent
+                                } else {
+                                    now - lastPublishAt >= PROGRESS_INTERVAL_MS
+                                }
+                                if (due) {
+                                    publish(row, token, percent, 100, written, target.path, total)
+                                    lastPercent = percent
+                                    lastPublishAt = now
+                                }
+                            }
+                        }
                     }
                 }
+            } finally {
+                activeCalls.remove(row.key, call)
             }
         }
         if (target.length() <= 0) throw IOException("The downloaded file is empty")
-        complete(row, target.path, target.length())
+        complete(row, token, target.path, target.length())
     }
 
     // ------------------------------------------------------------------- helpers
@@ -736,84 +820,134 @@ class DownloadManager(
         }
     }
 
+    /**
+     * Fetches one page through OkHttp's asynchronous queue, so cancelling the coroutine
+     * also aborts the socket instead of waiting for the body to finish. The permit is held
+     * per attempt, not across the retry backoff, so a slow host cannot park the pool.
+     */
     private suspend fun fetchBytes(url: String): ByteArray = retryTransfer {
+        pagePermits.withPermit { fetchPageOnce(url) }
+    }
+
+    private suspend fun fetchPageOnce(url: String): ByteArray {
         val builder = okhttp3.Request.Builder()
             .url(url)
             .header("User-Agent", HostServices.userAgent)
         ImageHeaders.forUrl(url).forEach { (key, value) -> builder.header(key, value) }
-        http.client.newCall(builder.build()).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code} while downloading a page")
-            }
-            response.body?.bytes() ?: throw IOException("Empty page response")
+        val call = http.client.newCall(builder.build())
+        return suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.use {
+                        try {
+                            if (!it.isSuccessful) {
+                                throw IOException("HTTP ${it.code} while downloading a page")
+                            }
+                            val bytes = it.body.bytes()
+                            if (continuation.isActive) continuation.resume(bytes)
+                        } catch (t: Throwable) {
+                            if (continuation.isActive) continuation.resumeWithException(t)
+                        }
+                    }
+                }
+            })
         }
     }
 
-    private suspend fun markRunning(row: DownloadEntity) {
-        dao.update(
-            key = row.key,
-            status = DownloadStatus.RUNNING,
-            progress = row.progress,
-            bytes = row.downloadedBytes,
-            total = row.totalBytes,
-            path = row.path,
-            error = null,
-            note = null,
-            completedAt = null
-        )
+    /** Writes a page through a staging file so cancellation never leaves a fake page. */
+    private fun writePage(target: File, data: ByteArray) {
+        val staging = File(target.parentFile, target.name + PART_SUFFIX)
+        staging.writeBytes(data)
+        if (!staging.renameTo(target)) {
+            staging.copyTo(target, overwrite = true)
+            staging.delete()
+        }
+    }
+
+    private suspend fun markRunning(row: DownloadEntity, token: Long) {
+        writeIfCurrent(row.key, token) {
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.RUNNING,
+                progress = row.progress,
+                bytes = row.downloadedBytes,
+                total = row.totalBytes,
+                path = row.path,
+                error = null,
+                note = null,
+                completedAt = null
+            )
+        }
     }
 
     private suspend fun publish(
         row: DownloadEntity,
+        token: Long,
         progress: Int,
         @Suppress("UNUSED_PARAMETER") steps: Int,
         bytes: Long,
         path: String?,
         total: Long = 0
     ) {
-        dao.update(
-            key = row.key,
-            status = DownloadStatus.RUNNING,
-            progress = progress,
-            bytes = bytes,
-            total = total,
-            path = path,
-            error = null,
-            note = null,
-            completedAt = null
-        )
+        writeIfCurrent(row.key, token) {
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.RUNNING,
+                progress = progress,
+                bytes = bytes,
+                total = total,
+                path = path,
+                error = null,
+                note = null,
+                completedAt = null
+            )
+        }
     }
 
-    private suspend fun complete(row: DownloadEntity, path: String, bytes: Long) {
+    private suspend fun complete(
+        row: DownloadEntity,
+        token: Long,
+        path: String,
+        bytes: Long
+    ) {
         val now = System.currentTimeMillis()
-        dao.update(
-            key = row.key,
-            status = DownloadStatus.COMPLETED,
-            progress = 100,
-            bytes = bytes,
-            total = bytes,
-            path = path,
-            error = null,
-            note = null,
-            completedAt = now
-        )
-        // A completed download is part of the user's collection; the Library filter reads
-        // the downloads table, and inLibrary keeps the title visible everywhere else too.
-        mediaDao.setInLibrary(row.mediaId, true, now)
+        writeIfCurrent(row.key, token) {
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.COMPLETED,
+                progress = 100,
+                bytes = bytes,
+                total = bytes,
+                path = path,
+                error = null,
+                note = null,
+                completedAt = now
+            )
+            // A completed download is part of the user's collection; the Library filter
+            // reads the downloads table, and inLibrary keeps the title visible elsewhere.
+            mediaDao.setInLibrary(row.mediaId, true, now)
+        }
     }
 
-    private suspend fun fail(row: DownloadEntity, message: String) {
-        dao.update(
-            key = row.key,
-            status = DownloadStatus.FAILED,
-            progress = row.progress,
-            bytes = row.downloadedBytes,
-            total = row.totalBytes,
-            path = row.path,
-            error = message,
-            note = null,
-            completedAt = null
-        )
+    private suspend fun fail(row: DownloadEntity, token: Long, message: String) {
+        writeIfCurrent(row.key, token) {
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.FAILED,
+                progress = row.progress,
+                bytes = row.downloadedBytes,
+                total = row.totalBytes,
+                path = row.path,
+                error = message,
+                note = null,
+                completedAt = null
+            )
+        }
     }
 
     private fun deleteFiles(row: DownloadEntity) {
@@ -843,9 +977,16 @@ class DownloadManager(
 
     companion object {
         private const val PAGES_MANIFEST = "pages.json"
+        private const val PART_SUFFIX = ".part"
 
         /** Fixed queue width: enough to keep a slow host busy without flooding the network. */
         const val MAX_CONCURRENT_DOWNLOADS = 10
+
+        /** One chapter uses a few connections; the pool caps the whole queue. */
+        private const val MAX_PARALLEL_PAGE_FETCHES = 12
+
+        /** How often a file with no Content-Length reports progress. */
+        private const val PROGRESS_INTERVAL_MS = 500L
 
         /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
         private const val MAX_RETRIES = 3

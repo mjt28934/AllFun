@@ -233,7 +233,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
             _messages.send("Nothing in that group is running.")
             return@launch
         }
-        active.forEach { container.downloads.pause(it.key) }
+        container.downloads.pauseKeys(active.map { it.key })
         _messages.send("Paused ${active.size} ${if (active.size == 1) "download" else "downloads"}.")
     }
 
@@ -250,7 +250,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
             _messages.send("Nothing in that group is paused.")
             return@launch
         }
-        resumable.forEach { container.downloads.resume(it.key) }
+        container.downloads.resumeAll(resumable.map { it.key })
         _messages.send("Queued ${resumable.size} ${if (resumable.size == 1) "download" else "downloads"}.")
     }
 
@@ -260,7 +260,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
             _messages.send("Nothing in that group is active.")
             return@launch
         }
-        active.forEach { container.downloads.cancel(it.key) }
+        container.downloads.cancelAll(active.map { it.key })
         _messages.send("Cancelled ${active.size} ${if (active.size == 1) "download" else "downloads"}.")
     }
 
