@@ -37,4 +37,15 @@ internal object PreferredSources {
             .filter { it.key.contains('|') && it.key.isNotBlank() && it.value.isNotBlank() }
             .distinctBy { it.key }
             .joinToString("\n") { entry -> "${entry.key}|${entry.value}" }
+
+    /**
+     * Merges a restored map into the choices already on the device.
+     *
+     * An empty [restored] map is what a backup written before this preference was carried
+     * in backups looks like, so it means "the file has no opinion" and must leave [current]
+     * alone. Otherwise restoring a backup would look like a deliberate reset and throw away
+     * every per-title choice on the device.
+     */
+    fun restored(current: Map<String, String>, restored: Map<String, String>): Map<String, String> =
+        if (restored.isEmpty()) current else current + restored
 }

@@ -22,6 +22,7 @@ import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.PlaybackSpeed
+import app.allfun.data.settings.PreferredSources
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryConfig
@@ -61,7 +62,9 @@ data class BackupSettings(
     val novelLineSpacing: Float = 1.72f,
     val novelTheme: String = NovelTheme.DARK.name,
     val novelPaged: Boolean = false,
-    val dynamicColor: Boolean = true,
+    // Matches Settings.dynamicColor, which is off by default. A backup written before this
+    // field existed must not silently switch dynamic colour on when it is restored.
+    val dynamicColor: Boolean = false,
     val themeMode: String = ThemeMode.DARK.name,
     val amoledBlack: Boolean = false,
     val accent: String = AccentPalette.AMBER.name,
@@ -88,6 +91,12 @@ data class BackupSettings(
     val launchAnimation: Boolean = true,
     val wifiOnlyDownloads: Boolean = false,
     val notifyDownloads: Boolean = true,
+    /**
+     * `category|titleKey` to source id, the same map the settings store keeps. Carried so
+     * a restore does not throw away the provider chosen for each title. Optional so a
+     * backup from before this field restores as "no explicit choices", not as an error.
+     */
+    val preferredSources: Map<String, String> = emptyMap(),
     val repositories: List<BackupRepository> = emptyList()
 )
 
@@ -342,6 +351,7 @@ class BackupManager(
         launchAnimation = launchAnimation,
         wifiOnlyDownloads = wifiOnlyDownloads,
         notifyDownloads = notifyDownloads,
+        preferredSources = preferredSources,
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
     )
 
@@ -387,6 +397,12 @@ class BackupManager(
             launchAnimation = launchAnimation,
             wifiOnlyDownloads = wifiOnlyDownloads,
             notifyDownloads = notifyDownloads,
+            // An older backup has no map at all, so an empty one means "this file made no
+            // choices" and must not clear the ones already on the device.
+            preferredSources = PreferredSources.restored(
+                current.preferredSources,
+                preferredSources
+            ),
             repositories = repositories
         )
     }

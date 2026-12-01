@@ -53,4 +53,25 @@ class PreferredSourcesTest {
     fun emptyMapEncodesToEmptyString() {
         assertEquals("", PreferredSources.encode(emptyMap()))
     }
+
+    @Test
+    fun aBackupWithNoChoicesLeavesTheDevicesOwnChoicesAlone() {
+        val current = mapOf("MOVIES|dune" to "stremio-a")
+
+        // A backup written before this preference was included decodes to an empty map.
+        assertEquals(current, PreferredSources.restored(current, emptyMap()))
+    }
+
+    @Test
+    fun aBackupWithChoicesRestoresThemOverTheCurrentOnes() {
+        val current = mapOf("MOVIES|dune" to "stremio-a", "MANGA|berserk" to "komikku-c")
+        val restored = mapOf("MOVIES|dune" to "stremio-b", "BOOKS|emma" to "lnreader-d")
+
+        val actual = PreferredSources.restored(current, restored)
+
+        // The file wins for titles it names, and a title only this device knew about stays.
+        assertEquals("stremio-b", actual["MOVIES|dune"])
+        assertEquals("lnreader-d", actual["BOOKS|emma"])
+        assertEquals("komikku-c", actual["MANGA|berserk"])
+    }
 }

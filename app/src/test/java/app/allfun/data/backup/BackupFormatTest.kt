@@ -15,7 +15,6 @@ import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.SeekStep
 import app.allfun.data.settings.VideoFit
-
 class BackupFormatTest {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -123,5 +122,30 @@ class BackupFormatTest {
         assertTrue(actual.readerKeepScreenOn)
         assertTrue(actual.autoPlayNext)
         assertEquals(SeekStep.TEN.name, actual.seekStep)
+        // Settings.dynamicColor is off by default, so a file written before the field
+        // existed has to restore as "off" rather than switching the feature on.
+        assertFalse(actual.dynamicColor)
+    }
+
+    @Test
+    fun preferredSourcesSurviveJsonRoundTrip() {
+        val expected = BackupSettings(
+            preferredSources = mapOf(
+                "MOVIES|one piece" to "stremio-a",
+                "BOOKS|dune" to "lnreader-b"
+            )
+        )
+
+        val actual = json.decodeFromString<BackupSettings>(json.encodeToString(expected))
+
+        assertEquals(expected.preferredSources, actual.preferredSources)
+    }
+
+    @Test
+    fun olderSettingsWithoutPreferredSourcesHaveAnEmptyMap() {
+        val actual = json.decodeFromString<BackupSettings>("{}")
+
+        // Empty is the signal the importer uses to keep the device's own choices.
+        assertTrue(actual.preferredSources.isEmpty())
     }
 }

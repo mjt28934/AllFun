@@ -155,6 +155,7 @@ fun SettingsScreen(
     val storage by vm.storage.collectAsStateWithLifecycle()
     val storageReport by vm.storageReport.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
+    val approvedHosts by vm.approvedHosts.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -206,6 +207,7 @@ fun SettingsScreen(
                 storage = storage,
                 storageReport = storageReport,
                 busy = busy,
+                approvedHosts = approvedHosts,
                 onBack = { page = null },
                 onExport = { exportLauncher.launch(suggestedName) },
                 onImport = {
@@ -468,6 +470,7 @@ private fun SettingsPageContent(
     storage: SettingsViewModel.StorageStats?,
     storageReport: app.allfun.data.download.StorageReport?,
     busy: String?,
+    approvedHosts: List<String>,
     onBack: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
@@ -924,12 +927,42 @@ private fun SettingsPageContent(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "AllFun requires HTTPS. Plain HTTP is refused for remote " +
-                            "servers; only loopback and the Android emulator host may use it. " +
-                            "Enable HTTPS on a LAN Jellyfin or Stremio server before adding it.",
+                        text = "HTTPS is always allowed. Plain HTTP is refused for every host " +
+                            "unless you ticked \"use unencrypted HTTP\" while adding that server, " +
+                            "so a LAN Jellyfin or Stremio server can work without a certificate. " +
+                            "The same rule applies to extension traffic and to every redirect.",
                         style = MaterialTheme.typography.bodySmall,
                         color = AllFun.colors.danger
                     )
+                    if (approvedHosts.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        SettingLabel("Hosts allowed over plain HTTP")
+                        approvedHosts.forEach { host ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = host,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = AllFun.colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                AllFunButton(
+                                    text = "Block",
+                                    onClick = { vm.revokeCleartext(host) },
+                                    variant = AllFunButtonVariant.SECONDARY
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Blocking a host does not remove the source. Add it again over " +
+                                "HTTPS, or allow plain HTTP once more when you next add it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     AllFunButton(
                         text = "Test repository connection",

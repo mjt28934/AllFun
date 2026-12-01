@@ -1,5 +1,7 @@
 package app.allfun.data.net
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -41,5 +43,27 @@ class NetworkPolicyTest {
         assertNull(policy.rejection("http://media.local:8096/"))
         assertNotNull(policy.rejection("http://other.local:8096/"))
         assertNotNull(policy.rejection("http://media.local.evil.test/"))
+    }
+
+    @Test
+    fun revokingAnApprovalLocksTheHostAgain() {
+        policy.approveCleartext("media.local")
+        assertNull(policy.rejection("http://media.local:8096/"))
+
+        policy.revokeCleartext("media.local")
+
+        assertNotNull(policy.rejection("http://media.local:8096/"))
+        assertFalse("media.local" in policy.approvedHosts())
+        // HTTPS for that host is never affected by the approval system.
+        assertNull(policy.rejection("https://media.local:8920/"))
+    }
+
+    @Test
+    fun approvedHostsOnlyListsExplicitApprovals() {
+        // Loopback works without an approval, so it must not appear in a list the user
+        // is meant to be able to clear.
+        policy.approveCleartext("media.local")
+
+        assertEquals(listOf("media.local"), policy.approvedHosts().toList())
     }
 }

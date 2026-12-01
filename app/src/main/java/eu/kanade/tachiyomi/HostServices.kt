@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi
 
 import android.content.Context
+import app.allfun.data.net.NetworkPolicy
 import eu.kanade.tachiyomi.network.NetworkHelper
 
 /**
@@ -25,12 +26,20 @@ object HostServices {
         get() = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
             "Chrome/120.0.0.0 Mobile Safari/537.36 AllFun/$versionName"
 
-    fun install(context: Context, versionCode: Int, versionName: String) {
+    fun install(
+        context: Context,
+        versionCode: Int,
+        versionName: String,
+        policy: NetworkPolicy? = null
+    ) {
         val app = context.applicationContext
         appContext = app
         this.versionCode = versionCode
         this.versionName = versionName
-        networkHelper = NetworkHelper(app)
+        // The policy is passed in so extension traffic obeys the same cleartext rules as
+        // the rest of the app. Leaving it out (tests, tooling) keeps the client unguarded
+        // rather than failing to construct.
+        networkHelper = NetworkHelper(app, policy)
         // Populate Injekt before any extension class can touch it.
         (app as? android.app.Application)?.let { ExtensionDi.install(it, networkHelper.client) }
     }

@@ -60,7 +60,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **129 tests pass** - includes network policy, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and backup appearance round-trips |
+| `:app:testDebugUnitTest` | **138 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
 | APK metadata | `app.allfun`, `versionCode 1401`, `versionName 0.14.1`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
@@ -78,7 +78,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.13.5 verification | `:app:testDebugUnitTest` (118 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.13.6 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1306/0.13.6) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.14.0 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1400/0.14.0) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
-| 0.14.1 verification | `:app:testDebugUnitTest` (129 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1401/0.14.1) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
+| 0.14.1 verification | `:app:testDebugUnitTest` (138 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1401/0.14.1) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -273,7 +273,7 @@ Settings has eleven sections, and every control writes a real preference that th
 | Extensions | Links to the Extensions screen and a summary of how providers feed the categories |
 | Downloads | The grouped download queue: persisted order, sort, move item/title, per-title and per-item actions, progress, global pause/resume, retries with backoff, cancel/remove, storage use; any network, ten at a time |
 | Storage | Cache/extension/database sizes, per-title download usage, orphan and stale-partial cleanup with confirmation, refresh |
-| Network | Timeouts, a real repository connection test, and the default-deny HTTPS policy for sources and redirects |
+| Network | Timeouts, a real repository connection test, the default-deny HTTPS policy for sources, redirects and extension traffic, and a list of hosts the user allowed over plain HTTP with a Block action for each |
 | App Updates | GitHub Releases check, download and install |
 | Backup | JSON export/restore through the system file picker |
 | About | Version, what the source layer runs, built-in repositories, unsupported features |

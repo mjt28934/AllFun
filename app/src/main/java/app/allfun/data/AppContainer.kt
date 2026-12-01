@@ -116,7 +116,12 @@ class AppContainer(context: Context) {
     init {
         // Extensions link against the eu.kanade.tachiyomi.* API implemented by this app,
         // so the host services must exist before any extension class is instantiated.
-        HostServices.install(app, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+        HostServices.install(
+            app,
+            BuildConfig.VERSION_CODE,
+            BuildConfig.VERSION_NAME,
+            policy = networkPolicy
+        )
         extensions = ExtensionManager(app)
         novelHost = NovelPluginHost(app, http)
         sourceHub = SourceHub(

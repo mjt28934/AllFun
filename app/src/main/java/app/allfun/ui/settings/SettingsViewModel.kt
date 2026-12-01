@@ -71,11 +71,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val _busy = MutableStateFlow<String?>(null)
     val busy = _busy.asStateFlow()
 
+    /**
+     * Hosts the user allowed plain HTTP for. Shown in the Network page so an approval
+     * made once while adding a server can be taken back; the policy offers no other way
+     * to undo it short of clearing app data.
+     */
+    private val _approvedHosts = MutableStateFlow<List<String>>(emptyList())
+    val approvedHosts = _approvedHosts.asStateFlow()
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages = _messages.asSharedFlow()
 
     init {
         refreshStorage()
+        refreshApprovedHosts()
     }
 
     // ---- Appearance -------------------------------------------------------------------
@@ -224,6 +233,20 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     // ---- Network ----------------------------------------------------------------------
+
+    private fun refreshApprovedHosts() {
+        _approvedHosts.value = container.networkPolicy.approvedHosts().sorted()
+    }
+
+    /**
+     * Takes back an approval granted while adding a server. Only the host's plain-HTTP
+     * permission is affected; a source already installed keeps working over HTTPS.
+     */
+    fun revokeCleartext(host: String) {
+        container.networkPolicy.revokeCleartext(host)
+        refreshApprovedHosts()
+        _messages.tryEmit("Plain HTTP is no longer allowed for $host.")
+    }
 
     fun testConnection() {
         if (_busy.value != null) return
