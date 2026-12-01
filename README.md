@@ -45,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.14.1-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.14.1-release.apk.sha256
+(Get-FileHash .\AllFun-0.14.2-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.14.2-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -61,7 +61,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
 | `:app:testDebugUnitTest` | **138 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
-| APK metadata | `app.allfun`, `versionCode 1401`, `versionName 0.14.1`, v2 signature, `CN=AllFun` |
+| APK metadata | `app.allfun`, `versionCode 1402`, `versionName 0.14.2`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -79,6 +79,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.13.6 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1306/0.13.6) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.14.0 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1400/0.14.0) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.14.1 verification | `:app:testDebugUnitTest` (138 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1401/0.14.1) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
+| 0.14.2 verification | `:app:testDebugUnitTest` (138 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1402/0.14.2) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -106,9 +107,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads opens the queue directly and the destination folder is picked during first-run setup; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.14.0](https://github.com/mjt28934/AllFun/releases/tag/v0.14.0) - `AllFun-0.14.0-release.apk`, 62,431,370 bytes, SHA-256 `18b58dfb49c25816b92e6a4686e6716d4b30c8507ca20bb9316e1de32154decd` |
-| Current release | [v0.14.1](https://github.com/mjt28934/AllFun/releases/tag/v0.14.1) - `AllFun-0.14.1-release.apk`, 62,431,326 bytes, SHA-256 `520486e9883685b346722f330d2fdabfc9c6cc6674f48e52e1229683e5320110` |
-| Version | `0.14.1` (versionCode 1401) |
+| Previous release | [v0.14.1](https://github.com/mjt28934/AllFun/releases/tag/v0.14.1) - `AllFun-0.14.1-release.apk`, 62,431,326 bytes, SHA-256 `520486e9883685b346722f330d2fdabfc9c6cc6674f48e52e1229683e5320110` |
+| Current release | [v0.14.2](https://github.com/mjt28934/AllFun/releases/tag/v0.14.2) - `AllFun-0.14.2-release.apk`, size and SHA-256 published on the release page |
+| Version | `0.14.2` (versionCode 1402) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
