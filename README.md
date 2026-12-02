@@ -45,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.14.2-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.14.2-release.apk.sha256
+(Get-FileHash .\AllFun-0.15.0-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.15.0-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -60,8 +60,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **138 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, migration chain, quote anchoring, stream ranking, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
-| APK metadata | `app.allfun`, `versionCode 1402`, `versionName 0.14.2`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **169 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, picker-folder document handling, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
+| APK metadata | `app.allfun`, `versionCode 1500`, `versionName 0.15.0`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -80,6 +80,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.14.0 verification | `:app:testDebugUnitTest` (121 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1400/0.14.0) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.14.1 verification | `:app:testDebugUnitTest` (138 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1401/0.14.1) and v2 signer verified; the release workflow repeated the unit tests and published the signed APK; emulator runtime verification was not available |
 | 0.14.2 verification | `:app:testDebugUnitTest` (138 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1402/0.14.2) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
+| 0.15.0 verification | `:app:testDebugUnitTest` (169 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1500/0.15.0) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -108,8 +109,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.14.1](https://github.com/mjt28934/AllFun/releases/tag/v0.14.1) - `AllFun-0.14.1-release.apk`, 62,431,326 bytes, SHA-256 `520486e9883685b346722f330d2fdabfc9c6cc6674f48e52e1229683e5320110` |
-| Current release | [v0.14.2](https://github.com/mjt28934/AllFun/releases/tag/v0.14.2) - `AllFun-0.14.2-release.apk`, 62,431,326 bytes, SHA-256 `7cf692d9ebbc44ba6d31e53482519dd1aaa233121c354f672db2adbf9fb4a633` |
-| Version | `0.14.2` (versionCode 1402) |
+| Current release | [v0.15.0](https://github.com/mjt28934/AllFun/releases/tag/v0.15.0) - `AllFun-0.15.0-release.apk`, size and SHA-256 published on the release page |
+| Version | `0.15.0` (versionCode 1500) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -145,8 +146,8 @@ same small contract, and the UI never knows which kind it is talking to.
 
 | Source | Type | What it does |
 |---|---|---|
-| **Jellyfin** | video | Username/password login, catalogue, show episodes, direct-play stream with token header. |
-| **Stremio addon** | video | Manifest/catalog/meta/stream/subtitles protocol. Catalog `extra` capabilities are honoured (search only where declared, `skip` as an item offset), `proxyHeaders` become player headers, inline or resource subtitles become a track. Direct HTTP results play immediately; `infoHash`/magnet results play through a libtorrent session. Stream-only addons (Torrentio and similar) are installed, queried for every title, and kept out of the catalogue feeds. |
+| **Jellyfin** | video | Username/password login, catalogue, show episodes, direct-play stream with token header, and a server-side re-encode as a second option when the device cannot decode the file. |
+| **Stremio addon** | video | Manifest/catalog/meta/stream/subtitles protocol. Catalog `extra` capabilities are honoured (search only where declared, `skip` as an item offset), `proxyHeaders` become player headers, and every subtitle entry becomes a selectable track with its language. Direct HTTP results play immediately; `infoHash`/magnet results play through a libtorrent session. Stream-only addons (Torrentio and similar) are installed, queried for every title, and kept out of the catalogue feeds. |
 | **Manga extension (.apk)** | manga | A real Tachiyomi/Mihon/Komikku extension APK. Its `CatalogueSource` is driven through AllFun's own `eu.kanade.tachiyomi.*` host classes: browse, search, details, chapter list and page images. |
 | **Novel plugin (.js)** | novel | A real LNReader plugin. It runs in an offscreen `WebView` with bundled `cheerio`/`dayjs`/`htmlparser2`, a CommonJS `require` shim for `@libs/*`, an OkHttp-backed `fetch` bridge and a synchronous `storage` that mirrors to SharedPreferences. Chapter HTML is sanitised (scripts, inline handlers and `javascript:` links removed, relative links made absolute) before rendering. |
 
@@ -222,7 +223,8 @@ busy label, and failures leave the previous installation untouched.
   line spacing, Dark/Sepia/Light themes and vertical or paged layout apply in the reader.
   Save chapter positions, selected passages and private notes; reopen or delete them later.
   The chapter picker is searchable.
-- **Player** — Media3/ExoPlayer, resume where you stopped, live subtitle on/off, next
+- **Player** — Media3/ExoPlayer, resume where you stopped, a subtitle language picker with
+  Off, an audio track picker, next
   episode, periodic progress saves and guidance buttons on failure. Direct HTTP playback
   runs in a media session service, so it continues when the app is backgrounded; the
   notification, lock screen and Bluetooth controls work, audio focus and headphone unplug
@@ -242,9 +244,12 @@ busy label, and failures leave the previous installation untouched.
 Downloads are real files owned by AllFun, not bookmarks:
 
 - **Manga** — every page is saved as a numbered image plus a `pages.json` manifest in
-  `files/downloads/<title>/<chapter>/`.
+  `Manga/<title>/<chapter>/` inside the folder chosen in first-run setup, or in app storage.
+  A page is written to a temporary file and renamed into place, so an interrupted chapter
+  never leaves a half-written page that looks whole.
 - **Novels** — the chapter HTML is saved and rendered by the same sanitiser as the live text.
-- **Video** — direct HTTP files are streamed to disk with byte progress. HLS and DASH
+- **Video** — direct HTTP files are streamed to disk with byte progress, and the stream is
+  chosen by resolution rather than first-come. HLS and DASH
   manifests (`.m3u8`, `.mpd`) are refused with a plain explanation instead of a fake entry.
   Torrent-only releases download through a dedicated libtorrent session, select one video
   file, retain pieces when paused, and resume from those pieces. Removing the queue item
@@ -270,7 +275,7 @@ Settings has eleven sections, and every control writes a real preference that th
 | Appearance | System/Dark/Light, Material You colours, library grid/list and sort |
 | Accessibility | Reduce motion (all non-essential animation), plus a statement of the app's font-scaling and touch-target behaviour |
 | Reading | Manga layout, fit, page order, novel text size, line spacing and theme |
-| Playback | Resume position, subtitle tracks |
+| Playback | Resume position, subtitle language and turning subtitles off, both remembered for the next episode |
 | Extensions | Links to the Extensions screen and a summary of how providers feed the categories |
 | Downloads | The grouped download queue: persisted order, sort, move item/title, per-title and per-item actions, progress, global pause/resume, retries with backoff, cancel/remove, storage use; any network, ten at a time |
 | Storage | Cache/extension/database sizes, per-title download usage, orphan and stale-partial cleanup with confirmation, refresh |
@@ -491,10 +496,16 @@ Versions are semantic, and the tag is the single source of truth:
 | `v0.13.0` | `0.13.0` | `1300` |
 | `v0.13.1` | `0.13.1` | `1301` |
 | `v0.13.2` | `0.13.2` | `1302` |
+| `v0.13.5` | `0.13.5` | `1305` |
+| `v0.13.6` | `0.13.6` | `1306` |
+| `v0.14.0` | `0.14.0` | `1400` |
+| `v0.14.1` | `0.14.1` | `1401` |
+| `v0.14.2` | `0.14.2` | `1402` |
+| `v0.15.0` | `0.15.0` | `1500` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.13.2` / `1302`.
+never disagree with its release. Local builds fall back to `0.15.0` / `1500`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
@@ -531,7 +542,7 @@ endpoint keeps pointing at the previous version. Fix the cause, move the tag (or
 and tag the fixed commit), and push again; the workflow replaces its own draft. A version
 that has already been published is never overwritten: bump the patch number instead.
 
-Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.7.1.md` is
+Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.15.0.md` is
 this release). If that file has no install heading, the workflow appends a short install
 block with the asset names and the in-app path.
 
@@ -615,6 +626,7 @@ verifies, checksums, drafts, verifies the draft, publishes, and confirms the res
 | Build prints `R8: An error occurred when parsing kotlin metadata` | R8 in AGP 8.7 is older than Kotlin 2.2. It is a warning, not a failure; the build continues. |
 | A source answers with `Content-Encoding: zstd` and the app stops | Fixed in 0.5.0 by keeping `com.squareup.zstd.**` in `proguard-rules.pro`; R8 had stripped the JNI compressor that OkHttp 5 needs. |
 | Local build cannot reach `dl.google.com` | The Aliyun Google mirror in `settings.gradle.kts` is already a fallback after `google()`. |
+| A chapter or film download fails with "the downloads folder refused" | The picked folder rejected the write. Choose it again in Settings → Downloads, or switch to app storage. Before 0.15.0 the same failure was reported as a network problem and every manga page in a picked folder failed. |
 | A torrent stays at `Buffering torrent 0%` and then fails | The infohash has no reachable peers, or the addon returned a stale hash. Use **Choose another stream** to pick another release; the message and **Technical details** name the libtorrent error. |
 | A torrent download is slow or stays queued | Torrent downloads need reachable peers and enough free storage. The queue keeps partial pieces when paused; try another release if the torrent has no peers. |
 
