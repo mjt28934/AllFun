@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Notification small icons are drawn from the alpha channel only, so this is the
-     colophon reduced to a solid white silhouette at the 24dp notification size. -->
+     colophon reduced to a solid white silhouette at the 24dp notification size.
+
+     This is the same geometry as ic_launcher_foreground mapped into a 24dp viewport, not a
+     separate drawing. The status bar keeps only the middle 18 of the 24dp for the glyph, so
+     the mark is scaled to 0.32 and centred on 12,12 rather than filling the box: drawn edge
+     to edge it would be clipped on the top and bottom rows. It ends up 13.8 wide by 19.5
+     tall, which is the proportion the other notification icons use. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -9,5 +15,5 @@
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="nonZero"
-        android:pathData="M12,4.2 L5.6,17.6 L8.1,17.6 L12,7.6 Z M12,4.2 L12,6.2 L16.5,17.6 L18,17.6 Z M10.8,5.6 L10.4,6.9 L13.6,6.9 L13.2,5.6 Z M5,17.6 L5,18.9 L9,18.9 L9,17.6 Z M15,17.6 L15,18.9 L18.6,18.9 L18.6,17.6 Z M8.4,13.6 L8.4,15.1 L15.6,15.1 L15.6,13.6 Z M9.4,20.2 L14.6,20.2 L14.6,21.2 L9.4,21.2 Z" />
+        android:pathData="M10.3,2.24L13.38,2.24L8.74,16.64L5.66,16.64Z M10.62,2.24L13.7,2.24L18.34,16.64L15.26,16.64Z M5.12,16.64L9.28,16.64L9.28,18.4L5.12,18.4Z M14.72,16.64L18.88,16.64L18.88,18.4L14.72,18.4Z M8.61,12L15.39,12L15.39,14.18L8.61,14.18Z M6.88,20L17.12,20L17.12,21.76L6.88,21.76Z" />
 </vector>

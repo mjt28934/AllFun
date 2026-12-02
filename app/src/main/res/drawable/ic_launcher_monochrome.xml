@@ -4,17 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Themed icons are tinted from this alpha mask, so it is the same colophon without
-         the foil gradient or letterpress shadow: the serif A, its rule and the two page
-         edges as one solid silhouette, scaled to the 66dp safe circle. -->
+    <!-- Themed icons are tinted from this alpha mask, so it is the same colophon without the
+         foil gradient or letterpress shadow: the serif A, its feet, crossbar and imprint rule
+         as one solid silhouette, scaled to the 66dp safe circle like the full-colour layer.
+         It deliberately keeps the same geometry as ic_launcher_foreground: when a themed
+         icon and its full-colour neighbour sit side by side, any difference in proportion
+         reads as a mistake rather than a style. -->
     <group
         android:pivotX="54"
         android:pivotY="54"
-        android:scaleX="0.90"
-        android:scaleY="0.90">
+        android:scaleX="0.86"
+        android:scaleY="0.86">
         <path
             android:fillType="nonZero"
             android:fillColor="#FFFFFFFF"
-            android:pathData="M54,27.5 L34,73.5 L42,73.5 L54,34.5 Z M54,27.5 L54,33.5 L71,73.5 L74,73.5 Z M50.5,27.5 L49.4,31.5 L58.6,31.5 L57.5,27.5 Z M31,69.5 L31,73.5 L45,73.5 L45,69.5 Z M67,69.5 L67,73.5 L78,73.5 L78,69.5 Z M40,58.5 L40,64 L68,64 L68,58.5 Z M40,79 L40,81 L68,81 L68,79 Z M44,84.4 L64,84.4 L64,86 L44,86 Z M48.5,87.6 L59.5,87.6 L59.5,89 L48.5,89 Z" />
+            android:pathData="M48.7,23.5L58.3,23.5L43.8,68.5L34.2,68.5Z M49.7,23.5L59.3,23.5L73.8,68.5L64.2,68.5Z M32.5,68.5L45.5,68.5L45.5,74L32.5,74Z M62.5,68.5L75.5,68.5L75.5,74L62.5,74Z M43.4,54L64.6,54L64.6,60.8L43.4,60.8Z M38,79L70,79L70,84.5L38,84.5Z" />
     </group>
 </vector>
