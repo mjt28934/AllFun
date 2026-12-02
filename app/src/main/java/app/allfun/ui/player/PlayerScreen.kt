@@ -716,8 +716,8 @@ fun PlayerScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color.Black.copy(alpha = 0.88f),
-                                Color.Black.copy(alpha = 0.42f),
+                                Color.Black.copy(alpha = 0.86f),
+                                Color.Black.copy(alpha = 0.34f),
                                 Color.Transparent
                             )
                         )
@@ -728,8 +728,8 @@ fun PlayerScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PlayerPillButton(
@@ -738,6 +738,7 @@ fun PlayerScreen(
                         onClick = onBack,
                         size = 44.dp
                     )
+                    Spacer(Modifier.width(6.dp))
                     PlayerTitlePill(
                         title = state.title,
                         meta = state.metaLine,
@@ -748,13 +749,15 @@ fun PlayerScreen(
                             icon = Icons.Outlined.SkipPrevious,
                             contentDescription = "Previous episode",
                             onClick = vm::previousEpisode,
-                            enabled = state.episodeIndex > 0
+                            enabled = state.episodeIndex > 0,
+                            size = 40.dp
                         )
                         PlayerPillButton(
                             icon = Icons.Outlined.SkipNext,
                             contentDescription = "Next episode",
                             onClick = vm::nextEpisode,
-                            enabled = state.episodeIndex < state.episodeCount - 1
+                            enabled = state.episodeIndex < state.episodeCount - 1,
+                            size = 40.dp
                         )
                     }
                     PlayerPillButton(
@@ -764,13 +767,15 @@ fun PlayerScreen(
                         } else {
                             "Switch to landscape"
                         },
-                        onClick = { landscape = !landscape }
+                        onClick = { landscape = !landscape },
+                        size = 40.dp
                     )
                     if (supportsPip) {
                         PlayerPillButton(
                             icon = Icons.Outlined.PictureInPictureAlt,
                             contentDescription = "Play in picture-in-picture",
-                            onClick = { enterPip() }
+                            onClick = { enterPip() },
+                            size = 40.dp
                         )
                     }
                 }
@@ -843,15 +848,15 @@ fun PlayerScreen(
                         Brush.verticalGradient(
                             listOf(
                                 Color.Transparent,
-                                Color.Black.copy(alpha = 0.55f),
-                                Color.Black.copy(alpha = 0.90f)
+                                Color.Black.copy(alpha = 0.60f),
+                                Color.Black.copy(alpha = 0.92f)
                             )
                         )
                     )
                     .navigationBarsPadding()
-                    .padding(top = 36.dp)
+                    .padding(top = 40.dp)
             ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                     val shownMs = if (scrubbing) (scrubFraction * durationMs).toLong() else positionMs
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -879,7 +884,7 @@ fun PlayerScreen(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .padding(horizontal = 4.dp)
+                                .padding(horizontal = 8.dp)
                         )
                         Text(
                             text = formatPlaybackTime(durationMs),
@@ -1199,10 +1204,13 @@ fun PlayerScreen(
                 )
                 Spacer(Modifier.padding(top = 20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ChromeButton(text = "Back", primary = false, onClick = onBack)
-                    ChromeButton(
+                    AllFunButton(
+                        text = "Back",
+                        onClick = onBack,
+                        variant = AllFunButtonVariant.SECONDARY
+                    )
+                    AllFunButton(
                         text = "Retry",
-                        primary = true,
                         onClick = {
                             playbackError = null
                             showDetails = false
@@ -1256,30 +1264,6 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun ChromeButton(text: String, primary: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier = Modifier
-            .heightIn(min = 44.dp)
-            .clip(shape)
-            .then(
-                if (primary) Modifier.background(AllFun.colors.accent)
-                else Modifier.background(PlayerSurface).border(1.dp, PlayerBorder, shape)
-            )
-            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (primary) AllFun.colors.onAccent else PlayerWhite,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
 private fun ChromeTextAction(
     text: String,
     onClick: () -> Unit,
@@ -1290,7 +1274,6 @@ private fun ChromeTextAction(
     Row(
         modifier = Modifier
             .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(50))
             .clickable(
                 enabled = enabled,
                 role = androidx.compose.ui.semantics.Role.Button,

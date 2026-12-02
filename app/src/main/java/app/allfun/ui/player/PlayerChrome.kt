@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
@@ -57,21 +56,33 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.LocalAllFunRadii
 
 /**
- * Chrome colours for the player. The surface behind the video is always black, so these
- * stay light even when the app itself is in light mode; the themed text colours would
- * otherwise disappear against the picture.
+ * The player keeps its own ink-and-white palette because the picture behind the controls can
+ * be any brightness; the app's light surfaces would vanish over a bright frame. Everything
+ * else is shared with the rest of AllFun: the same radii scale, the same serif title, the
+ * same sans labels and mono metadata, and the same chip/button treatment. The result should
+ * read as AllFun with the lights off, not as a separate video app.
  */
 internal val PlayerWhite = Color.White
-internal val PlayerMuted = Color.White.copy(alpha = 0.72f)
-internal val PlayerFaint = Color.White.copy(alpha = 0.38f)
-internal val PlayerSurface = Color.White.copy(alpha = 0.12f)
-internal val PlayerBorder = Color.White.copy(alpha = 0.22f)
+internal val PlayerMuted = Color.White.copy(alpha = 0.74f)
+internal val PlayerFaint = Color.White.copy(alpha = 0.40f)
 
-/** A round, translucent chrome button in the style used by mpvEx. */
+/** Fill for a chrome control that sits straight on the picture. */
+internal val PlayerSurface = Color.White.copy(alpha = 0.08f)
+
+/** Hairline around a chrome control; the app uses hairlines rather than solid outlines. */
+internal val PlayerBorder = Color.White.copy(alpha = 0.20f)
+
+/** Ink panel behind grouped chrome, dark enough for white text over a bright frame. */
+internal val PlayerPanel = Color.Black.copy(alpha = 0.62f)
+
+/** A square chrome button. The app never uses capsules for icon buttons, so neither does this. */
 @Composable
 internal fun PlayerPillButton(
     icon: ImageVector,
@@ -81,12 +92,13 @@ internal fun PlayerPillButton(
     size: Dp = 42.dp,
     enabled: Boolean = true
 ) {
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.button)
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(PlayerSurface)
-            .border(1.dp, PlayerBorder, CircleShape)
+            .border(1.dp, PlayerBorder, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -99,70 +111,71 @@ internal fun PlayerPillButton(
     }
 }
 
-/** Back button plus the current title, grouped into one pill like mpvEx's top-left bar. */
+/**
+ * Back-of-screen heading: the same pair as [app.allfun.ui.components.AppTopBar] in its
+ * collapsed state — a 20 sp serif title over a sans meta line. It sits directly on the
+ * dimmed top gradient instead of inside a capsule, which is what every other screen does.
+ */
 @Composable
 internal fun PlayerTitlePill(
     title: String,
     meta: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(50),
-        color = PlayerSurface,
-        contentColor = PlayerWhite,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(1.dp, PlayerBorder)
-    ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
+    Column(modifier = modifier) {
+        Text(
+            text = title,
+            color = PlayerWhite,
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontFamily = AllFunFonts.Serif,
+                fontSize = 20.sp,
+                lineHeight = 24.sp
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (meta.isNotBlank()) {
             Text(
-                text = title,
-                color = PlayerWhite,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = meta,
+                color = PlayerMuted,
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (meta.isNotBlank()) {
-                Text(
-                    text = meta,
-                    color = PlayerMuted,
-                    style = AllFunType.mono,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
         }
     }
 }
 
-/** Large centre play/pause control. */
+/**
+ * Large centre play/pause control. It is a solid accent block with the app's button radius
+ * rather than a translucent circle: the single most important control looks like a primary
+ * button, and the rest of the chrome stays quiet around it.
+ */
 @Composable
 internal fun PlayerPlayButton(
     playing: Boolean,
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.button * 1.6f)
     Box(
         modifier = Modifier
             .size(68.dp)
-            .clip(CircleShape)
-            .background(if (enabled) PlayerSurface else PlayerSurface.copy(alpha = 0.06f))
-            .border(1.dp, PlayerBorder, CircleShape)
+            .clip(shape)
+            .background(if (enabled) AllFun.colors.accent else PlayerSurface)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
             contentDescription = if (playing) "Pause" else "Play",
-            tint = if (enabled) PlayerWhite else PlayerFaint,
-            modifier = Modifier.size(34.dp)
+            tint = if (enabled) AllFun.colors.onAccent else PlayerFaint,
+            modifier = Modifier.size(36.dp)
         )
     }
 }
 
-/** A round seek button with the configured skip amount below it. */
+/** A seek button with the configured skip amount below it, in the app's label style. */
 @Composable
 internal fun PlayerSeekControl(
     icon: ImageVector,
@@ -177,16 +190,20 @@ internal fun PlayerSeekControl(
             onClick = onClick,
             size = 50.dp
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
             text = label,
-            color = PlayerFaint,
-            style = AllFunType.mono
+            color = PlayerMuted,
+            style = MaterialTheme.typography.labelSmall
         )
     }
 }
 
-/** Compact labelled action in the bottom row, e.g. "1.25×" or "Fit". */
+/**
+ * Compact labelled action in the bottom row, e.g. "1.25×" or "Fit". Styled exactly like
+ * [app.allfun.ui.components.AllFunChip]: hairline when idle, accent container when active.
+ * The name is kept so the screen's call sites stay readable.
+ */
 @Composable
 internal fun PlayerActionPill(
     text: String,
@@ -196,20 +213,21 @@ internal fun PlayerActionPill(
     enabled: Boolean = true,
     selected: Boolean = false
 ) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.chip)
+    val accent = AllFun.colors.accent
     Row(
         modifier = modifier
-            .heightIn(min = 38.dp)
+            .heightIn(min = 34.dp)
             .clip(shape)
             .background(
                 when {
-                    selected -> AllFun.colors.accent.copy(alpha = 0.92f)
+                    selected -> accent.copy(alpha = 0.92f)
                     else -> PlayerSurface
                 }
             )
             .border(
                 1.dp,
-                if (selected) AllFun.colors.accent.copy(alpha = 0.6f) else PlayerBorder,
+                if (selected) accent.copy(alpha = 0.6f) else PlayerBorder,
                 shape
             )
             .clickable(
@@ -229,7 +247,7 @@ internal fun PlayerActionPill(
                     !enabled -> PlayerFaint
                     else -> PlayerWhite
                 },
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(6.dp))
         }
@@ -240,48 +258,46 @@ internal fun PlayerActionPill(
                 !enabled -> PlayerFaint
                 else -> PlayerWhite
             },
-            style = AllFunType.mono,
+            style = MaterialTheme.typography.labelMedium,
             maxLines = 1
         )
     }
 }
 
-/** Selected/unselected chip used for speed and quality choices. */
+/** Selected/unselected chip used for speed and track choices; same shape as AllFunChip. */
 @Composable
 internal fun PlayerChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.chip)
+    val accent = AllFun.colors.accent
     Box(
         modifier = Modifier
-            .heightIn(min = 34.dp)
+            .heightIn(min = 32.dp)
             .clip(shape)
-            .background(
-                if (selected) AllFun.colors.accent else Color.White.copy(alpha = 0.10f)
-            )
-            .border(
-                1.dp,
-                if (selected) AllFun.colors.accent else PlayerBorder,
-                shape
-            )
+            .background(if (selected) accent else PlayerSurface)
+            .border(1.dp, if (selected) accent else PlayerBorder, shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) AllFun.colors.onAccent else PlayerWhite,
-            style = AllFunType.mono,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
  * Thin scrubber with buffered and played portions. Handles taps and drags itself, and
- * reports fractions of the timeline so the caller keeps ownership of the actual seek.
+ * reports fractions of the timeline so the caller keeps ownership of the actual seek. The
+ * track is a flat bar like the progress lines on library cards, not a rounded slider.
  */
 @Composable
 internal fun PlayerSeekBar(
@@ -347,27 +363,26 @@ internal fun PlayerSeekBar(
             }
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val inset = 6.dp.toPx()
-            val start = inset
-            val end = size.width - inset
+            val start = 0f
+            val end = size.width
             val length = (end - start).coerceAtLeast(1f)
             val centerY = size.height / 2f
             val track = 3.dp.toPx()
 
             drawLine(
-                color = PlayerWhite.copy(alpha = 0.22f),
+                color = PlayerWhite.copy(alpha = 0.20f),
                 start = Offset(start, centerY),
                 end = Offset(end, centerY),
                 strokeWidth = track,
-                cap = StrokeCap.Round
+                cap = StrokeCap.Butt
             )
             if (buffered > played) {
                 drawLine(
-                    color = PlayerWhite.copy(alpha = 0.38f),
+                    color = PlayerWhite.copy(alpha = 0.34f),
                     start = Offset(start + length * played, centerY),
                     end = Offset(start + length * buffered, centerY),
                     strokeWidth = track,
-                    cap = StrokeCap.Round
+                    cap = StrokeCap.Butt
                 )
             }
             if (played > 0f) {
@@ -376,12 +391,14 @@ internal fun PlayerSeekBar(
                     start = Offset(start, centerY),
                     end = Offset(start + length * played, centerY),
                     strokeWidth = track,
-                    cap = StrokeCap.Round
+                    cap = StrokeCap.Butt
                 )
             }
+            // A small round grab handle, the one round thing left on the bar so a finger
+            // can see where it is pointing.
             drawCircle(
                 color = accent,
-                radius = 6.dp.toPx(),
+                radius = 5.dp.toPx(),
                 center = Offset(start + length * played, centerY)
             )
         }
@@ -438,8 +455,8 @@ internal fun PlayerGestureOverlay(
         }
         Surface(
             modifier = Modifier.padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = Color.Black.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(LocalAllFunRadii.current.group),
+            color = PlayerPanel,
             contentColor = PlayerWhite,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
