@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -333,9 +334,13 @@ fun LibraryScreen(
         }
     }
 
-    if (pendingRemove != null) {
-        val id = pendingRemove!!
-        val title = state.all.firstOrNull { it.media.id == id }?.media?.title.orEmpty()
+    // Held as a plain String? and resolved once here: the sheet must not read the state and
+    // a `!!` again on a later frame, because the row can disappear while it is open.
+    val removeId = pendingRemove
+    if (removeId != null) {
+        val title = state.all.firstOrNull { it.media.id == removeId }?.media?.title
+            ?: state.items.firstOrNull { it.media.id == removeId }?.media?.title
+            ?: "this title"
         AllFunSheet(
             title = "Remove downloaded files?",
             onDismiss = { pendingRemove = null }
@@ -361,8 +366,8 @@ fun LibraryScreen(
                 AllFunButton(
                     text = "Remove",
                     onClick = {
-                        vm.removeDownloads(id)
                         pendingRemove = null
+                        vm.removeDownloads(removeId)
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -402,6 +407,11 @@ fun LibraryScreen(
             }
         ) {
             if (state.collections.isEmpty()) {
+                // If the last collection goes while this sheet is open, the sheet closes
+                // itself rather than leaving a dialog that no longer has a subject.
+                LaunchedEffect(Unit) {
+                    if (state.collections.isEmpty()) manageCollections = false
+                }
                 Text(
                     text = "No collections yet. Create one to group titles from any source.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -419,7 +429,14 @@ fun LibraryScreen(
                     ) {
                         Text(collection.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    TextButton(onClick = { vm.deleteCollection(collection.id) }) {
+                    TextButton(
+                        onClick = {
+                            // Closing the sheet with the delete avoids leaving it drawing a
+                            // collection that no longer exists.
+                            vm.deleteCollection(collection.id)
+                            manageCollections = false
+                        }
+                    ) {
                         Text("Delete", color = AllFun.colors.danger)
                     }
                 }

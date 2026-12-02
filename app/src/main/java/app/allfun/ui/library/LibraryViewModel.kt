@@ -206,10 +206,19 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /**
+     * "Remove from shelf" only clears the flag: the title, its chapters, reading position and
+     * collection membership all stay, so it can be added back without fetching it again.
+     * In-flight downloads are stopped first, because one that finished afterwards would
+     * mark the title as part of the library again on the next recomposition.
+     */
     fun removeSelectedFromLibrary() {
         val chosen = selectedIds.value.toList()
         viewModelScope.launch {
-            chosen.forEach { container.library.setInLibrary(it, false) }
+            chosen.forEach { mediaId ->
+                container.downloads.stopForMedia(mediaId)
+                container.library.setInLibrary(mediaId, false)
+            }
             clearSelection()
         }
     }

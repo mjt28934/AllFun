@@ -373,14 +373,30 @@ class DownloadManager(
 
     suspend fun retry(key: String) = resume(key)
 
-    /** Removes the row and any files it owns. Confirmation is the caller's job. */
-    suspend fun remove(key: String) {
+    /**
+     * Removes the row and any files it owns. Confirmation is the caller's job.
+     *
+     * [deleteFiles] exists for the shelf-removal path, where a row that is still downloading
+     * is dropped from the queue but the user did not ask to delete anything: only the row and
+     * its worker go away, and any file already written is left where it is.
+     */
+    suspend fun remove(key: String, deleteFiles: Boolean = true) {
         stopRuns(listOf(key))
         val row = dao.byKey(key) ?: return
         // Drop the row first so it leaves the screen immediately; file deletion follows.
         dao.delete(key)
-        deleteFilesAsync(listOf(row))
+        if (deleteFiles) deleteFilesAsync(listOf(row))
         pump()
+    }
+
+    /**
+     * Stops every row belonging to [mediaId] without deleting the title or its finished
+     * files. Called when a title leaves the shelf: an in-flight chapter would otherwise
+     * finish, write itself into the library again, and reappear after the user removed it.
+     */
+    suspend fun stopForMedia(mediaId: String) {
+        val rows = dao.forMedia(mediaId).filter { it.status.isActive }
+        rows.forEach { remove(it.key, deleteFiles = false) }
     }
 
     suspend fun clearFinished() {
@@ -1161,7 +1177,10 @@ class DownloadManager(
             )
             // A completed download is part of the user's collection; the Library filter
             // reads the downloads table, and inLibrary keeps the title visible elsewhere.
-            mediaDao.setInLibrary(row.mediaId, true, now)
+            // A title the user has since removed from the shelf is left alone: finishing a
+            // chapter they queued earlier must not quietly put the title back.
+            val stillShelfed = mediaDao.byId(row.mediaId)?.inLibrary == true
+            if (stillShelfed) mediaDao.setInLibrary(row.mediaId, true, now)
         }
         if (isCurrent(row.key, token) && settings.current().notifyDownloads) {
             notifier?.completed(row)
