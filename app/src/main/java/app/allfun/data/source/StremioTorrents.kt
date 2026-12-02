@@ -91,6 +91,22 @@ internal object StremioTorrents {
         }
     }
 
+    /**
+     * Resolution for a download, where bigger is better: unlike playback there is no
+     * buffering cost once the file is on disk, so 4K beats 1080p rather than the reverse.
+     */
+    fun bestQualityRank(stream: app.allfun.data.model.StreamInfo): Int {
+        val text = labels(stream)
+        return when {
+            "2160p" in text || "4k" in text || "uhd" in text -> 5
+            "1080p" in text || "1080i" in text || "fhd" in text -> 4
+            "720p" in text -> 3
+            "480p" in text -> 2
+            "360p" in text -> 1
+            else -> 0
+        }
+    }
+
     /** The resolution as it appears in the quality menu, or "Other" when unlabelled. */
     fun quality(stream: app.allfun.data.model.StreamInfo): String {
         val text = labels(stream)
@@ -126,6 +142,29 @@ internal object StremioTorrents {
                 val quality = quality(streams[index])
                 if (quality == target) 0 else 1 + qualityPriority(quality)
             }
+                .thenBy { index -> if (streams[index].torrent == null) 0 else 1 }
+                .thenByDescending { index -> streams[index].torrent?.seeds ?: 0 }
+                .thenBy { index -> sizeBytes(streams[index]) ?: Long.MAX_VALUE }
+        ) ?: -1
+    }
+
+    /**
+     * The release to keep for offline viewing. [bestStreamIndex] optimises for a quick
+     * start, so it happily picks 720p; a download is watched repeatedly, so resolution
+     * leads here. A torrent loses to a direct file of the same resolution because it has
+     * to find peers first, and [savable] lets the caller drop segmented playlists that
+     * have no single file behind them. Falls back to the whole list when nothing is savable
+     * so the caller can still report the real reason.
+     */
+    fun bestDownloadIndex(
+        streams: List<app.allfun.data.model.StreamInfo>,
+        savable: (app.allfun.data.model.StreamInfo) -> Boolean = { true }
+    ): Int {
+        if (streams.isEmpty()) return -1
+        val candidates = streams.indices.filter { savable(streams[it]) }
+            .ifEmpty { streams.indices.toList() }
+        return candidates.minWithOrNull(
+            compareByDescending<Int> { index -> bestQualityRank(streams[index]) }
                 .thenBy { index -> if (streams[index].torrent == null) 0 else 1 }
                 .thenByDescending { index -> streams[index].torrent?.seeds ?: 0 }
                 .thenBy { index -> sizeBytes(streams[index]) ?: Long.MAX_VALUE }

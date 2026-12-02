@@ -226,7 +226,7 @@ class SourceHub(
         // Jellyfin and other non-Stremio sources use their own internal ids; querying an
         // IMDb-keyed addon with those would always fail.
         if (originSource !is StremioSource) {
-            return listOfNotNull(originSource.stream(key, unitId, payload))
+            return originSource.streams(key, unitId, payload)
         }
 
         val type = key.substringBefore('|', "movie")

@@ -60,6 +60,20 @@ abstract class MediaSource {
     open suspend fun stream(key: String, unitId: String, payload: String?): StreamInfo? = null
 
     /**
+     * Every way this source can play one unit, in the order AllFun should try them.
+     *
+     * Most sources have exactly one answer, so [stream] stays the single entry point. A
+     * server that can also re-encode (Jellyfin) returns the untouched file first and a
+     * transcoded variant second, which gives the player a real fallback when the device
+     * cannot decode the original codec or audio.
+     */
+    open suspend fun streams(
+        key: String,
+        unitId: String,
+        payload: String?
+    ): List<StreamInfo> = listOfNotNull(stream(key, unitId, payload))
+
+    /**
      * True when AllFun can really save this source's content to disk: manga pages, remote
      * novel chapters, or direct HTTP video files. A source that only exposes browser pages
      * or torrents leaves this false, and the UI hides Download instead of failing later.

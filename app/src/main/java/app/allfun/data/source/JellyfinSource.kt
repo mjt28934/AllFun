@@ -165,4 +165,39 @@ class JellyfinSource(
             headers = mapOf("X-Emby-Token" to cfg.token)
         )
     }
+
+    /**
+     * Direct play first, then a server-side re-encode of the same title.
+     *
+     * Jellyfin always answered with `static=true`, so a DTS track or a codec the phone has
+     * no decoder for produced a silent video with no way out: the player offered "choose
+     * another stream", but the server only ever had one. Asking for `stream.mp4` without
+     * `static` makes Jellyfin transcode on the fly, and the second entry is only tried when
+     * the first really fails, so direct play stays the default and costs nothing.
+     */
+    override suspend fun streams(
+        key: String,
+        unitId: String,
+        payload: String?
+    ): List<StreamInfo> {
+        val cfg = config ?: return emptyList()
+        val headers = mapOf("X-Emby-Token" to cfg.token)
+        val direct = StreamInfo(
+            url = "${cfg.base}/Videos/$unitId/stream?static=true",
+            headers = headers,
+            name = "Direct play"
+        )
+        // H.264/AAC in MP4 is the combination every Android device decodes in hardware.
+        // The bitrate cap keeps a 4K remux from overwhelming a phone's decoder, which is
+        // exactly the case that previously played as a black screen.
+        val transcoded = StreamInfo(
+            url = "${cfg.base}/Videos/$unitId/stream.mp4" +
+                "?static=false&Container=mp4&VideoCodec=h264&AudioCodec=aac" +
+                "&VideoBitRate=8000000&AudioBitRate=192000&MaxAudioChannels=2",
+            headers = headers,
+            name = "Transcode (H.264/AAC)",
+            transcoded = true
+        )
+        return listOf(direct, transcoded)
+    }
 }

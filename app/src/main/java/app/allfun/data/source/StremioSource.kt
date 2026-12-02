@@ -7,6 +7,7 @@ import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
+import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.model.TorrentRef
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
@@ -370,7 +371,7 @@ class StremioSource(
      * device cannot reach. Returning the whole list lets the player offer the next
      * release instead of dead-ending on a single bad pick.
      */
-    suspend fun streams(key: String, unitId: String, payload: String?): List<StreamInfo> {
+    override suspend fun streams(key: String, unitId: String, payload: String?): List<StreamInfo> {
         val (type, _) = splitKey(key)
         val streamId = payload?.takeIf { it.isNotBlank() } ?: unitId
         val entries = runCatching {
@@ -382,8 +383,9 @@ class StremioSource(
         val seen = mutableSetOf<String>()
         entries.forEach { element ->
             val stream = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
-            val inlineSubtitle = stream.arr("subtitles")
-                ?.firstNotNullOfOrNull { it.subtitleUrl() }
+            val subtitles = stream.arr("subtitles")
+                ?.mapNotNull { it.subtitleTrack() }
+                .orEmpty()
             val label = stream.str("name")?.trim()?.takeIf { it.isNotEmpty() }
             val detail = (stream.str("title") ?: stream.str("description"))
                 ?.trim()
@@ -394,7 +396,8 @@ class StremioSource(
                 collected += StreamInfo(
                     url = url,
                     headers = requestHeaders(stream),
-                    subtitleUrl = inlineSubtitle,
+                    subtitles = subtitles,
+                    subtitleUrl = subtitles.firstOrNull()?.url,
                     addonName = name,
                     name = label,
                     detail = detail
@@ -425,7 +428,8 @@ class StremioSource(
             if (!seen.add("btih:$identity")) return@forEach
             collected += StreamInfo(
                 url = magnet,
-                subtitleUrl = inlineSubtitle,
+                subtitles = subtitles,
+                subtitleUrl = subtitles.firstOrNull()?.url,
                 torrent = TorrentRef(
                     magnet = magnet,
                     infoHash = identity,
@@ -449,10 +453,21 @@ class StremioSource(
                 .thenByDescending { StremioTorrents.qualityRank(it) }
                 .thenByDescending { it.torrent?.seeds ?: 0 }
         )
-        if (sorted.any { it.subtitleUrl == null }) {
-            val fallback = fetchSubtitle(type, streamId)
-            if (fallback != null) {
-                return sorted.map { if (it.subtitleUrl == null) it.copy(subtitleUrl = fallback) else it }
+        // An addon may declare subtitles per title instead of per stream. Fetch that list
+        // once and give it to the streams that carry none, keeping every language.
+        if (sorted.any { it.subtitles.isEmpty() }) {
+            val fallback = fetchSubtitles(type, streamId).orEmpty()
+            if (fallback.isNotEmpty()) {
+                return sorted.map { stream ->
+                    if (stream.subtitles.isEmpty()) {
+                        stream.copy(
+                            subtitles = fallback,
+                            subtitleUrl = fallback.first().url
+                        )
+                    } else {
+                        stream
+                    }
+                }
             }
         }
         return sorted
@@ -470,18 +485,27 @@ class StremioSource(
             }
             .orEmpty()
 
-    private fun kotlinx.serialization.json.JsonElement.subtitleUrl(): String? {
+    private fun kotlinx.serialization.json.JsonElement.subtitleTrack(): SubtitleTrack? {
         val entry = runCatching { jsonObject }.getOrNull() ?: return null
         val url = entry.str("url") ?: return null
-        return url.takeIf { it.startsWith("http", ignoreCase = true) }
+        if (!url.startsWith("http", ignoreCase = true)) return null
+        // Addons use `lang` for the code; a few older ones only ship `label`.
+        val lang = entry.str("lang")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: entry.str("language")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "und"
+        val label = entry.str("label")?.trim()?.takeIf { it.isNotEmpty() }
+        return SubtitleTrack(lang = lang, url = url, label = label)
     }
 
     /** Falls back to the addon's `subtitles` resource when a stream carries none. */
-    private suspend fun fetchSubtitle(type: String, streamId: String): String? = runCatching {
-        http.getJson("$base/subtitles/$type/${encodePath(streamId)}.json")
-            .jsonObject.arr("subtitles")
-            ?.firstNotNullOfOrNull { it.subtitleUrl() }
-    }.getOrNull()
+    private suspend fun fetchSubtitles(type: String, streamId: String): List<SubtitleTrack>? =
+        runCatching {
+            http.getJson("$base/subtitles/$type/${encodePath(streamId)}.json")
+                .jsonObject.arr("subtitles")
+                ?.mapNotNull { it.subtitleTrack() }
+                ?.distinctBy { it.url }
+                ?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
 
     private fun encodePath(value: String): String =
         URLEncoder.encode(value, "UTF-8").replace("+", "%20")

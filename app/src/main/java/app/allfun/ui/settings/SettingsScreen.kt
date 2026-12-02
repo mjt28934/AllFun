@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.BuildConfig
 import app.allfun.data.AppContainer
+import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.settings.AccentPalette
 import app.allfun.data.settings.AppTextSize
 import app.allfun.data.settings.CornerStyle
@@ -142,6 +143,21 @@ private data class SettingsEntry(
     val action: (() -> Unit)? = null,
     val keywords: String = ""
 )
+
+/**
+ * The languages worth offering as a saved subtitle preference: the ones most releases and
+ * addons actually ship. Any other language still wins when the viewer picks it inside the
+ * player, because that path stores whatever code the addon declared.
+ */
+private val SUBTITLE_LANGUAGES = listOf(
+    "", "en", "es", "fr", "de", "it", "pt", "pt-BR", "ru", "ar", "hi", "zh", "ja", "ko"
+)
+
+/** [SUBTITLE_LANGUAGES] plus the current choice when the player saved a code outside it. */
+private fun subtitleLanguageOptions(current: String): List<String> {
+    if (current.isEmpty() || current in SUBTITLE_LANGUAGES) return SUBTITLE_LANGUAGES
+    return (SUBTITLE_LANGUAGES + current).sortedBy { if (it.isEmpty()) "" else it }
+}
 
 @Composable
 fun SettingsScreen(
@@ -742,6 +758,26 @@ private fun SettingsPageContent(
                             subtitle = "Continue to the next episode when one finishes",
                             checked = settings.autoPlayNext,
                             onChange = vm::setAutoPlayNext
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        SettingLabel("Subtitle language")
+                        ChoiceChips(
+                            // A language picked in the player may not be in the shortlist
+                            // (an addon can ship "sv" or "pt-PT"); adding it keeps the
+                            // current choice visible instead of showing nothing selected.
+                            options = subtitleLanguageOptions(settings.subtitleLanguage),
+                            selected = settings.subtitleLanguage,
+                            label = { code ->
+                                if (code.isEmpty()) "Automatic" else SubtitleTrack.languageName(code)
+                            },
+                            onSelect = vm::setSubtitleLanguage
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Chosen in the player is remembered too. Automatic uses the " +
+                                "first track the add-on offers.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
                         )
                     }
                     SettingsSection("Player controls") {

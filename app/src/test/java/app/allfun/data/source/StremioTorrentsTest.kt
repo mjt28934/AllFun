@@ -200,4 +200,63 @@ class StremioTorrentsTest {
         name = name,
         detail = detail
     )
+
+    @Test
+    fun aDownloadKeepsTheHighestResolutionInsteadOfTheFastestStart() {
+        // Playback picks 720p because it starts quickly; a download is kept, so the same
+        // list must resolve to the larger file.
+        val streams = listOf(
+            torrent("Release 720p", detail = "2 GB", seeds = 500),
+            torrent("Release 1080p", detail = "8 GB", seeds = 40),
+            torrent("Release 4K", detail = "50 GB", seeds = 900)
+        )
+        assertEquals(2, StremioTorrents.bestDownloadIndex(streams))
+    }
+
+    @Test
+    fun aDownloadIgnoresSegmentedPlaylistsThatHaveNoSingleFile() {
+        val playlist = app.allfun.data.model.StreamInfo(
+            url = "https://cdn.example/film/index.m3u8",
+            name = "Release 4K"
+        )
+        val direct = app.allfun.data.model.StreamInfo(
+            url = "https://cdn.example/film.mp4",
+            name = "Release 1080p"
+        )
+        val streams = listOf(playlist, direct)
+
+        val index = StremioTorrents.bestDownloadIndex(streams) {
+            !it.url.endsWith(".m3u8")
+        }
+
+        assertEquals(1, index)
+    }
+
+    @Test
+    fun aDownloadFallsBackToWhateverExistsWhenNothingIsSavable() {
+        val playlist = app.allfun.data.model.StreamInfo(
+            url = "https://cdn.example/film/index.m3u8",
+            name = "Release 720p"
+        )
+
+        assertEquals(0, StremioTorrents.bestDownloadIndex(listOf(playlist)) { false })
+        assertEquals(-1, StremioTorrents.bestDownloadIndex(emptyList()))
+    }
+
+    @Test
+    fun aTranscodedStreamIsNotOfferedAsADownload() {
+        val transcoded = app.allfun.data.model.StreamInfo(
+            url = "https://jellyfin.example/Videos/1/stream.mp4?static=false",
+            name = "Transcode (H.264/AAC)",
+            transcoded = true
+        )
+        val original = app.allfun.data.model.StreamInfo(
+            url = "https://jellyfin.example/Videos/1/stream?static=true",
+            name = "Direct play"
+        )
+
+        assertEquals(1, StremioTorrents.bestDownloadIndex(listOf(transcoded, original)) {
+            !it.transcoded
+        })
+    }
 }

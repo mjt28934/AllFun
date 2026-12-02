@@ -136,6 +136,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setSubtitlesEnabled(enabled: Boolean) = launchSettings { setSubtitlesEnabled(enabled) }
 
+    fun setSubtitleLanguage(language: String) = launchSettings { setSubtitleLanguage(language) }
+
     fun setAutoPlayNext(enabled: Boolean) = launchSettings { setAutoPlayNext(enabled) }
 
     fun setSeekStep(step: SeekStep) = launchSettings { setSeekStep(step) }

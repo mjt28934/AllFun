@@ -144,6 +144,12 @@ data class Settings(
     val readerKeepScreenOn: Boolean = true,
     val resumePlayback: Boolean = true,
     val subtitlesEnabled: Boolean = true,
+    /**
+     * Language last chosen in the player. Applied to the next episode and to any title
+     * that offers it. Empty means "no preference yet", which also keeps a backup written
+     * before this field restoring exactly as it used to.
+     */
+    val subtitleLanguage: String = "",
     /** Move to the next episode when one finishes. */
     val autoPlayNext: Boolean = true,
     val seekStep: SeekStep = SeekStep.TEN,
@@ -200,6 +206,7 @@ class SettingsStore(private val context: Context) {
         val readerKeepScreenOn = booleanPreferencesKey("reader_keep_screen_on")
         val resumePlayback = booleanPreferencesKey("resume_playback")
         val subtitlesEnabled = booleanPreferencesKey("subtitles_enabled")
+        val subtitleLanguage = stringPreferencesKey("subtitle_language")
         val autoPlayNext = booleanPreferencesKey("auto_play_next")
         val seekStep = stringPreferencesKey("seek_step")
         val playbackSpeed = stringPreferencesKey("playback_speed")
@@ -245,6 +252,7 @@ class SettingsStore(private val context: Context) {
                 readerKeepScreenOn = prefs[Keys.readerKeepScreenOn] ?: true,
                 resumePlayback = prefs[Keys.resumePlayback] ?: true,
                 subtitlesEnabled = prefs[Keys.subtitlesEnabled] ?: true,
+                subtitleLanguage = prefs[Keys.subtitleLanguage].orEmpty(),
                 autoPlayNext = prefs[Keys.autoPlayNext] ?: true,
                 seekStep = prefs[Keys.seekStep].toEnum(SeekStep.TEN),
                 playbackSpeed = prefs[Keys.playbackSpeed].toEnum(PlaybackSpeed.NORMAL),
@@ -348,6 +356,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSubtitlesEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.subtitlesEnabled] = enabled }
+    }
+
+    suspend fun setSubtitleLanguage(language: String) {
+        context.dataStore.edit { it[Keys.subtitleLanguage] = language }
     }
 
     suspend fun setAutoPlayNext(enabled: Boolean) {
@@ -482,6 +494,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.readerKeepScreenOn] = settings.readerKeepScreenOn
             prefs[Keys.resumePlayback] = settings.resumePlayback
             prefs[Keys.subtitlesEnabled] = settings.subtitlesEnabled
+            prefs[Keys.subtitleLanguage] = settings.subtitleLanguage
             prefs[Keys.autoPlayNext] = settings.autoPlayNext
             prefs[Keys.seekStep] = settings.seekStep.name
             prefs[Keys.playbackSpeed] = settings.playbackSpeed.name

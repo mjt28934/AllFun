@@ -3,6 +3,7 @@ package app.allfun.data.download
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import androidx.core.content.ContextCompat
 import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.DownloadEntity
@@ -12,12 +13,14 @@ import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.MediaDao
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.StreamInfo
+import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.net.Http
 import app.allfun.data.net.ImageHeaders
 import app.allfun.data.net.NetworkState
 import app.allfun.data.net.userMessage
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
+import app.allfun.data.source.StremioTorrents
 import app.allfun.data.torrent.TorrentDownloadEngine
 import eu.kanade.tachiyomi.HostServices
 import kotlinx.coroutines.CancellationException
@@ -565,11 +568,28 @@ class DownloadManager(
         return storage.readText(file)
     }
 
-    suspend fun localStream(mediaId: String, unitId: String): String? {
+    /**
+     * A downloaded film or episode with the subtitles saved beside it.
+     *
+     * Playback from Downloads used to build a bare local URL, so an offline film lost the
+     * subtitles the stream had. The sidecars live next to the video as
+     * `<video>.<lang>.vtt`; reading the folder finds them without a database column, which
+     * also means files copied in by hand are picked up.
+     */
+    suspend fun localPlayback(mediaId: String, unitId: String): StreamInfo? {
         val row = dao.one(mediaId, unitId) ?: return null
         if (row.status != DownloadStatus.COMPLETED) return null
         val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) } ?: return null
-        return file.toString()
+        return StreamInfo(url = file.toString(), subtitles = sidecarsFor(file))
+    }
+
+    private fun sidecarsFor(video: Uri): List<SubtitleTrack> {
+        val name = video.lastPathSegment?.substringAfterLast('/') ?: return emptyList()
+        // `<video>.en.vtt`, `<video>.pt-BR.srt` — anything that starts with the video's own
+        // stem and ends in a subtitle extension belongs to it. Listing the folder instead
+        // of probing fixed names means any language code works, and it covers both an
+        // app-private directory and a user-picked `content://` folder.
+        return sidecarTracks(name, storage.siblings(video))
     }
 
     // ---------------------------------------------------------------------- queue
@@ -819,13 +839,13 @@ class DownloadManager(
         }
         // Pick something that can be saved whole: a direct file before a torrent, and a
         // torrent before a segmented HLS/DASH playlist that has no single file behind it.
+        // Resolution decides first, because a download is kept and rewatched — unlike
+        // playback, where the smallest release that starts fast is the better default.
         fun isSegmented(candidate: StreamInfo): Boolean {
             val lower = candidate.url.substringBefore('?').lowercase()
-            return lower.endsWith(".m3u8") || lower.endsWith(".mpd")
+            return candidate.transcoded || lower.endsWith(".m3u8") || lower.endsWith(".mpd")
         }
-        val stream = streams.firstOrNull { it.torrent == null && !isSegmented(it) }
-            ?: streams.firstOrNull { it.torrent != null }
-            ?: streams.first()
+        val stream = streams[StremioTorrents.bestDownloadIndex(streams) { !isSegmented(it) }]
         val base = currentBase()
         val directory = storage.createDir(
             base,
@@ -852,6 +872,9 @@ class DownloadManager(
                         progress.total
                     )
                 }
+                // Only after the video is on disk: a failed torrent must not leave an
+                // orphan subtitle that looks like a finished download.
+                saveSubtitle(stream, directory, downloaded.name)
                 complete(row, token, downloaded.path, downloaded.length())
                 return
             }
@@ -878,6 +901,7 @@ class DownloadManager(
                     "video/*",
                     downloaded.path.let(::File)
                 ) ?: throw IOException("The film could not be copied into the downloads folder.")
+                saveSubtitle(stream, directory, File(downloaded.path).name)
                 complete(row, token, target.toString(), downloaded.length())
             } finally {
                 staging.deleteRecursively()
@@ -951,6 +975,7 @@ class DownloadManager(
             }
         }
         if (written <= 0) throw IOException("The downloaded file is empty")
+        saveSubtitle(stream, directory, name)
         complete(row, token, target.toString(), written)
     }
 
@@ -972,6 +997,48 @@ class DownloadManager(
         DownloadStorage.safeName(row.mediaTitle),
         DownloadStorage.safeName(row.unitTitle)
     )
+
+    /**
+     * Saves the stream's primary subtitle next to the video as `<video>.<lang>.<ext>`.
+     *
+     * A download that kept only the picture lost subtitles for offline viewing, which made
+     * a downloaded film strictly worse than streaming it. Only the first track is kept: it
+     * is the language the viewer is already watching with, and storing every language would
+     * multiply the network cost of a download for tracks nobody asked for.
+     */
+    private suspend fun saveSubtitle(stream: StreamInfo, directory: Uri, videoName: String) {
+        val track = stream.subtitles.firstOrNull()
+            ?: stream.subtitleUrl?.let { SubtitleTrack(lang = "und", url = it) }
+            ?: return
+        val extension = track.format
+        // The language comes from an addon, so it is used as a file name only after the same
+        // sanitising a title gets; "EN/Sub" must not try to create a folder called "EN".
+        val language = DownloadStorage.safeName(track.lang).lowercase()
+        val name = videoName.substringBeforeLast('.', videoName) + "." + language + "." + extension
+        val target = storage.createFile(directory, name, subtitleMime(extension)) ?: return
+        runCatching {
+            withContext(Dispatchers.IO) {
+                // Subtitle hosts sometimes reject a bare request the way the video host
+                // does, so the stream's headers travel with the download.
+                val request = okhttp3.Request.Builder()
+                    .url(track.url)
+                    .apply { stream.headers.forEach { (key, value) -> header(key, value) } }
+                    .build()
+                http.client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) return@use
+                    storage.openOutput(target).use { output ->
+                        response.body.byteStream().copyTo(output)
+                    }
+                }
+            }
+        }.onFailure { Log.w(TAG, "could not save the subtitle for $videoName", it) }
+    }
+
+    private fun subtitleMime(extension: String): String = when (extension) {
+        "srt" -> "application/x-subrip"
+        "ass", "ssa" -> "text/x-ssa"
+        else -> "text/vtt"
+    }
 
     // ------------------------------------------------------------------- helpers
 
@@ -1162,5 +1229,33 @@ class DownloadManager(
 
         /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
         private const val MAX_RETRIES = 3
+
+        /** Subtitle files saved next to a downloaded video. */
+        private val SUBTITLE_EXTENSIONS = setOf("vtt", "srt", "ass", "ssa")
+
+        /**
+         * The subtitles saved beside [videoName], from a listing of its folder.
+         *
+         * A download writes `<video>.<lang>.<ext>` next to the video, so the language is in
+         * the file name and no database column is needed. Matching on the video's own stem
+         * keeps a film from picking up a neighbouring episode's subtitles, which share the
+         * folder in a season download.
+         */
+        fun sidecarTracks(videoName: String, files: List<Sibling>): List<SubtitleTrack> {
+            val stem = videoName.substringBeforeLast('.', videoName)
+            return files
+                .filter { it.size > 0L }
+                .filter { file ->
+                    file.name.startsWith("$stem.") &&
+                        SUBTITLE_EXTENSIONS.any { file.name.endsWith(".$it", ignoreCase = true) }
+                }
+                .sortedBy { it.name }
+                .map { file ->
+                    val middle = file.name.removePrefix("$stem.").substringBeforeLast('.')
+                    SubtitleTrack(lang = middle.ifBlank { "und" }, url = file.url)
+                }
+        }
+
+        private const val TAG = "DownloadManager"
     }
 }

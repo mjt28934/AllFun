@@ -138,6 +138,25 @@ class DownloadStorage(private val context: Context) {
         else -> doc(dir)?.findFile(name)?.uri
     }
 
+    /**
+     * Files sitting in the same folder as [uri], with their names and sizes.
+     *
+     * Subtitle sidecars live next to the video, so finding them needs a directory listing
+     * rather than a fixed name. A user-picked downloads folder is a `content://` tree and
+     * an app-private one is a real directory; both are handled here so callers never have
+     * to know which kind of storage the row used.
+     */
+    fun siblings(uri: Uri): List<Sibling> = runCatching {
+        when (uri.scheme) {
+            "file" -> uri.path?.let(::File)?.parentFile?.listFiles()?.map { file ->
+                Sibling(file.name, file.length(), Uri.fromFile(file).toString())
+            }.orEmpty()
+            else -> doc(uri)?.parentFile?.listFiles()?.map { child ->
+                Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
+            }.orEmpty()
+        }
+    }.getOrDefault(emptyList())
+
     /** Writes in one pass through a `name.part` document, then renames it into place. */
     fun writeStaged(dir: Uri, name: String, mime: String, bytes: ByteArray): Uri? {
         if (dir.scheme == "file") {
@@ -311,3 +330,9 @@ class DownloadStorage(private val context: Context) {
                 .ifBlank { "item" }
     }
 }
+
+/**
+ * One entry in a downloads folder: enough to spot sidecars without opening them. [url] is
+ * the string form, so matching testable plain data without an Android `Uri`.
+ */
+data class Sibling(val name: String, val size: Long, val url: String)

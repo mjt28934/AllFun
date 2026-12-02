@@ -78,9 +78,115 @@ data class TorrentRef(
     val seeds: Int = 0
 )
 
+/**
+ * One subtitle file offered for a stream. Stremio addons list these per stream (or per
+ * title) with a language code, so keeping the whole list is what lets the viewer choose a
+ * language instead of accepting whichever entry the addon happened to put first.
+ */
+data class SubtitleTrack(
+    /** BCP-47-ish tag from the addon ("en", "pt-BR"); "und" when it declared none. */
+    val lang: String,
+    val url: String,
+    /** Human label for the picker; falls back to a name derived from [lang]. */
+    val label: String? = null
+) {
+    /** Format guess from the file extension, used to pick the right Media3 decoder. */
+    val format: String
+        get() {
+            val path = url.substringBefore('?').lowercase()
+            return when {
+                path.endsWith(".srt") -> "srt"
+                path.endsWith(".ass") || path.endsWith(".ssa") -> "ass"
+                path.endsWith(".sub") -> "sub"
+                path.endsWith(".ttml") || path.endsWith(".dfxp") -> "ttml"
+                else -> "vtt"
+            }
+        }
+
+    /** What the subtitle picker shows: the addon's label, else a readable language name. */
+    val displayLabel: String
+        get() = label?.takeIf { it.isNotBlank() } ?: languageName(lang)
+
+    companion object {
+        /**
+         * A readable name for the language codes addons actually emit. Anything unknown is
+         * shown upper-cased rather than dropped, because a picker that hides a track is
+         * worse than one that shows an unfamiliar code.
+         */
+        fun languageName(code: String): String {
+            val key = code.trim().lowercase()
+            if (key.isEmpty() || key == "und") return "Unlabelled"
+            // "pt-br" and "pt_br" name the same language for display purposes.
+            val base = key.replace('_', '-')
+            return NAMES[base] ?: NAMES[base.substringBefore('-')] ?: code.uppercase()
+        }
+
+        private val NAMES = mapOf(
+            "en" to "English",
+            "es" to "Spanish",
+            "fr" to "French",
+            "de" to "German",
+            "it" to "Italian",
+            "pt" to "Portuguese",
+            "pt-br" to "Portuguese (Brazil)",
+            "ru" to "Russian",
+            "uk" to "Ukrainian",
+            "pl" to "Polish",
+            "nl" to "Dutch",
+            "sv" to "Swedish",
+            "no" to "Norwegian",
+            "da" to "Danish",
+            "fi" to "Finnish",
+            "cs" to "Czech",
+            "sk" to "Slovak",
+            "hu" to "Hungarian",
+            "ro" to "Romanian",
+            "bg" to "Bulgarian",
+            "el" to "Greek",
+            "tr" to "Turkish",
+            "ar" to "Arabic",
+            "he" to "Hebrew",
+            "fa" to "Persian",
+            "hi" to "Hindi",
+            "ta" to "Tamil",
+            "te" to "Telugu",
+            "ml" to "Malayalam",
+            "bn" to "Bengali",
+            "ur" to "Urdu",
+            "th" to "Thai",
+            "vi" to "Vietnamese",
+            "id" to "Indonesian",
+            "ms" to "Malay",
+            "fil" to "Filipino",
+            "tl" to "Tagalog",
+            "zh" to "Chinese",
+            "zh-hans" to "Chinese (Simplified)",
+            "zh-hant" to "Chinese (Traditional)",
+            "ja" to "Japanese",
+            "ko" to "Korean",
+            // Addons sometimes send a language *name* in the code field.
+            "english" to "English",
+            "spanish" to "Spanish",
+            "french" to "French",
+            "german" to "German",
+            "portuguese" to "Portuguese",
+            "russian" to "Russian",
+            "chinese" to "Chinese",
+            "japanese" to "Japanese",
+            "korean" to "Korean"
+        )
+    }
+}
+
 data class StreamInfo(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
+    /**
+     * Every subtitle the addon offered. [subtitleUrl] is kept as the first entry so older
+     * callers and single-track sources keep working unchanged.
+     */
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    /** Convenience for a stream that only ever had one subtitle. */
     val subtitleUrl: String? = null,
     /** Non-null when [url] is a magnet and playback must go through the torrent engine. */
     val torrent: TorrentRef? = null,
@@ -89,7 +195,12 @@ data class StreamInfo(
     /** Addon's own label, such as "Torrentio · 1080p". */
     val name: String? = null,
     /** Longer addon description: release name, seeds and size for a torrent. */
-    val detail: String? = null
+    val detail: String? = null,
+    /**
+     * True when the server re-encodes this URL on the fly instead of serving a stored
+     * file. Such a stream has no fixed length, so it can be played but never downloaded.
+     */
+    val transcoded: Boolean = false
 )
 
 data class Catalog(val id: String, val name: String)

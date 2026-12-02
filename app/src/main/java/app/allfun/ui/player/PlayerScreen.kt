@@ -43,6 +43,8 @@ import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -81,12 +83,14 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.allfun.data.AppContainer
 import app.allfun.data.model.StreamInfo
+import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.VideoFit
@@ -128,7 +132,6 @@ fun PlayerScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val settings by container.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val resumePlayback = rememberUpdatedState(settings.resumePlayback)
-    val subtitlesEnabled = rememberUpdatedState(settings.subtitlesEnabled)
     val autoPlayNext = rememberUpdatedState(settings.autoPlayNext)
     val context = LocalContext.current
     val view = LocalView.current
@@ -264,6 +267,25 @@ fun PlayerScreen(
     var bufferedMs by remember { mutableLongStateOf(0L) }
     var speedMenuOpen by remember { mutableStateOf(false) }
     var qualityMenuOpen by remember { mutableStateOf(false) }
+    var subtitleMenuOpen by remember { mutableStateOf(false) }
+    var audioMenuOpen by remember { mutableStateOf(false) }
+    // Empty until the file reports its audio tracks; the pill only appears when there is a
+    // genuine choice, so a single-audio film never shows an empty menu.
+    var audioTracks by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+    /** Language currently selected for audio; drives the pill label. */
+    var audioLanguage by remember { mutableStateOf("") }
+    /**
+     * Session override for the subtitle toggle. Settings supplies the starting value, but
+     * choosing "Off" (or a language) in the player has to win until the next episode, which
+     * a plain read of the setting would undo on the next recomposition.
+     */
+    var subtitlesOverride by remember { mutableStateOf<Boolean?>(null) }
+    val subtitlesOn = subtitlesOverride ?: settings.subtitlesEnabled
+    // The track the picker highlights: the remembered language when the stream has it,
+    // otherwise the one the addon listed first, which is what starts playing.
+    val activeSubtitle = state.subtitleTracks.firstOrNull {
+        settings.subtitleLanguage.isNotBlank() && it.lang.equals(settings.subtitleLanguage, true)
+    } ?: state.subtitleTracks.firstOrNull()
     var gestureFeedback by remember { mutableStateOf<PlayerGestureFeedback?>(null) }
     var feedbackToken by remember { mutableIntStateOf(0) }
     var boostedToDouble by remember { mutableStateOf(false) }
@@ -384,6 +406,11 @@ fun PlayerScreen(
             PlaybackHeaders.current = stream.headers
             val listener = object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
+                    // A codec the phone has no decoder for is exactly the failure another
+                    // release (or Jellyfin's transcoded copy) fixes, so try the next one
+                    // once instead of stopping at "Cannot play this". Network and 404
+                    // errors are shown normally: switching releases would only hide them.
+                    if (error.isDecodeFailure() && vm.fallbackAfterDecodeFailure()) return
                     playbackError = buildString {
                         append(error.errorCodeName)
                         error.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
@@ -403,9 +430,20 @@ fun PlayerScreen(
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
                 }
+
+                // Audio tracks only exist once the file is prepared, so they are read from
+                // the player's own callback instead of once at composition: a single read
+                // after prepare() usually beats the extractor and finds nothing.
+                override fun onTracksChanged(tracks: Tracks) {
+                    val languages = audioChoices(tracks)
+                    audioTracks = languages
+                    if (languages.none { it.first == audioLanguage }) {
+                        audioLanguage = languages.firstOrNull()?.first.orEmpty()
+                    }
+                }
             }
             exo.addListener(listener)
-            exo.setMediaItem(mediaItemFor(stream))
+            exo.setMediaItem(mediaItemFor(stream, settings.subtitleLanguage))
             exo.prepare()
             exo.seekTo(if (resumePlayback.value) state.startPositionMs else 0L)
             exo.setPlaybackSpeed(playbackRate)
@@ -423,13 +461,50 @@ fun PlayerScreen(
         player?.setPlaybackSpeed(playbackRate)
     }
 
-    // Subtitle preference is a live track selection rather than a restart: the sidecar
-    // configuration is always attached, and this disables the text track type when off.
-    LaunchedEffect(player, settings.subtitlesEnabled) {
+    // Subtitle preference is a live track selection rather than a restart: every sidecar
+    // configuration is attached, and this picks the language the viewer asked for, or
+    // disables the text track type entirely when subtitles are off. Matching on the
+    // language tag is what makes the choice stick across episodes and sources.
+    LaunchedEffect(player, subtitlesOn, settings.subtitleLanguage, state.stream) {
         val exo = player ?: return@LaunchedEffect
+        val wanted = settings.subtitleLanguage.lowercase()
+        val available = state.subtitleTracks
+        val selected = when {
+            !subtitlesOn -> null
+            wanted.isBlank() -> available.firstOrNull()
+            else -> available.firstOrNull { it.lang.lowercase() == wanted }
+                ?: available.firstOrNull {
+                    it.lang.lowercase().substringBefore('-') == wanted.substringBefore('-')
+                }
+                ?: available.firstOrNull()
+        }
         exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled.value)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesOn)
+            .apply {
+                if (selected != null) {
+                    setPreferredTextLanguage(selected.lang)
+                } else if (!subtitlesOn) {
+                    // "Off" has to win over a file that marks a cue as forced.
+                    setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                }
+            }
             .build()
+    }
+
+    // Audio choice is a language preference, not a track index: Media3 resolves it against
+    // whatever the file actually contains, so it survives a source switch between episodes.
+    // onTracksChanged does the reading; this only clears the list so a new film cannot show
+    // the previous one's languages.
+    LaunchedEffect(player, state.stream) {
+        audioTracks = emptyList()
+        audioLanguage = ""
+        val exo = player ?: return@LaunchedEffect
+        // A stream that is already prepared has reported its tracks before this effect ran.
+        val existing = runCatching { exo.currentTracks }.getOrNull()
+        if (existing != null && existing.groups.isNotEmpty()) {
+            audioTracks = audioChoices(existing)
+            audioLanguage = audioTracks.firstOrNull()?.first.orEmpty()
+        }
     }
 
     LaunchedEffect(player) {
@@ -455,8 +530,16 @@ fun PlayerScreen(
 
     // Chrome fades out while the film plays, and comes back the moment it pauses or the
     // viewer taps the picture.
-    LaunchedEffect(controlsVisible, isPlaying, speedMenuOpen, qualityMenuOpen) {
-        if (controlsVisible && isPlaying && !speedMenuOpen && !qualityMenuOpen) {
+    LaunchedEffect(
+        controlsVisible,
+        isPlaying,
+        speedMenuOpen,
+        qualityMenuOpen,
+        subtitleMenuOpen,
+        audioMenuOpen
+    ) {
+        val menuOpen = speedMenuOpen || qualityMenuOpen || subtitleMenuOpen || audioMenuOpen
+        if (controlsVisible && isPlaying && !menuOpen) {
             delay(4_000)
             controlsVisible = false
         }
@@ -830,6 +913,7 @@ fun PlayerScreen(
                             onClick = {
                                 speedMenuOpen = false
                                 qualityMenuOpen = false
+                                subtitleMenuOpen = false
                                 videoFitOverride = videoFit.next()
                             }
                         )
@@ -841,11 +925,46 @@ fun PlayerScreen(
                                 onClick = { qualityMenuOpen = !qualityMenuOpen }
                             )
                         }
+                        // Shown whenever the file or the addon offers a choice, which is
+                        // also the only way to turn subtitles off without leaving the film.
+                        if (state.subtitleTracks.isNotEmpty()) {
+                            PlayerActionPill(
+                                text = if (subtitlesOn) {
+                                    activeSubtitle?.displayLabel ?: "Subtitles"
+                                } else {
+                                    "Subs off"
+                                },
+                                icon = Icons.Outlined.Subtitles,
+                                selected = subtitleMenuOpen,
+                                onClick = {
+                                    // The chip rows sit below the pills, so only one can
+                                    // be open at a time or they push each other off screen.
+                                    audioMenuOpen = false
+                                    qualityMenuOpen = false
+                                    speedMenuOpen = false
+                                    subtitleMenuOpen = !subtitleMenuOpen
+                                }
+                            )
+                        }
+                        if (audioTracks.size > 1) {
+                            PlayerActionPill(
+                                text = audioTracks.firstOrNull { it.first == audioLanguage }?.second
+                                    ?: audioTracks.first().second,
+                                icon = Icons.AutoMirrored.Outlined.VolumeUp,
+                                selected = audioMenuOpen,
+                                onClick = {
+                                    subtitleMenuOpen = false
+                                    qualityMenuOpen = false
+                                    speedMenuOpen = false
+                                    audioMenuOpen = !audioMenuOpen
+                                }
+                            )
+                        }
                         if (state.streams.size > 1) {
                             PlayerActionPill(
                                 text = "Sources",
                                 icon = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                onClick = vm::chooseAnotherStream
+                                onClick = vm::openStreamPicker
                             )
                         }
                         if (state.episodeCount > 1) {
@@ -896,6 +1015,74 @@ fun PlayerScreen(
                                     onClick = {
                                         qualityMenuOpen = false
                                         vm.selectQuality(quality)
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    if (subtitleMenuOpen && state.subtitleTracks.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PlayerChip(
+                                label = "Off",
+                                selected = !subtitlesOn,
+                                onClick = {
+                                    subtitleMenuOpen = false
+                                    subtitlesOverride = false
+                                    vm.rememberSubtitlesEnabled(false)
+                                }
+                            )
+                            state.subtitleTracks
+                                .distinctBy { it.lang }
+                                .forEach { track ->
+                                    PlayerChip(
+                                        label = track.displayLabel,
+                                        selected = subtitlesOn &&
+                                            track.lang == activeSubtitle?.lang,
+                                        onClick = {
+                                            subtitleMenuOpen = false
+                                            subtitlesOverride = true
+                                            // Persisting the language re-runs the selection
+                                            // effect, so the new track shows up without
+                                            // restarting; the enable flag has to be saved
+                                            // too, or "Off" would swallow this choice.
+                                            vm.rememberSubtitleLanguage(track.lang)
+                                            vm.rememberSubtitlesEnabled(true)
+                                        }
+                                    )
+                                }
+                        }
+                    }
+
+                    if (audioMenuOpen && audioTracks.size > 1) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            audioTracks.forEach { (language, label) ->
+                                PlayerChip(
+                                    label = label,
+                                    selected = language == audioLanguage,
+                                    onClick = {
+                                        audioMenuOpen = false
+                                        audioLanguage = language
+                                        player?.let { exo ->
+                                            exo.trackSelectionParameters =
+                                                exo.trackSelectionParameters.buildUpon()
+                                                    .setPreferredAudioLanguage(language)
+                                                    .build()
+                                        }
                                     }
                                 )
                             }
@@ -1253,28 +1440,86 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
 }
 
 /**
- * Builds the player item, attaching a sidecar subtitle track when the addon supplied
- * one. Stremio subtitles are plain WebVTT or SubRip files; Media3 renders both.
+ * The audio tracks in [tracks] as (language, label) pairs, one per language.
+ *
+ * A file often carries several renditions of the same language (commentary, stereo and
+ * surround); listing each would make the picker repeat itself, and Media3 already picks the
+ * best rendition for a language. An untagged track is labelled rather than dropped, because
+ * a file with no language metadata still needs a way to reach its second track.
  */
-private fun mediaItemFor(stream: StreamInfo): MediaItem {
-    val builder = MediaItem.Builder().setUri(stream.url)
-    val subtitle = stream.subtitleUrl
-    if (subtitle != null) {
-        val mime = when {
-            subtitle.substringBefore('?').endsWith(".srt", ignoreCase = true) ->
-                MimeTypes.APPLICATION_SUBRIP
-            subtitle.substringBefore('?').endsWith(".ass", ignoreCase = true) ->
-                MimeTypes.TEXT_SSA
-            else -> MimeTypes.TEXT_VTT
+private fun audioChoices(tracks: Tracks): List<Pair<String, String>> =
+    tracks.groups
+        .filter { it.type == C.TRACK_TYPE_AUDIO }
+        .flatMap { group -> (0 until group.length).map { group.getTrackFormat(it) } }
+        .map { format ->
+            val language = format.language.orEmpty()
+            language to (
+                format.label?.takeIf { it.isNotBlank() }
+                    ?: format.language?.takeIf { it.isNotBlank() }
+                        ?.let(SubtitleTrack::languageName)
+                    ?: "Original"
+                )
         }
+        .distinctBy { it.first }
+
+/**
+ * True for the player errors a different release can actually fix. A missing decoder or an
+ * unsupported container is about the file; a 403 or a timeout would fail identically on the
+ * next stream, so those stay visible instead of silently moving on.
+ */
+private fun PlaybackException.isDecodeFailure(): Boolean = when (errorCode) {
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> true
+    else -> false
+}
+
+/**
+ * Builds the player item, attaching every subtitle the addon offered. Stremio subtitles
+ * are plain WebVTT or SubRip files; Media3 renders both, and labelling each track with its
+ * declared language is what makes the language picker and "subtitle off" work.
+ *
+ * A downloaded file has no addon behind it, so its subtitle list is whatever was saved
+ * beside the video; [StreamInfo.subtitles] carries that through unchanged. [preferredLanguage]
+ * marks the matching track as the default so the first frame already shows the right cues.
+ */
+private fun mediaItemFor(stream: StreamInfo, preferredLanguage: String): MediaItem {
+    val builder = MediaItem.Builder().setUri(stream.url)
+    val tracks = stream.subtitles.ifEmpty {
+        // Single-subtitle sources (Jellyfin aside) only set subtitleUrl.
+        stream.subtitleUrl?.let { listOf(SubtitleTrack(lang = "und", url = it)) }.orEmpty()
+    }
+    val distinct = tracks.distinctBy { it.url }
+    val defaultTrack = distinct.firstOrNull {
+        preferredLanguage.isNotBlank() && it.lang.equals(preferredLanguage, true)
+    } ?: distinct.firstOrNull()
+    if (distinct.isNotEmpty()) {
         builder.setSubtitleConfigurations(
-            listOf(
-                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(subtitle))
-                    .setMimeType(mime)
-                    .setLanguage("und")
-                    .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
+            distinct.map { track ->
+                MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(track.url))
+                    .setMimeType(
+                        when (track.format) {
+                            "srt" -> MimeTypes.APPLICATION_SUBRIP
+                            "ass" -> MimeTypes.TEXT_SSA
+                            "ttml" -> MimeTypes.APPLICATION_TTML
+                            "sub" -> MimeTypes.APPLICATION_SUBRIP
+                            else -> MimeTypes.TEXT_VTT
+                        }
+                    )
+                    .setLanguage(track.lang)
+                    .setLabel(track.label)
+                    .setSelectionFlags(
+                        if (track == defaultTrack) {
+                            androidx.media3.common.C.SELECTION_FLAG_DEFAULT
+                        } else {
+                            0
+                        }
+                    )
                     .build()
-            )
+            }
         )
     }
     return builder.build()

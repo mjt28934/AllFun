@@ -7,6 +7,7 @@ import app.allfun.data.content.category
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.StreamInfo
+import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
 import app.allfun.data.source.StremioSource
@@ -50,6 +51,15 @@ class PlayerViewModel(
         val genres: List<String> = emptyList(),
         val overview: String = ""
     ) {
+        /** Every subtitle language the current stream offers, "Off" implied by the toggle. */
+        val subtitleTracks: List<SubtitleTrack>
+            get() = stream?.subtitles?.ifEmpty {
+                // Single-subtitle sources only set subtitleUrl; show that one rather than
+                // hiding the picker. A download has no stream list at all, so this has to
+                // read from the playing stream rather than from [streams].
+                stream.subtitleUrl?.let { listOf(SubtitleTrack(lang = "und", url = it)) }.orEmpty()
+            }.orEmpty()
+
         /** The resolution menu: every quality the addons offered, default first. */
         val availableQualities: List<String>
             get() = StremioTorrents.qualities(streams)
@@ -145,12 +155,13 @@ class PlayerViewModel(
         viewModelScope.launch {
             try {
                 val unitId = episode.sourceUnitId ?: episode.id
-                // A downloaded film or episode plays from the app's own storage first.
-                // Downloads are keyed by the local episode row.
-                val localFile = container.downloads.localStream(mediaId, episode.id)
-                if (localFile != null) {
+                // A downloaded film or episode plays from the app's own storage first, with
+                // whatever subtitles were saved beside it. Downloads are keyed by the local
+                // episode row.
+                val local = container.downloads.localPlayback(mediaId, episode.id)
+                if (local != null) {
                     _state.update {
-                        it.copy(stream = StreamInfo(url = localFile), loading = false)
+                        it.copy(stream = local, loading = false)
                     }
                     return@launch
                 }
@@ -198,6 +209,21 @@ class PlayerViewModel(
         val streams = _state.value.streams
         if (index !in streams.indices) return
         play(streams, index)
+    }
+
+    /**
+     * Moves to the next release after the device failed to decode the current one.
+     *
+     * Returns false when there is nothing left to try, so the caller shows the decode
+     * error instead of pretending it recovered. Only decode failures reach here: a dead
+     * link on stream 3 says nothing about stream 4, but a missing decoder often does.
+     */
+    fun fallbackAfterDecodeFailure(): Boolean {
+        val current = _state.value
+        val next = current.selectedStreamIndex + 1
+        if (next !in current.streams.indices) return false
+        play(current.streams, next)
+        return true
     }
 
     /**
@@ -253,6 +279,13 @@ class PlayerViewModel(
             it.copy(error = null, torrentStatus = null, loading = true)
         }
         open(_state.value.episodeIndex, _state.value.startPositionMs)
+    }
+
+    /** Opens the source list from the player's own controls, without waiting for an error. */
+    fun openStreamPicker() {
+        if (_state.value.streams.isNotEmpty()) {
+            _state.update { it.copy(showStreamPicker = true) }
+        }
     }
 
     /** Closes the full source list without leaving the player. */
@@ -317,6 +350,20 @@ class PlayerViewModel(
     /** Releases libtorrent when the player screen goes away, not only when the VM dies. */
     fun stopTorrentPlayback() {
         container.torrents.stop()
+    }
+
+    /** Remembers the subtitle language so the next episode starts with the same one. */
+    fun rememberSubtitleLanguage(language: String) {
+        container.appScope.launch { container.settings.setSubtitleLanguage(language) }
+    }
+
+    /**
+     * Remembers whether subtitles are on, so "Off" in the player lasts past the next
+     * episode. Without this, choosing Off only silenced the current film and the next
+     * episode turned subtitles back on, which read as the choice being ignored.
+     */
+    fun rememberSubtitlesEnabled(enabled: Boolean) {
+        container.appScope.launch { container.settings.setSubtitlesEnabled(enabled) }
     }
 
     override fun onCleared() {
