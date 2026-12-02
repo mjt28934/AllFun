@@ -53,6 +53,9 @@ fun Throwable.toUserError(subject: String = "this"): UserError {
             else -> "Could not load $subject. Check your connection or try again."
         }
         is SecurityException -> "AllFun is not allowed to open that file."
+        is UnsupportedOperationException ->
+            "The downloads folder refused to let AllFun write that file. Choose the folder " +
+                "again in Settings, or switch to app storage."
         is IllegalArgumentException -> raw
         else -> raw
     }

@@ -151,11 +151,30 @@ class DownloadStorage(private val context: Context) {
             "file" -> uri.path?.let(::File)?.parentFile?.listFiles()?.map { file ->
                 Sibling(file.name, file.length(), Uri.fromFile(file).toString())
             }.orEmpty()
-            else -> doc(uri)?.parentFile?.listFiles()?.map { child ->
-                Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
-            }.orEmpty()
+            else -> {
+                // A document created through a picked folder has no parent object attached,
+                // so `parentFile` is null there. The folder is still derivable from the
+                // document id that the tree URI already carries.
+                val parent = doc(uri)?.parentFile ?: parentOf(uri)
+                parent?.listFiles()?.map { child ->
+                    Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
+                }.orEmpty()
+            }
         }
     }.getOrDefault(emptyList())
+
+    /** The containing folder of a document inside a picked tree, or null at the root. */
+    private fun parentOf(uri: Uri): DocumentFile? {
+        if (!DocumentsContract.isTreeUri(uri)) return null
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            ?: return null
+        val parentId = parentDocumentId(rootId, id) ?: return null
+        val parentUri = runCatching {
+            DocumentsContract.buildDocumentUriUsingTree(uri, parentId)
+        }.getOrNull() ?: return null
+        return doc(parentUri)
+    }
 
     /** Writes in one pass through a `name.part` document, then renames it into place. */
     fun writeStaged(dir: Uri, name: String, mime: String, bytes: ByteArray): Uri? {
@@ -173,8 +192,18 @@ class DownloadStorage(private val context: Context) {
         }
         val part = createFile(dir, name + PART_SUFFIX, mime) ?: return null
         write(part, bytes)
-        val renamed = DocumentFile.fromSingleUri(context, part)?.renameTo(name) == true
-        if (renamed) return child(dir, name) ?: part
+        // The rename has to go through a tree-scoped document. A document created inside a
+        // picked folder has a `/tree/<root>/document/<id>` URI, and wrapping one from
+        // `fromSingleUri` produces a SingleDocumentFile whose renameTo throws
+        // UnsupportedOperationException rather than failing. That exception used to escape
+        // writeStaged and fail every manga page written to a chosen folder, while films
+        // (written with no rename) worked. The copy below stays as the fallback for
+        // providers that refuse to rename.
+        val staged = documentFor(part)
+        val renamed = runCatching { staged?.renameTo(name) }.getOrNull() == true
+        // After a successful rename the document object holds the new URI, which is exact
+        // even when the provider does not list the folder back immediately.
+        if (renamed) return staged?.uri ?: child(dir, name) ?: part
         val target = createFile(dir, name, mime) ?: run {
             delete(part)
             return null
@@ -306,13 +335,29 @@ class DownloadStorage(private val context: Context) {
             .filter { it.isNotBlank() }
     }
 
-    private fun doc(uri: Uri): DocumentFile? = runCatching {
-        if (DocumentsContract.isTreeUri(uri)) {
+    private fun doc(uri: Uri): DocumentFile? = runCatching { documentFor(uri) }.getOrNull()
+
+    /**
+     * Wraps [uri] in the document type that can actually mutate it.
+     *
+     * A file created under a picked folder has a `/tree/<root>/document/<id>` URI. That is
+     * a tree URI, so it needs [DocumentFile.fromTreeUri]; `fromSingleUri` would wrap it in
+     * a SingleDocumentFile, whose `renameTo`, `createFile` and `listFiles` all throw
+     * `UnsupportedOperationException`. The fallback keeps a plain `/document/<id>` URI
+     * (as produced by providers outside a tree) working.
+     */
+    internal fun documentFor(uri: Uri): DocumentFile? {
+        if (uri.scheme != "content") return null
+        return if (DocumentsContract.isTreeUri(uri)) {
             DocumentFile.fromTreeUri(context, uri)
         } else {
             DocumentFile.fromSingleUri(context, uri)
         }
-    }.getOrNull()
+    }
+
+    /** True when [uri] points at a document inside a picked tree, not a standalone one. */
+    internal fun isTreeDocument(uri: Uri): Boolean =
+        uri.scheme == "content" && DocumentsContract.isTreeUri(uri)
 
     companion object {
         private const val PART_SUFFIX = ".part"
@@ -328,6 +373,22 @@ class DownloadStorage(private val context: Context) {
                 .trim()
                 .take(60)
                 .ifBlank { "item" }
+
+        /**
+         * The document id of the folder that contains [id], given the tree's root id.
+         *
+         * Storage providers compose child ids as `<parent>/<name>`, so the parent is
+         * everything before the last separator. The tree root has no parent, and a root id
+         * that happens to contain a separator (some providers use `root:folder`) must not
+         * be truncated into a different document.
+         */
+        fun parentDocumentId(rootId: String, id: String): String? {
+            if (id == rootId) return null
+            val cut = id.lastIndexOf('/')
+            if (cut <= 0) return null
+            val parent = id.substring(0, cut)
+            return parent.takeIf { it.isNotEmpty() }
+        }
     }
 }
 
