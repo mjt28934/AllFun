@@ -35,10 +35,14 @@ class DownloadNotifier(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         ensureChannel(manager)
 
+        // One notification per title, keyed by media id: a 50-chapter batch used to post 50
+        // separate notifications that did not even collapse. The newest chapter replaces the
+        // previous line for the same title, which is what the user needs to know.
         val open = PendingIntent.getActivity(
             context,
-            row.key.hashCode(),
-            Intent(context, MainActivity::class.java),
+            row.mediaId.hashCode(),
+            Intent(context, MainActivity::class.java)
+                .putExtra(MainActivity.EXTRA_MEDIA_ID, row.mediaId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val text = "${row.mediaTitle} · ${row.unitTitle}"
@@ -50,22 +54,22 @@ class DownloadNotifier(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setGroup(GROUP)
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        // Stated here, at the call, rather than only in notificationsAllowed(): lint cannot
+        // follow the permission across a helper and a builder, and a revoked grant between
+        // the two must not throw.
+        val canPost = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
+            ) == PackageManager.PERMISSION_GRANTED
+        if (!canPost) return
         runCatching {
             NotificationManagerCompat.from(context)
-                .notify(row.key.hashCode(), notification)
+                .notify(row.mediaId.hashCode(), notification)
         }
     }
 
@@ -86,6 +90,5 @@ class DownloadNotifier(private val context: Context) {
 
     private companion object {
         const val CHANNEL_ID = "allfun_download_done"
-        const val GROUP = "allfun_downloads"
     }
 }

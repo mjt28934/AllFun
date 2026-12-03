@@ -10,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.annotation.RequiresApi
 import app.allfun.AllFunApp
 import app.allfun.MainActivity
 import app.allfun.data.db.DownloadStatus
@@ -64,6 +65,24 @@ class DownloadForegroundService : Service() {
         observer?.cancel()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    /**
+     * Android 15 limits a `dataSync` service to six hours per app per day and calls this
+     * when the budget runs out. Without it the process is killed mid-transfer with no state
+     * change; pausing the queue keeps the rows honest and the partial files usable.
+     */
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onTimeout(startId: Int) {
+        onTimeout(startId, 0)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val container = (application as AllFunApp).container
+        serviceScope.launch { runCatching { container.downloads.pauseAll() } }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf(startId)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

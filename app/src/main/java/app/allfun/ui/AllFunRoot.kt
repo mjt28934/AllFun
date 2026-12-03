@@ -51,6 +51,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import androidx.navigation.navArgument
 import kotlinx.coroutines.flow.map
 import app.allfun.data.AppContainer
 import app.allfun.data.content.ContentCategory
+import app.allfun.data.download.DownloadNavigation
 import app.allfun.data.model.MediaKind
 import app.allfun.data.settings.Settings
 import app.allfun.ui.category.CategoryScreen
@@ -311,6 +313,15 @@ fun AllFunRoot(container: AppContainer) {
         val currentRoute = backStackEntry?.destination?.route
         val showBar = tabs.any { it.route == currentRoute }
         val reduceMotion = LocalReduceMotion.current
+
+        // A finished-download notification asks for one title. Landing on the Movies tab
+        // made the notification useless, so the request opens the title's own screen.
+        val pendingDownload by DownloadNavigation.pending.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingDownload) {
+            val mediaId = pendingDownload ?: return@LaunchedEffect
+            DownloadNavigation.clear()
+            nav.navigate(Routes.detail(mediaId))
+        }
         // Section shortcuts on the category screens jump to the Library tab with the same
         // state behaviour as the bottom bar, so they never stack duplicate destinations.
         val openLibrary: () -> Unit = {
