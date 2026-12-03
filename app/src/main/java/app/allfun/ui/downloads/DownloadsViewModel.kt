@@ -37,6 +37,14 @@ data class DownloadGroup(
     }
 
     /**
+     * Bytes this title's saved files take on disk. Only completed rows count: a partial
+     * download has nothing readable behind it yet, so including it would overstate what the
+     * user could delete and free.
+     */
+    val completedBytes: Long
+        get() = completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
+
+    /**
      * Transfer progress for the header. Only rows that really reported progress count, so
      * a title with one finished chapter and one fresh queue entry does not read as 0%, and
      * a server that sent no length leaves the number out instead of inventing one.

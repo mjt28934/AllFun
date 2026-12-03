@@ -176,4 +176,28 @@ class DownloadsQueueTest {
             DownloadFilter.entries.sumOf { group.only(it).rows.size }
         )
     }
+
+    /**
+     * A saved title's heading shows its total size, because the rows only say how big each
+     * file is. A partial download has no readable file, so counting it would promise space
+     * the user cannot reclaim.
+     */
+    @Test
+    fun `a saved title totals only the files that are really on disk`() {
+        val state = DownloadsUiState(
+            rows = listOf(
+                row("saved1", status = DownloadStatus.COMPLETED, order = 1)
+                    .copy(totalBytes = 2_000_000),
+                // A completed row whose size was never recorded falls back to bytes written.
+                row("saved2", status = DownloadStatus.COMPLETED, order = 2)
+                    .copy(totalBytes = 0, downloadedBytes = 500_000),
+                row("partial", status = DownloadStatus.RUNNING, order = 3)
+                    .copy(totalBytes = 9_000_000, downloadedBytes = 100_000)
+            )
+        )
+        val group = state.groups.single()
+
+        assertEquals(2_500_000L, group.completedBytes)
+        assertEquals(2, group.only(DownloadFilter.SAVED).rows.size)
+    }
 }

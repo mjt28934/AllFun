@@ -2,7 +2,6 @@ package app.allfun.ui.downloads
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,14 +12,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Cancel
@@ -32,11 +30,9 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -50,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,16 +56,14 @@ import app.allfun.data.db.DownloadStatus
 import app.allfun.data.download.QueueOrder
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
-import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunTabs
 import app.allfun.ui.components.AnimatedProgress
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
-import app.allfun.ui.components.Overline
 import app.allfun.ui.components.TopBarAction
 import app.allfun.ui.components.rememberViewModel
-import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.formatBytes
@@ -78,14 +71,19 @@ import java.text.DateFormat
 import java.util.Date
 
 /**
- * Downloads → the live queue, with Komikku's behaviour.
+ * Downloads → the live queue.
  *
- * The queue is explicit and persisted: every item has a position that drag-free menu
- * actions ("move to top"/"move to bottom"), whole-title moves and the sort menu rewrite.
- * One floating button pauses or resumes the downloader; the overflow can cancel the whole
- * queue. Completed downloads stay because they are real files the Library reads offline.
+ * The screen answers three questions in this order: what is moving, what is already saved,
+ * and what failed. Each is a tab with its own number, pinned under the title so a long
+ * history of saved chapters cannot push it off screen. Every title is then one line of
+ * heading and its rows, with no repeated counts: the tab counts what is visible, the title
+ * line says what that title is doing, and the row says what that one file is doing. A
+ * number that appeared twice was the reason this screen read as a wall of text.
+ *
+ * The queue itself is explicit and persisted: moving an item or a title rewrites a stored
+ * position, and one action pauses or resumes the whole downloader.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadsScreen(
     container: AppContainer,
@@ -106,9 +104,7 @@ fun DownloadsScreen(
     var filter by remember { mutableStateOf(DownloadFilter.ACTIVE) }
 
     // A queue with years of finished chapters is mostly archive, so the screen opens on what
-    // is moving. Completed and failed exist as their own answers instead of crowding it.
-    // Derived each frame rather than remembered: `state.groups` is itself computed, so a
-    // remember keyed on it would miss every time and only hide the cost.
+    // is moving. Saved and Failed exist as their own answers instead of crowding it.
     val visibleGroups = state.groups
         .mapNotNull { group -> group.only(filter) }
         .filter { it.rows.isNotEmpty() }
@@ -126,59 +122,73 @@ fun DownloadsScreen(
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            Column(Modifier.statusBarsPadding()) {
-                AppTopBar(
-                    title = "Downloads",
-                    meta = when {
-                        state.activeCount > 0 -> "${state.activeCount} downloading"
-                        state.rows.isEmpty() -> "Nothing queued"
-                        else -> "${state.rows.size} in the queue"
-                    },
-                    onBack = onBack,
-                    actions = {
-                        if (state.canToggleQueue) {
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            AppTopBar(
+                title = "Downloads",
+                // The size is the one fact that is nowhere else on the screen. The number of
+                // active items is already the Active tab, so repeating it here was noise.
+                meta = buildList {
+                    if (state.paused) add("Paused")
+                    if (state.rows.isEmpty()) {
+                        add("Nothing queued")
+                    } else {
+                        add("${formatBytes(state.completedBytes)} stored")
+                    }
+                }.joinToString(" · "),
+                onBack = onBack,
+                actions = {
+                    if (state.canToggleQueue) {
+                        TopBarAction(
+                            icon = if (state.paused) Icons.Outlined.PlayArrow
+                            else Icons.Outlined.Pause,
+                            contentDescription = if (state.paused) {
+                                "Resume downloads"
+                            } else {
+                                "Pause downloads"
+                            },
+                            onClick = vm::toggleQueue
+                        )
+                    }
+                    if (state.rows.isNotEmpty()) {
+                        Box {
                             TopBarAction(
-                                icon = if (state.paused) Icons.Outlined.PlayArrow
-                                else Icons.Outlined.Pause,
-                                contentDescription = if (state.paused) {
-                                    "Resume downloads"
-                                } else {
-                                    "Pause downloads"
-                                },
-                                onClick = vm::toggleQueue
+                                icon = Icons.AutoMirrored.Outlined.Sort,
+                                contentDescription = "Order the queue",
+                                onClick = { sortOpen = true }
                             )
-                        }
-                        if (state.rows.isNotEmpty()) {
-                            Box {
-                                TopBarAction(
-                                    icon = Icons.AutoMirrored.Outlined.Sort,
-                                    contentDescription = "Order the queue",
-                                    onClick = { sortOpen = true }
-                                )
-                                DropdownMenu(
-                                    expanded = sortOpen,
-                                    onDismissRequest = { sortOpen = false }
-                                ) {
-                                    QueueOrder.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(option.label) },
-                                            onClick = {
-                                                vm.sortQueue(option)
-                                                sortOpen = false
-                                            }
-                                        )
-                                    }
+                            DropdownMenu(
+                                expanded = sortOpen,
+                                onDismissRequest = { sortOpen = false }
+                            ) {
+                                QueueOrder.entries.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.label) },
+                                        onClick = {
+                                            vm.sortQueue(option)
+                                            sortOpen = false
+                                        }
+                                    )
                                 }
                             }
-                            Box {
-                                TopBarAction(
-                                    icon = Icons.Outlined.MoreVert,
-                                    contentDescription = "Queue options",
-                                    onClick = { menuOpen = true }
-                                )
-                                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        }
+                        Box {
+                            TopBarAction(
+                                icon = Icons.Outlined.MoreVert,
+                                contentDescription = "Queue options",
+                                onClick = { menuOpen = true }
+                            )
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false }
+                            ) {
                                 DropdownMenuItem(
                                     text = { Text("Cancel all") },
                                     enabled = state.activeCount > 0,
@@ -188,15 +198,27 @@ fun DownloadsScreen(
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Refresh queue") },
+                                    text = { Text("Retry stuck downloads") },
                                     onClick = {
                                         vm.refresh()
                                         menuOpen = false
                                     }
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Clear finished") },
-                                    enabled = state.completed.isNotEmpty() || state.failed.isNotEmpty(),
+                                    text = {
+                                        Text(
+                                            "Clear finished",
+                                            color = if (state.completed.isNotEmpty() ||
+                                                state.failed.isNotEmpty()
+                                            ) {
+                                                AllFun.colors.danger
+                                            } else {
+                                                AllFun.colors.textPrimary
+                                            }
+                                        )
+                                    },
+                                    enabled = state.completed.isNotEmpty() ||
+                                        state.failed.isNotEmpty(),
                                     onClick = {
                                         confirmClear = true
                                         menuOpen = false
@@ -206,102 +228,82 @@ fun DownloadsScreen(
                         }
                     }
                 }
-                )
-            }
-        }
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(bottom = 96.dp)
-        ) {
+            )
+
             if (state.rows.isEmpty()) {
-                item("empty") {
-                    EmptyState(
-                        icon = Icons.Outlined.Download,
-                        title = "Nothing queued",
-                        message = "Open a chapter, a book or a film and choose Download. " +
-                            "Progress and failures are shown here with what really happened.",
-                        illustration = EmptyIllustration.CARDS
-                    )
-                }
-            }
+                EmptyState(
+                    icon = Icons.Outlined.Download,
+                    title = "Nothing queued",
+                    message = "Open a chapter, a book or a film and choose Download. " +
+                        "Progress and failures are shown here with what really happened.",
+                    illustration = EmptyIllustration.CARDS
+                )
+            } else {
+                // Pinned, not scrolled: switching between moving and saved work is the main
+                // thing this screen is for, so the control never leaves the screen.
+                AllFunTabs(
+                    labels = DownloadFilter.entries.map { option ->
+                        val count = option.countIn(state)
+                        if (count > 0) "${option.label} ($count)" else option.label
+                    },
+                    selectedIndex = filter.ordinal,
+                    onSelect = { filter = DownloadFilter.entries[it] },
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .height(1.dp)
+                        .background(AllFun.colors.hairline)
+                )
 
-            if (state.rows.isNotEmpty()) {
-                item("summary") {
-                    DownloadSummary(
-                        active = state.activeCount,
-                        saved = state.completed.size,
-                        failed = state.failed.size,
-                        paused = state.paused
-                    )
-                }
-                item("filter") {
-                    DownloadFilterRow(
-                        selected = filter,
-                        onSelect = { filter = it },
-                        active = state.activeCount,
-                        saved = state.completed.size,
-                        failed = state.failed.size
-                    )
-                }
-            }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    // The shell already adds the navigation inset, so this only keeps the last
+                    // row off the gesture bar.
+                    contentPadding = PaddingValues(bottom = 24.dp)
+                ) {
+                    if (visibleGroups.isEmpty()) {
+                        item("empty-filter") {
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 32.dp)) {
+                                Text(
+                                    text = filter.emptyMessage,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = AllFun.colors.textSecondary
+                                )
+                            }
+                        }
+                    }
 
-            if (state.rows.isNotEmpty() && visibleGroups.isEmpty()) {
-                item("filtered-empty") {
-                    Text(
-                        text = when (filter) {
-                            DownloadFilter.ACTIVE -> "Nothing is downloading or queued."
-                            DownloadFilter.SAVED -> "No finished downloads yet."
-                            DownloadFilter.FAILED -> "No failed downloads. Nothing needs attention."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AllFun.colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)
-                    )
-                }
-            }
-
-            visibleGroups.forEachIndexed { groupIndex, group ->
-                stickyHeader(key = "group:${group.mediaId}:${filter.name}") {
-                    GroupHeader(
-                        group = group,
-                        onPauseAll = { vm.pauseAll(group.rows) },
-                        onResumeAll = { vm.resumeAll(group.rows) },
-                        onCancelAll = { pendingCancelGroup = group },
-                        onMoveTop = { vm.moveGroupToTop(group.mediaId) },
-                        onMoveBottom = { vm.moveGroupToBottom(group.mediaId) },
-                        onShow = { vm.openMedia(group.mediaId) }
-                    )
-                }
-                itemsIndexed(group.rows, key = { _, row -> row.key }) { index, row ->
-                    DownloadRow(
-                        row = row,
-                        onMoveTop = { vm.moveToTop(row.key) },
-                        onMoveBottom = { vm.moveToBottom(row.key) },
-                        onShow = { vm.openMedia(group.mediaId) },
-                        onPause = { vm.pause(row.key) },
-                        onResume = { vm.resume(row.key) },
-                        onRetry = { vm.retry(row.key) },
-                        onCancel = { pendingCancel = row },
-                        onRemove = { pendingRemove = row },
-                        onOpenDownload = { vm.openMedia(group.mediaId) },
-                        modifier = Modifier
-                            .staggeredReveal(index + groupIndex)
-                            .animateItem()
-                    )
-                }
-            }
-
-            if (state.rows.isNotEmpty()) {
-                item("storage") {
-                    Text(
-                        text = "${formatBytes(state.completedBytes)} stored on this device",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AllFun.colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)
-                    )
+                    visibleGroups.forEach { group ->
+                        item(key = "title:${group.mediaId}:${filter.name}") {
+                            TitleHeader(
+                                group = group,
+                                filter = filter,
+                                onPauseAll = { vm.pauseAll(group.rows) },
+                                onResumeAll = { vm.resumeAll(group.rows) },
+                                onCancelAll = { pendingCancelGroup = group },
+                                onMoveTop = { vm.moveGroupToTop(group.mediaId) },
+                                onMoveBottom = { vm.moveGroupToBottom(group.mediaId) },
+                                onShow = { vm.openMedia(group.mediaId) }
+                            )
+                        }
+                        itemsIndexed(group.rows, key = { _, row -> row.key }) { _, row ->
+                            DownloadRow(
+                                row = row,
+                                onMoveTop = { vm.moveToTop(row.key) },
+                                onMoveBottom = { vm.moveToBottom(row.key) },
+                                onShow = { vm.openMedia(group.mediaId) },
+                                onPause = { vm.pause(row.key) },
+                                onResume = { vm.resume(row.key) },
+                                onRetry = { vm.retry(row.key) },
+                                onCancel = { pendingCancel = row },
+                                onRemove = { pendingRemove = row },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -389,52 +391,35 @@ fun DownloadsScreen(
 }
 
 /** Which slice of the queue the screen is showing. */
-enum class DownloadFilter(val label: String) {
-    ACTIVE("Active"),
-    SAVED("Saved"),
-    FAILED("Failed")
+enum class DownloadFilter(val label: String, val emptyMessage: String) {
+    ACTIVE(
+        "Active",
+        "Nothing is downloading or queued."
+    ),
+    SAVED(
+        "Saved",
+        "No finished downloads yet. Downloaded chapters, books and films are kept here."
+    ),
+    FAILED(
+        "Failed",
+        "Nothing needs attention."
+    );
+
+    fun countIn(state: DownloadsUiState): Int = when (this) {
+        ACTIVE -> state.activeCount
+        SAVED -> state.completed.size
+        FAILED -> state.failed.size
+    }
 }
 
 /**
- * A copy of [this] narrowed to [filter], so the header counts describe what is on screen
- * rather than everything the title has ever downloaded.
+ * A copy of [this] narrowed to [filter], so the heading describes what is on screen rather
+ * than everything the title has ever downloaded.
  */
 internal fun DownloadGroup.only(filter: DownloadFilter): DownloadGroup = when (filter) {
     DownloadFilter.ACTIVE -> copy(rows = rows.filter { it.status.isActive })
     DownloadFilter.SAVED -> copy(rows = completed)
     DownloadFilter.FAILED -> copy(rows = failed)
-}
-
-@Composable
-private fun DownloadFilterRow(
-    selected: DownloadFilter,
-    onSelect: (DownloadFilter) -> Unit,
-    active: Int,
-    saved: Int,
-    failed: Int
-) {
-    // A narrow screen or a large text scale can exceed the row; scrolling keeps every
-    // filter reachable instead of squeezing the labels.
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        DownloadFilter.entries.forEach { option ->
-            val count = when (option) {
-                DownloadFilter.ACTIVE -> active
-                DownloadFilter.SAVED -> saved
-                DownloadFilter.FAILED -> failed
-            }
-            AllFunChip(
-                label = if (count > 0) "${option.label} $count" else option.label,
-                selected = option == selected,
-                onClick = { onSelect(option) }
-            )
-        }
-    }
 }
 
 /** Destructive confirmations share one sheet shape, so they never look like alerts. */
@@ -474,9 +459,15 @@ private fun ConfirmSheet(
     }
 }
 
+/**
+ * One title: its name, one line of what it is doing, and a menu. There is no progress bar
+ * here any more: the rows below already carry the percent, and a bar at the top of a group
+ * that averaged several chapters restated it less honestly.
+ */
 @Composable
-private fun GroupHeader(
+private fun TitleHeader(
     group: DownloadGroup,
+    filter: DownloadFilter,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onCancelAll: () -> Unit,
@@ -485,17 +476,16 @@ private fun GroupHeader(
     onShow: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
-    // The sticky header carries the group's own progress, so a title keeps answering
-    // "how far along is this?" even when its rows have scrolled away.
+    val active = filter == DownloadFilter.ACTIVE
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(AllFun.colors.bg)
+            .padding(top = 20.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 12.dp),
+                .padding(start = 20.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -506,38 +496,75 @@ private fun GroupHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "${group.rows.size}",
-                style = AllFunType.mono,
-                color = AllFun.colors.textTertiary,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            if (active) {
+                group.progress?.let { percent ->
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "$percent%",
+                        style = AllFunType.mono,
+                        color = AllFun.colors.accent
+                    )
+                }
+            }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
                     Icon(
                         Icons.Outlined.MoreVert,
                         contentDescription = "Actions for ${group.title}",
+                        tint = AllFun.colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Move this title to top") },
-                        enabled = group.active.isNotEmpty(),
-                        onClick = {
-                            onMoveTop()
-                            menu = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Move this title to bottom") },
-                        enabled = group.active.isNotEmpty(),
-                        onClick = {
-                            onMoveBottom()
-                            menu = false
-                        }
-                    )
+                    // A title whose visible rows are all saved or all failed has nothing to
+                    // reorder or pause. Offering five disabled entries made the menu look
+                    // broken, so it lists only what the current slice can actually do.
+                    if (active) {
+                        DropdownMenuItem(
+                            text = { Text("Move to top") },
+                            onClick = {
+                                onMoveTop()
+                                menu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Move to bottom") },
+                            onClick = {
+                                onMoveBottom()
+                                menu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Pause all") },
+                            onClick = {
+                                onPauseAll()
+                                menu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Resume all") },
+                            onClick = {
+                                onResumeAll()
+                                menu = false
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Cancel all", color = AllFun.colors.danger) },
+                            onClick = {
+                                onCancelAll()
+                                menu = false
+                            }
+                        )
+                    }
+                    if (filter == DownloadFilter.FAILED) {
+                        DropdownMenuItem(
+                            text = { Text("Retry all") },
+                            onClick = {
+                                onResumeAll()
+                                menu = false
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("Open title") },
                         onClick = {
@@ -545,98 +572,21 @@ private fun GroupHeader(
                             menu = false
                         }
                     )
-                    DropdownMenuItem(
-                        text = { Text("Pause all") },
-                        enabled = group.active.any {
-                            it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED
-                        },
-                        onClick = {
-                            onPauseAll()
-                            menu = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Resume all") },
-                        enabled = group.rows.any {
-                            it.isPaused ||
-                                it.status == DownloadStatus.WAITING ||
-                                it.status == DownloadStatus.FAILED ||
-                                it.status == DownloadStatus.CANCELED
-                        },
-                        onClick = {
-                            onResumeAll()
-                            menu = false
-                        }
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Cancel all") },
-                        enabled = group.active.isNotEmpty(),
-                        onClick = {
-                            onCancelAll()
-                            menu = false
-                        }
-                    )
                 }
             }
         }
         Text(
-            text = groupSummary(group),
+            text = groupHeading(group, filter),
             style = AllFunType.mono,
             color = AllFun.colors.textSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp)
         )
-        val progress = group.progress
-        if (progress != null && group.active.isNotEmpty()) {
-            AnimatedProgress(
-                progress = progress / 100f,
-                modifier = Modifier.padding(horizontal = 12.dp),
-                height = 3
-            )
-            Spacer(Modifier.height(6.dp))
-        } else {
-            HorizontalDivider(color = AllFun.colors.hairline.copy(alpha = 0.5f))
-        }
-    }
-}
-
-/**
- * A one-glance answer to "what is the queue doing?" before the groups start: how many
- * parts are moving, how many are on disk, and how many need attention.
- */
-@Composable
-private fun DownloadSummary(
-    active: Int,
-    saved: Int,
-    failed: Int,
-    paused: Boolean
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 8.dp)
-    ) {
-        Overline("Queue")
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = buildList {
-                add(
-                    when {
-                        paused -> "paused"
-                        active == 0 -> "idle"
-                        active == 1 -> "1 downloading"
-                        else -> "$active downloading"
-                    }
-                )
-                add("$saved saved")
-                if (failed > 0) add("$failed failed")
-            }.joinToString(" · "),
-            style = AllFunType.mono,
-            color = if (failed > 0) AllFun.colors.danger else AllFun.colors.textSecondary
+        HorizontalDivider(
+            color = AllFun.colors.hairline,
+            modifier = Modifier.padding(start = 20.dp, top = 10.dp)
         )
-        Spacer(Modifier.height(12.dp))
-        HorizontalDivider(thickness = 1.dp, color = AllFun.colors.hairline)
     }
 }
 
@@ -651,65 +601,66 @@ private fun DownloadRow(
     onRetry: () -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
-    onOpenDownload: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var menu by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(AllFun.colors.surface2),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = when (row.status) {
-                        DownloadStatus.COMPLETED -> Icons.Outlined.DownloadDone
-                        DownloadStatus.FAILED -> Icons.Outlined.Close
-                        DownloadStatus.CANCELED -> Icons.Outlined.Cancel
-                        DownloadStatus.WAITING -> Icons.Outlined.Pause
-                        else -> Icons.Outlined.Download
-                    },
-                    contentDescription = null,
-                    tint = when (row.status) {
-                        DownloadStatus.COMPLETED -> AllFun.colors.accent
-                        DownloadStatus.FAILED -> AllFun.colors.danger
-                        else -> AllFun.colors.accent
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+    val completed = row.status == DownloadStatus.COMPLETED
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // A plain icon, not an icon in a rounded tile: twelve tiles down a list read as
+            // twelve buttons, and none of them is one.
+            Icon(
+                imageVector = when (row.status) {
+                    DownloadStatus.COMPLETED -> Icons.Outlined.DownloadDone
+                    DownloadStatus.FAILED -> Icons.Outlined.Close
+                    DownloadStatus.CANCELED -> Icons.Outlined.Cancel
+                    DownloadStatus.WAITING -> Icons.Outlined.Pause
+                    else -> Icons.Outlined.Download
+                },
+                contentDescription = null,
+                tint = when (row.status) {
+                    DownloadStatus.COMPLETED -> AllFun.colors.success
+                    DownloadStatus.FAILED -> AllFun.colors.danger
+                    DownloadStatus.RUNNING -> AllFun.colors.accent
+                    else -> AllFun.colors.textTertiary
+                },
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = row.unitTitle,
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = if (completed) FontWeight.Normal else FontWeight.Medium,
+                    color = if (completed) AllFun.colors.textSecondary
+                    else AllFun.colors.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = statusText(row),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (row.status == DownloadStatus.FAILED) {
-                        AllFun.colors.danger
-                    } else {
-                        AllFun.colors.textSecondary
+                    color = when (row.status) {
+                        DownloadStatus.FAILED -> AllFun.colors.danger
+                        DownloadStatus.COMPLETED -> AllFun.colors.textTertiary
+                        else -> AllFun.colors.textSecondary
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            // The percent used to also start the status line, so a running row printed the
+            // same number twice. It lives here only.
             if (row.status == DownloadStatus.RUNNING && row.progress in 0..100) {
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = "${row.progress}%",
-                    style = MaterialTheme.typography.labelMedium,
+                    style = AllFunType.mono,
                     color = AllFun.colors.accent
                 )
             }
@@ -718,26 +669,12 @@ private fun DownloadRow(
                     Icon(
                         Icons.Outlined.MoreVert,
                         contentDescription = "Actions for ${row.unitTitle}",
+                        tint = AllFun.colors.textSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    // A finished row is read or deleted, not reordered, so its menu is short.
-                    if (row.status == DownloadStatus.COMPLETED) {
-                        DropdownMenuItem(
-                            text = { Text("Open download") },
-                            onClick = {
-                                onOpenDownload()
-                                menu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Open title") },
-                            onClick = {
-                                onShow()
-                                menu = false
-                            }
-                        )
+                    if (completed) {
                         DropdownMenuItem(
                             text = { Text("Delete files", color = AllFun.colors.danger) },
                             onClick = {
@@ -749,7 +686,7 @@ private fun DownloadRow(
                     }
                     if (row.status.isActive) {
                         // Same actions as Komikku's per-download menu, minus the title-wide
-                        // moves that already live on the group header.
+                        // moves that already live on the title's own menu.
                         DropdownMenuItem(
                             text = { Text("Move to top") },
                             onClick = {
@@ -817,71 +754,66 @@ private fun DownloadRow(
                 }
             }
         }
-        if (row.status == DownloadStatus.RUNNING) {
-            Spacer(Modifier.height(4.dp))
-            if (row.progress in 0..100) {
-                AnimatedProgress(
-                    progress = row.progress / 100f,
-                    modifier = Modifier.padding(start = 44.dp, end = 44.dp),
-                    height = 3
-                )
-            } else {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .padding(start = 44.dp, end = 44.dp),
-                    color = AllFun.colors.accent,
-                    trackColor = AllFun.colors.surface2
-                )
-            }
+        if (row.status == DownloadStatus.RUNNING && row.progress in 0..100) {
+            AnimatedProgress(
+                progress = row.progress / 100f,
+                modifier = Modifier.padding(start = 50.dp, end = 44.dp),
+                height = 2
+            )
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
 
-private fun groupSummary(group: DownloadGroup): String {
-    if (group.active.isEmpty()) {
-        return when {
-            group.completed.size == group.rows.size -> "${group.completed.size} saved"
-            group.failed.isNotEmpty() -> buildString {
-                append("${group.failed.size} failed")
-                if (group.completed.isNotEmpty()) append(" · ${group.completed.size} saved")
-            }
-            else -> "${group.rows.size} items"
+/**
+ * What one visible title is doing, in one line.
+ *
+ * It never repeats the tab count or the row's own percent: in Active it counts the states
+ * that are not obvious from a row, and in Saved it gives the one number a saved title has
+ * that its rows do not, which is its total size.
+ */
+private fun groupHeading(group: DownloadGroup, filter: DownloadFilter): String = when (filter) {
+    DownloadFilter.ACTIVE -> {
+        val paused = group.active.count { it.isPaused }
+        val downloading = group.active.count { it.status == DownloadStatus.RUNNING }
+        val queued = group.active.count {
+            it.status == DownloadStatus.QUEUED && !it.isPaused
         }
+        // Anything left is waiting on a condition such as Wi-Fi rather than on the user.
+        val waiting = (group.active.size - paused - downloading - queued).coerceAtLeast(0)
+        buildList {
+            if (downloading > 0) add("$downloading downloading")
+            if (queued > 0) add("$queued queued")
+            if (paused > 0) add("$paused paused")
+            if (waiting > 0) add("$waiting waiting")
+        }.joinToString(" · ").ifEmpty { "Queued" }
     }
-    val paused = group.active.count { it.isPaused }
-    val downloading = group.active.count { it.status == DownloadStatus.RUNNING }
-    val queued = group.active.count {
-        it.status == DownloadStatus.QUEUED && !it.isPaused
+    DownloadFilter.SAVED -> {
+        val files = group.rows.size
+        "${if (files == 1) "1 file" else "$files files"} · " +
+            formatBytes(group.completedBytes)
     }
-    // Anything left is waiting on a condition such as Wi-Fi rather than on the user.
-    val waiting = (group.active.size - paused - downloading - queued).coerceAtLeast(0)
-    val parts = buildList {
-        if (downloading > 0) add("$downloading downloading")
-        if (queued > 0) add("$queued queued")
-        if (paused > 0) add("$paused paused")
-        if (waiting > 0) add("$waiting waiting")
-        group.progress?.let { add("$it%") }
-        if (group.completed.isNotEmpty()) add("${group.completed.size} saved")
+    DownloadFilter.FAILED -> {
+        val files = group.rows.size
+        if (files == 1) "1 download needs attention" else "$files downloads need attention"
     }
-    return parts.joinToString(" · ")
 }
 
+/**
+ * One row's own state. A running row shows its bytes here and its percent on the right, so
+ * the two halves of the line do different jobs.
+ */
 private fun statusText(row: DownloadEntity): String = when (row.status) {
-    DownloadStatus.RUNNING -> buildString {
-        if (row.progress in 0..100) append("Downloading ${row.progress}%")
-        else append("Downloading")
-        if (row.totalBytes > 0) {
-            append(" · ${formatBytes(row.downloadedBytes)} of ${formatBytes(row.totalBytes)}")
-        } else if (row.downloadedBytes > 0) {
-            append(" · ${formatBytes(row.downloadedBytes)}")
-        }
+    DownloadStatus.RUNNING -> when {
+        row.totalBytes > 0 ->
+            "${formatBytes(row.downloadedBytes)} of ${formatBytes(row.totalBytes)}"
+        row.downloadedBytes > 0 -> formatBytes(row.downloadedBytes)
+        else -> "Downloading"
     }
     DownloadStatus.QUEUED -> row.note ?: "Queued"
     DownloadStatus.WAITING -> row.note ?: "Paused"
     DownloadStatus.COMPLETED -> buildString {
-        append("Completed")
+        append("Saved")
         row.completedAt?.let {
             append(" · ")
             append(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)))

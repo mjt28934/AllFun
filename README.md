@@ -96,7 +96,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Unified content layer | Three categories are built from every enabled source of the matching kind: staged arrival, round-robin shelves, title dedupe with provider merging, per-request timeouts and a feed budget, provider state reporting with Retry and diagnostics, pagination, global search grouped by category, and a remembered preferred source per title |
 | Manga category, end to end | Weeb Central (real Keiyoushi extension installed from Discover) → Popular shelf with real covers → One Piece detail (1198 chapters, author, genres) → reader loads real page images → progress on the shelf |
 | Offline downloads | Manga pages, novel chapters, direct HTTP video and torrent video files; torrent pieces survive pause/restart and transfers use a foreground notification |
-| Download manager | Destination folder chosen once during first-run setup; grouped **Download queue** opened straight from Settings, with a count badge and sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, storage use; ten concurrent files, cancel-safe writes and a network callback that wakes a parked queue |
+| Download manager | Destination folder chosen once during first-run setup; **Active / Saved / Failed** tabs with counts, opened straight from Settings, with sort order, per-title and per-item menus, real progress, pause/resume, retries with backoff, cancel/remove, storage use; ten concurrent files, cancel-safe writes and a network callback that wakes a parked queue |
 | Library | All / Movies / Books / Manga with download count, size and completion date on the cards, remove-download with confirmation; a Reading activity entry in the top bar opens recent chapters across the library, saved passages and notes |
 | Search | Opens as an animated overlay inside the category: the grid blurs behind a translucent panel, results stay in place, and Back returns to the same scroll position; a full cross-category search is one tap away |
 | Extension marketplace | Real Keiyoushi and LNReader indexes; category scopes All / Movies / Books / Manga; Discover / Installed / Updates / Repositories; install, update, update all, enable, disable, uninstall, permissions |
@@ -256,18 +256,20 @@ Downloads are real files owned by AllFun, not bookmarks:
   Torrent-only releases download through a dedicated libtorrent session, select one video
   file, retain pieces when paused, and resume from those pieces. Removing the queue item
   deletes its partial data.
-- **Queue** — `Settings → Downloads` is a grouped **Download queue** with an explicit order
-  that is saved in the database: a count of unfinished items, sort by newest/oldest/chapter,
-  move an item or a whole title to top/bottom, items grouped under their title with a
-  summary (`2 downloading · 1 paused · 18%`), pause all / resume / cancel / delete per group,
-  a menu per item with real progress, and a floating **Pause** / **Resume** for the whole
-  engine. The screen shows **Active**, **Saved** and **Failed** separately, so a long history
-  of finished chapters does not crowd out what is still moving. A finished row's menu offers
-  **Open download** instead of the reordering actions that only make sense while queued.
-  Pausing is remembered; resuming continues from the same bytes, and failed
+- **Queue** — `Settings → Downloads` is a **Download queue** with an explicit order that is
+  saved in the database. **Active**, **Saved** and **Failed** are pinned tabs with their own
+  counts, so a long history of finished chapters cannot bury what is still moving, and the
+  control stays on screen while the list scrolls. Under each tab a title is one heading line
+  (name, then its percent or total size) and its rows, with no repeated numbers: the tab
+  counts what is visible, the heading says what the title is doing, and the row says what
+  that one file is doing. Rows are two lines of text, a status glyph and a menu, with one
+  progress bar only while a row is running. Per title: sort by newest/oldest/chapter, move to
+  top or bottom, pause all / resume all / cancel all. Per item: move, pause or resume, cancel,
+  retry, and delete files, and the confirmation says which of the two things it is about to
+  do. The header carries the bytes stored on the device and one **Pause** / **Resume** for the
+  whole engine. Pausing is remembered; resuming continues from the same bytes, and failed
   transfers are retried three times with backoff before they are reported. Downloads use
-  whichever network is available and run ten at a time. Removal asks before deleting files,
-  and the confirmation says which of the two things it is about to do.
+  whichever network is available and run ten at a time.
 - **Notifications** — the progress notification opens the app, and a finished chapter posts
   one line per title that opens that title when tapped. A 50-chapter batch therefore
   refreshes one notification instead of posting fifty.
