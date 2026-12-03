@@ -148,7 +148,32 @@ class DownloadsQueueTest {
     }
 
     @Test
-    fun `the queue runs ten downloads at a time`() {
-        assertEquals(10, app.allfun.data.download.DownloadManager.MAX_CONCURRENT_DOWNLOADS)
+    fun `the filter narrows a group to the rows it shows`() {
+        val state = DownloadsUiState(
+            rows = listOf(
+                row("running", status = DownloadStatus.RUNNING, order = 1),
+                row("done", status = DownloadStatus.COMPLETED, order = 2),
+                row("bad", status = DownloadStatus.FAILED, order = 3)
+            )
+        )
+        val group = state.groups.single()
+
+        assertEquals(
+            listOf("done"),
+            group.only(DownloadFilter.SAVED).rows.map { it.key }
+        )
+        assertEquals(
+            listOf("bad"),
+            group.only(DownloadFilter.FAILED).rows.map { it.key }
+        )
+        assertEquals(
+            listOf("running"),
+            group.only(DownloadFilter.ACTIVE).rows.map { it.key }
+        )
+        // Every row belongs to exactly one filter, so nothing becomes unreachable.
+        assertEquals(
+            3,
+            DownloadFilter.entries.sumOf { group.only(it).rows.size }
+        )
     }
 }

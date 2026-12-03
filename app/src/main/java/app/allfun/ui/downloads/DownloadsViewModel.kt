@@ -216,8 +216,13 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun remove(key: String) = launch {
+        // The message has to match what was actually there: a failed row has no files.
+        val row = state.value.rows.firstOrNull { it.key == key }
+        val hadFiles = row?.status == DownloadStatus.COMPLETED
         container.downloads.remove(key)
-        _messages.send("Downloaded files removed.")
+        _messages.send(
+            if (hadFiles) "Downloaded files removed." else "Removed from the queue."
+        )
     }
 
     fun clearFinished() = launch {
