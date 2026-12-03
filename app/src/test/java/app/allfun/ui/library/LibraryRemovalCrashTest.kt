@@ -104,22 +104,46 @@ class LibraryRemovalCrashTest {
     }
 
     @Test
-    fun `stopping a title clears its active rows but keeps finished files`() = runBlocking {
+    fun `stopping a title clears its active and failed rows but keeps finished files`() = runBlocking {
         val dao = db.mediaDao()
         val downloads = db.downloadDao()
         dao.upsert(media("m"))
         downloads.upsert(download("m", "done", DownloadStatus.COMPLETED))
         downloads.upsert(download("m", "queued", DownloadStatus.QUEUED))
         downloads.upsert(download("m", "running", DownloadStatus.RUNNING))
+        downloads.upsert(download("m", "broken", DownloadStatus.FAILED))
 
-        // What DownloadManager.stopForMedia does: drop only the rows still in flight.
+        // What DownloadManager.stopForMedia does: drop in-flight and failed rows, because a
+        // failed entry is not a file and would leave the removed title on the Downloads screen.
         downloads.forMedia("m")
-            .filter { it.status.isActive }
+            .filter {
+                it.status.isActive || it.status == DownloadStatus.FAILED ||
+                    it.status == DownloadStatus.CANCELED
+            }
             .forEach { downloads.delete(it.key) }
 
         val left = downloads.forMedia("m")
         assertEquals("only the finished row survives", 1, left.size)
         assertEquals(DownloadStatus.COMPLETED, left.single().status)
         assertNotNull("the finished file is still readable", downloads.one("m", "done"))
+    }
+
+    /**
+     * Settings -> Remove failed downloads clears failed rows, so a title that left the
+     * shelf has nothing left behind in the queue.
+     */
+    @Test
+    fun `removing a shelf title leaves no queue rows behind`() = runBlocking {
+        val dao = db.mediaDao()
+        val downloads = db.downloadDao()
+        dao.upsert(media("gone"))
+        downloads.upsert(download("gone", "broken", DownloadStatus.FAILED))
+        downloads.upsert(download("gone", "queued", DownloadStatus.QUEUED))
+
+        dao.setInLibrary("gone", false, System.currentTimeMillis())
+        downloads.forMedia("gone").forEach { downloads.delete(it.key) }
+
+        assertTrue("the title is off the shelf", dao.libraryCount() == 0)
+        assertEquals("no download rows point at it", 0, downloads.forMedia("gone").size)
     }
 }

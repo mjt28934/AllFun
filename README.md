@@ -60,7 +60,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **175 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup, shared download folder layout and naming, picker-folder document handling, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
+| `:app:testDebugUnitTest` | **184 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store, shared download folder layout and naming, picker-folder document handling, queue filters, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
 | APK metadata | `app.allfun`, `versionCode 1501`, `versionName 0.15.1`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
@@ -260,9 +260,16 @@ Downloads are real files owned by AllFun, not bookmarks:
   move an item or a whole title to top/bottom, items grouped under their title with a
   summary (`2 downloading · 1 paused · 18%`), pause all / resume / cancel / delete per group,
   a menu per item with real progress, and a floating **Pause** / **Resume** for the whole
-  engine. Pausing is remembered; resuming continues from the same bytes, and failed
+  engine. The screen shows **Active**, **Saved** and **Failed** separately, so a long history
+  of finished chapters does not crowd out what is still moving. A finished row's menu offers
+  **Open download** instead of the reordering actions that only make sense while queued.
+  Pausing is remembered; resuming continues from the same bytes, and failed
   transfers are retried three times with backoff before they are reported. Downloads use
-  whichever network is available and run ten at a time. Removal asks before deleting files.
+  whichever network is available and run ten at a time. Removal asks before deleting files,
+  and the confirmation says which of the two things it is about to do.
+- **Notifications** — the progress notification opens the app, and a finished chapter posts
+  one line per title that opens that title when tapped. A 50-chapter batch therefore
+  refreshes one notification instead of posting fifty.
 - **Library** — custom collections, multi-select, add/remove from a collection, and bulk
   shelf removal. A completed download appears under **Downloaded** with its size, completion
   date and a badge on the card. Rows and files survive a restart; missing files are reported.
@@ -278,9 +285,8 @@ Settings has eleven sections, and every control writes a real preference that th
 | Reading | Manga layout, fit, page order, novel text size, line spacing and theme |
 | Playback | Resume position, subtitle language and turning subtitles off, both remembered for the next episode |
 | Extensions | Links to the Extensions screen and a summary of how providers feed the categories |
-| Downloads | The grouped download queue: persisted order, sort, move item/title, per-title and per-item actions, progress, global pause/resume, retries with backoff, cancel/remove, storage use; any network, ten at a time |
-| Storage | Cache/extension/database sizes, per-title download usage, orphan and stale-partial cleanup with confirmation, refresh |
-| Network | Timeouts, a real repository connection test, the default-deny HTTPS policy for sources, redirects and extension traffic, and a list of hosts the user allowed over plain HTTP with a Block action for each |
+| Downloads | The **Active / Saved / Failed** queue with persisted order, sort, move, per-title and per-item actions, progress, global pause/resume, retries with backoff, cancel/remove and storage use; any network, ten at a time |
+| Storage | Cache/extension/database sizes, per-title download usage including folder-picked downloads, orphan and stale-partial cleanup with confirmation, refresh || Network | Timeouts, a real repository connection test, the default-deny HTTPS policy for sources, redirects and extension traffic, and a list of hosts the user allowed over plain HTTP with a Block action for each |
 | App Updates | GitHub Releases check, download and install |
 | Backup | JSON export/restore through the system file picker |
 | About | Version, what the source layer runs, built-in repositories, unsupported features |
