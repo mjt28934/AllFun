@@ -45,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.16.0-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.16.0-release.apk.sha256
+(Get-FileHash .\AllFun-0.16.1-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.16.1-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -60,8 +60,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **184 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store, shared download folder layout and naming, picker-folder document handling, queue filters, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
-| APK metadata | `app.allfun`, `versionCode 1600`, `versionName 0.16.0`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **185 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store, shared download folder layout and naming, picker-folder document handling, queue filters and saved-size totals, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
+| APK metadata | `app.allfun`, `versionCode 1601`, `versionName 0.16.1`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -83,6 +83,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.15.0 verification | `:app:testDebugUnitTest` (169 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1500/0.15.0) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
 | 0.15.1 verification | `:app:testDebugUnitTest` (175 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; the compiled launcher, themed, notification and splash layers were read back out of the built APK; APK metadata (1501/0.15.1) and v2 signer verified; the release workflow repeats the unit tests and publishes the signed APK; emulator runtime verification was not available |
 | 0.16.0 verification | `:app:testDebugUnitTest` (184 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with lint unchanged at 47 issues and no errors; APK metadata (1600/0.16.0) and v2 signer verified; the orphan-cleanup and queue-filter fixes are pinned by unit tests; notification-tap and Android 15 service-timeout paths need a device and were not run; the release workflow repeats the unit tests and publishes the signed APK |
+| 0.16.1 verification | `:app:testDebugUnitTest` (185 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with lint unchanged at 47 issues and no errors; APK metadata (1601/0.16.1) and v2 signer verified; the rebuilt screen is UI-only, so the download paths it displays are the same ones 0.16.0 tested; the release workflow repeats the unit tests and publishes the signed APK |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -110,9 +111,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads opens the queue directly and the destination folder is picked during first-run setup; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.15.1](https://github.com/mjt28934/AllFun/releases/tag/v0.15.1) - `AllFun-0.15.1-release.apk`, 62,447,506 bytes, SHA-256 `5caf656ee5382f9e67d55304d21429b5afa219573883fda29c6dea9ea2b3d6ec` |
-| Current release | [v0.16.0](https://github.com/mjt28934/AllFun/releases/tag/v0.16.0) - `AllFun-0.16.0-release.apk`, 62,447,506 bytes, SHA-256 `e8088897dccbc6dfec313d8b48150f5b240ee2f48e81cdd859a974e7656b1328` |
-| Version | `0.16.0` (versionCode 1600) |
+| Previous release | [v0.16.0](https://github.com/mjt28934/AllFun/releases/tag/v0.16.0) - `AllFun-0.16.0-release.apk`, 62,447,506 bytes, SHA-256 `e8088897dccbc6dfec313d8b48150f5b240ee2f48e81cdd859a974e7656b1328` |
+| Current release | [v0.16.1](https://github.com/mjt28934/AllFun/releases/tag/v0.16.1) - `AllFun-0.16.1-release.apk`, size and SHA-256 published on the release page |
+| Version | `0.16.1` (versionCode 1601) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -514,10 +515,11 @@ Versions are semantic, and the tag is the single source of truth:
 | `v0.15.0` | `0.15.0` | `1500` |
 | `v0.15.1` | `0.15.1` | `1501` |
 | `v0.16.0` | `0.16.0` | `1600` |
+| `v0.16.1` | `0.16.1` | `1601` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.16.0` / `1600`.
+never disagree with its release. Local builds fall back to `0.16.1` / `1601`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
@@ -554,7 +556,7 @@ endpoint keeps pointing at the previous version. Fix the cause, move the tag (or
 and tag the fixed commit), and push again; the workflow replaces its own draft. A version
 that has already been published is never overwritten: bump the patch number instead.
 
-Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.16.0.md` is
+Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.16.1.md` is
 this release). If that file has no install heading, the workflow appends a short install
 block with the asset names and the in-app path.
 
