@@ -3,6 +3,7 @@ package app.allfun.data.download
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
 import java.io.File
+import java.net.URLDecoder
 
 /** One title's real footprint under the downloads directory. */
 data class StorageEntry(
@@ -45,7 +46,7 @@ object StorageInspector {
             var files = 0
             var partial = false
             group.forEach { row ->
-                val path = row.path?.let { canonicalOrNull(it) } ?: return@forEach
+                val path = localPath(row.path)?.let(::canonicalOrNull) ?: return@forEach
                 if (!isInside(rootDir, path)) {
                     unsafe++
                     return@forEach
@@ -88,7 +89,7 @@ object StorageInspector {
         if (!rootDir.exists()) return emptyList()
         val owned = HashSet<String>()
         rows.forEach { row ->
-            val path = row.path?.let { canonicalOrNull(it) } ?: return@forEach
+            val path = localPath(row.path)?.let(::canonicalOrNull) ?: return@forEach
             if (!isInside(rootDir, path)) return@forEach
             filesUnder(path).forEach { owned += it.canonicalPath }
         }
@@ -100,8 +101,36 @@ object StorageInspector {
     /** Canonical path only when it stays inside [root]; null otherwise. */
     fun ownedPath(root: File, raw: String?): File? {
         val rootDir = runCatching { root.canonicalFile }.getOrNull() ?: return null
-        val path = raw?.let { canonicalOrNull(it) } ?: return null
+        val path = raw?.let { localPath(it) }?.let(::canonicalOrNull) ?: return null
         return path.takeIf { isInside(rootDir, path) }
+    }
+
+    /**
+     * Turns a stored row path into a local file path, or null when it is not app storage.
+     *
+     * Rows are written as `Uri.toString()`, so an app-storage download is stored as
+     * `file:///data/...` while a user-picked folder is `content://...`. Treating that string
+     * as a plain path was a real bug: `file:///...` is not absolute, so every stored
+     * download fell outside the downloads folder, counted as an orphan, and was deleted by
+     * "Clean orphaned files". `content://` rows live in a folder the app must never prune,
+     * so they are reported as not-inspected instead of being guessed at.
+     */
+    internal fun localPath(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        if (!raw.contains("://")) return raw
+        val scheme = raw.substringBefore("://").lowercase()
+        if (scheme != "file") return null
+        // `file:///C:/x` and `file://server/share` both keep their leading slash, which is
+        // what makes the result absolute on both Windows and POSIX.
+        val withoutScheme = raw.substring("file://".length)
+        val decoded = runCatching { URLDecoder.decode(withoutScheme, "UTF-8") }
+            .getOrDefault(withoutScheme)
+        return if (decoded.startsWith("/") && decoded.length > 2 && decoded[2] == ':') {
+            // Windows drive letter: drop the leading slash so `File` sees `C:/x` as absolute.
+            decoded.substring(1)
+        } else {
+            decoded
+        }
     }
 
     fun isInside(root: File, path: File): Boolean {

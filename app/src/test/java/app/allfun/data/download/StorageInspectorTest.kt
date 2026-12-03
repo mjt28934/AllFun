@@ -85,4 +85,59 @@ class StorageInspectorTest {
         assertEquals(listOf(orphan.canonicalFile), orphans.map { it.canonicalFile })
         assertTrue(kept.exists())
     }
+
+    /**
+     * Rows are written as `Uri.fromFile(dir).toString()`, which is `file:///...`.
+     * Reading that string as a plain path made every stored download look orphaned, so
+     * "Clean orphaned files" deleted completed downloads while promising not to.
+     */
+    @Test
+    fun aRowStoredAsAFileUriStillOwnsItsFiles() {
+        val root = temp.newFolder("downloads")
+        val chapter = File(root, "Manga/Title/Ch1").apply { mkdirs() }
+        File(chapter, "page_001.jpg").writeBytes(ByteArray(10))
+        val orphan = File(root, "stray.bin").apply { writeBytes(ByteArray(7)) }
+        val stored = "file:///" + chapter.absolutePath.replace('\\', '/').trimStart('/')
+
+        val report = StorageInspector.inspect(root, listOf(row("ch1", path = stored)))
+
+        assertEquals(1, report.entries.size)
+        assertEquals(10L, report.entries.single().bytes)
+        // The chapter is owned; only the file that no row references is an orphan.
+        assertEquals(1, report.orphanFiles)
+        assertEquals(7L, report.orphanBytes)
+        assertEquals(
+            listOf(orphan.canonicalFile),
+            StorageInspector.orphanFiles(root, listOf(row("ch1", path = stored)))
+                .map { it.canonicalFile }
+        )
+        assertEquals(chapter.canonicalFile, StorageInspector.ownedPath(root, stored))
+    }
+
+    @Test
+    fun percentEncodedFileNamesResolveToTheRealPath() {
+        val root = temp.newFolder("downloads")
+        val chapter = File(root, "Manga/Title/Chapter 1").apply { mkdirs() }
+        File(chapter, "page_001.jpg").writeBytes(ByteArray(4))
+        val stored = "file:///" + chapter.absolutePath.replace('\\', '/').trimStart('/')
+            .replace(" ", "%20")
+
+        assertEquals(0, StorageInspector.inspect(root, listOf(row("ch1", path = stored)))
+            .orphanFiles)
+        assertEquals(chapter.canonicalFile, StorageInspector.ownedPath(root, stored))
+    }
+
+    /** A folder the user picked is never pruned, so its rows must not claim files here. */
+    @Test
+    fun contentRowsAreNotInspectedAgainstAppStorage() {
+        val root = temp.newFolder("downloads")
+        File(root, "kept.bin").writeBytes(ByteArray(5))
+        val stored = "content://com.android.externalstorage.documents/tree/primary%3AAllFun"
+
+        val report = StorageInspector.inspect(root, listOf(row("shared", path = stored)))
+
+        assertEquals(0, report.entries.size)
+        assertEquals(1, report.orphanFiles)
+        assertNull(StorageInspector.ownedPath(root, stored))
+    }
 }

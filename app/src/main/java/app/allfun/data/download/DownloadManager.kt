@@ -393,9 +393,16 @@ class DownloadManager(
      * Stops every row belonging to [mediaId] without deleting the title or its finished
      * files. Called when a title leaves the shelf: an in-flight chapter would otherwise
      * finish, write itself into the library again, and reappear after the user removed it.
+     *
+     * Failed rows go too. They are not files, only queue entries that lost, and keeping them
+     * would leave the removed title in the Downloads screen with nothing behind it.
+     * Completed rows stay so an offline copy remains readable.
      */
     suspend fun stopForMedia(mediaId: String) {
-        val rows = dao.forMedia(mediaId).filter { it.status.isActive }
+        val rows = dao.forMedia(mediaId).filter {
+            it.status.isActive || it.status == DownloadStatus.FAILED ||
+                it.status == DownloadStatus.CANCELED
+        }
         rows.forEach { remove(it.key, deleteFiles = false) }
     }
 
@@ -412,8 +419,11 @@ class DownloadManager(
     suspend fun usedBytes(): Long {
         val saved = root.takeIf { it.exists() }
             ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        // App-storage rows are `file://` and already counted by the walk above; only a
+        // picked folder (`content://`) lives outside it. Counting every URI row here made
+        // private downloads appear twice in Settings.
         val shared = dao.all()
-            .filter { it.path?.contains("://") == true }
+            .filter { it.path?.startsWith("content://") == true }
             .sumOf { maxOf(it.totalBytes, it.downloadedBytes) }
         return saved + shared + torrentDownloads.stagedBytes()
     }
@@ -422,10 +432,10 @@ class DownloadManager(
     suspend fun storageReport(): StorageReport {
         val rows = dao.all()
         // Orphan detection only walks app storage; a user's own folder is never pruned.
-        val legacy = rows.filterNot { it.path?.contains("://") == true }
+        val legacy = rows.filterNot { it.path?.startsWith("content://") == true }
         val report = StorageInspector.inspect(root, legacy)
         val shared = rows
-            .filter { it.path?.contains("://") == true }
+            .filter { it.path?.startsWith("content://") == true }
             .groupBy { it.mediaId }
             .map { (mediaId, group) ->
                 StorageEntry(
@@ -436,7 +446,21 @@ class DownloadManager(
                     partial = group.any { it.status != DownloadStatus.COMPLETED }
                 )
             }
-        return report.copy(entries = (report.entries + shared).sortedByDescending { it.bytes })
+        // A title can have both app-storage and picked-folder chapters, so the two halves
+        // are merged per title instead of being listed twice.
+        val merged = (report.entries + shared)
+            .groupBy { it.mediaId }
+            .map { (mediaId, group) ->
+                StorageEntry(
+                    mediaId = mediaId,
+                    title = group.first().title,
+                    bytes = group.sumOf { it.bytes },
+                    files = group.sumOf { it.files },
+                    partial = group.any { it.partial }
+                )
+            }
+            .sortedByDescending { it.bytes }
+        return report.copy(entries = merged)
     }
 
     /**
@@ -452,90 +476,19 @@ class DownloadManager(
         return freed
     }
 
-    /** Moves completed app-storage downloads into the selected folder. */
-    suspend fun moveCompletedToSelectedFolder(): Pair<Int, Long> = withContext(Dispatchers.IO) {        val now = settings.current()
-        val base = storage.base(now.downloadTreeUri, now.downloadTreeLabel)
-        if (base !is DownloadBase.Shared) return@withContext 0 to 0L
-        val rows = dao.all().filter {
-            it.status == DownloadStatus.COMPLETED && it.path?.contains("://") != true
-        }
-        var moved = 0
-        var bytes = 0L
-        rows.forEach { row ->
-            val source = row.path?.let(::File) ?: return@forEach
-            if (!source.exists()) return@forEach
-            val segments = storage.relativeToPrivate(source) ?: return@forEach
-            val target = if (source.isDirectory) {
-                val directory = storage.createDir(base, segments)
-                if (directory == null) {
-                    null
-                } else {
-                    val copied = mutableMapOf<String, String>()
-                    source.listFiles()?.forEach { child ->
-                        storage.importFile(directory, child.name, mimeOf(child), child)
-                            ?.let { copied[child.name] = it.toString() }
-                    }
-                    rewritePageManifest(source, directory, copied)
-                    directory
-                }
-            } else {
-                val directory = storage.createDir(base, segments.dropLast(1))
-                if (directory != null) {
-                    storage.importFile(directory, source.name, mimeOf(source), source)
-                } else {
-                    null
-                }
-            }
-            if (target == null) return@forEach
-            val size = storage.size(target)
-            dao.update(
-                key = row.key,
-                status = DownloadStatus.COMPLETED,
-                progress = 100,
-                bytes = size,
-                total = size,
-                path = target.toString(),
-                error = null,
-                note = null,
-                completedAt = row.completedAt
-            )
-            source.deleteRecursively()
-            moved++
-            bytes += size
-        }
-        pruneEmptyDirectories()
-        moved to bytes
-    }
-
-    /**
-     * The page manifest stores absolute URIs so the reader can open files directly. Moving
-     * a chapter into the user's folder changes every page URI, so the manifest is rebuilt
-     * from the copies instead of leaving the reader pointing at deleted app storage.
-     */
-    private fun rewritePageManifest(source: File, directory: Uri, copied: Map<String, String>) {
-        val manifest = File(source, PAGES_MANIFEST)
-        if (!manifest.isFile) return
-        val entries = runCatching {
-            (json.parseToJsonElement(manifest.readText()) as? kotlinx.serialization.json.JsonArray)
-                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-        }.getOrNull() ?: return
-        val moved = entries.mapNotNull { copied[it.substringAfterLast('/')] }
-        if (moved.size != entries.size) return
-        val target = storage.child(directory, PAGES_MANIFEST) ?: return
-        storage.writeText(target, buildJsonArray { moved.forEach { add(it) } }.toString())
-    }
-
     /**
      * Drops failed/cancelled rows and their partial files, so a long queue cannot keep
      * half-downloaded chapters forever. Completed downloads are never touched.
-     */    suspend fun removeStalePartials(): Int {
+     */
+    suspend fun removeStalePartials(): Int {
         val stale = dao.all().filter {
             it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
         }
         stale.forEach { row ->
             deleteFiles(row)
-            if (row.kind.isVideo && row.path?.contains("://") != true) {
-                StorageInspector.ownedPath(root, row.path)?.let { torrentDownloads.discardPartial(it) }
+            if (row.kind.isVideo) {
+                StorageInspector.ownedPath(root, row.path)
+                    ?.let { torrentDownloads.discardPartial(it) }
             }
             dao.delete(row.key)
         }
@@ -685,7 +638,7 @@ class DownloadManager(
                 if (runTokens.containsKey(row.key)) return@forEach
                 if (live[row.key]?.status?.isActive == true) return@forEach
                 deleteFiles(row)
-                if (row.kind.isVideo && row.path?.contains("://") != true) {
+                if (row.kind.isVideo) {
                     StorageInspector.ownedPath(root, row.path)
                         ?.let { torrentDownloads.discardPartial(it) }
                 }
@@ -710,6 +663,10 @@ class DownloadManager(
                 appContext,
                 Intent(appContext, DownloadForegroundService::class.java)
             )
+        }.onFailure {
+            // Android 12+ can refuse a background start. Swallowing that left the queue
+            // looking alive while nothing was running, so it is at least recorded.
+            Log.w(TAG, "could not start the download service", it)
         }
     }
 
@@ -1208,21 +1165,6 @@ class DownloadManager(
         // layer only deletes inside app storage or a folder this app still holds a grant
         // for, so a corrupted/imported path cannot become an arbitrary file delete.
         storage.delete(storage.parse(row.path))
-    }
-
-    private fun mimeOf(file: File): String = when (
-        file.extension.lowercase()
-    ) {
-        "jpg", "jpeg" -> "image/jpeg"
-        "png" -> "image/png"
-        "webp" -> "image/webp"
-        "gif" -> "image/gif"
-        "json" -> "application/json"
-        "html", "htm" -> "text/html"
-        "mp4", "m4v" -> "video/mp4"
-        "mkv" -> "video/x-matroska"
-        "webm" -> "video/webm"
-        else -> "application/octet-stream"
     }
 
     private fun extensionFor(url: String, fallback: String): String {
