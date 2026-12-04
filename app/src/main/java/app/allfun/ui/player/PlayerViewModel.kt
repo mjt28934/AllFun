@@ -411,11 +411,13 @@ class PlayerViewModel(
 /**
  * What the player says while a torrent is starting.
  *
- * Two different stalls look identical on a percentage. Before the file list arrives the
- * question is whether the swarm can be reached at all, so the line reports the announce
- * and DHT counts; after that it reports peers, because "connected to 3 people who do not
- * have the pieces" is a different problem from "found nobody". Kept free of Android types
- * so the wording rules are unit-testable.
+ * A percentage alone cannot distinguish the ways this stalls, so the line names the
+ * stage. Before the file list arrives the question is whether the swarm can be reached
+ * at all, so it reports the announce and DHT counts. After that it reports peers, because
+ * "connected to 3 people who do not hold the pieces" is a different problem from "found
+ * nobody" -- and with nobody connected the reachability counts still apply, which is why
+ * they come back on the line in that case. Kept free of Android types so the wording
+ * rules are unit-testable.
  */
 internal fun torrentStatusLine(
     bufferPercent: Int,
@@ -434,20 +436,23 @@ internal fun torrentStatusLine(
         downloadSpeed >= 1024 -> " · ${downloadSpeed / 1024} KB/s"
         else -> " · $downloadSpeed B/s"
     }
-    if (!metadataReady) {
-        val reach = when {
-            trackers == 0 && dhtNodes == 0 -> "no trackers and no DHT nodes"
-            trackers == 0 -> "$dhtNodes DHT nodes"
-            dhtNodes == 0 -> "$trackers trackers"
-            else -> "$trackers trackers · $dhtNodes DHT nodes"
-        }
-        return "Finding peers · $reach$speed"
+    val reach = when {
+        trackers == 0 && dhtNodes == 0 -> "no trackers and no DHT nodes"
+        trackers == 0 -> "$dhtNodes DHT nodes"
+        dhtNodes == 0 -> "$trackers trackers"
+        else -> "$trackers trackers · $dhtNodes DHT nodes"
+    }
+    if (!metadataReady) return "Finding peers · $reach$speed"
+    // No connections at all is the same "can this swarm be reached" question as the
+    // metadata phase, and a cached .torrent reaches the file list immediately, so this
+    // is the common case for a dead magnet. Holding the buffer at 0% would hide it.
+    if (seeds == 0 && peers == 0 && connections == 0) {
+        return "Waiting for peers · $reach$speed"
     }
     val found = when {
         seeds > 0 -> " · $seeds seeds"
         peers > 0 -> " · $peers peers, no seeds"
-        connections > 0 -> " · $connections connecting"
-        else -> " · no peers yet"
+        else -> " · $connections connecting"
     }
     return "Buffering torrent ${bufferPercent.coerceIn(0, 100)}%$found$speed"
 }

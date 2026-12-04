@@ -59,9 +59,13 @@ fun Throwable.toUserError(subject: String = "this"): UserError {
         is IllegalArgumentException -> raw
         else -> raw
     }
+    // Captured before buildString: inside its lambda the implicit receiver is the
+    // StringBuilder, so a bare javaClass there names StringBuilder instead of this
+    // exception, and every technical detail read "StringBuilder: ...".
+    val type = javaClass.simpleName
     val technical = buildString {
-        append(javaClass.simpleName)
-        if (raw != javaClass.simpleName) append(": ").append(raw)
+        append(type)
+        if (raw != type) append(": ").append(raw)
         val origin = stackTrace.firstOrNull { it.className.startsWith("app.allfun") }
         if (origin != null) append("\n  at ").append(origin)
     }

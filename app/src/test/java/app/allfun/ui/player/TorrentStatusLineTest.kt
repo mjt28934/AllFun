@@ -76,9 +76,28 @@ class TorrentStatusLineTest {
         assertTrue(text, text.contains("7 connecting"))
     }
 
+    /**
+     * A cached .torrent has its file list before any peer appears, so the metadata branch
+     * never runs for it. Repeating the reachability counts here is what makes a dead
+     * magnet explainable instead of a buffer stuck at 0%.
+     */
     @Test
-    fun `an entirely silent swarm says so`() {
-        assertTrue(line().contains("no peers yet"))
+    fun `an entirely silent swarm reports how it tried to reach people`() {
+        val text = line(trackers = 4, dhtNodes = 0)
+        assertEquals("Waiting for peers · 4 trackers", text)
+    }
+
+    @Test
+    fun `a silent swarm with neither source says so after metadata too`() {
+        val text = line(trackers = 0, dhtNodes = 0)
+        assertTrue(text, text.contains("no trackers and no DHT nodes"))
+    }
+
+    /** One connected peer is progress, so the line must stop saying it is waiting. */
+    @Test
+    fun `a single connection leaves the waiting phrasing`() {
+        val text = line(connections = 1)
+        assertTrue(text, text.startsWith("Buffering torrent"))
     }
 
     @Test
@@ -92,14 +111,15 @@ class TorrentStatusLineTest {
     /** A progress value outside 0..100 comes from a library rounding artefact, not a real percent. */
     @Test
     fun `the buffer percent is clamped`() {
-        assertTrue(line(buffer = 130).contains("100%"))
-        assertTrue(line(buffer = -4).contains("0%"))
+        assertTrue(line(buffer = 130, connections = 1).contains("100%"))
+        assertTrue(line(buffer = -4, connections = 1).contains("0%"))
     }
 
     /** Speed alone must not imply progress: the state phrase still leads the line. */
     @Test
     fun `the line always starts with what is happening`() {
-        assertTrue(line(metadata = true).startsWith("Buffering torrent"))
+        assertTrue(line(metadata = true, seeds = 2).startsWith("Buffering torrent"))
         assertTrue(line(metadata = false).startsWith("Finding peers"))
+        assertTrue(line().startsWith("Waiting for peers"))
     }
 }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.libtorrent4j.AnnounceEntry
 import java.io.File
 
@@ -78,11 +79,21 @@ class TorrentEngine(context: Context) {
 
     private var timeout: Job? = null
 
+    private var statusTicker: Job? = null
+
     @Volatile
     private var ready = false
 
     @Volatile
     private var activeTorrent: Torrent? = null
+
+    /**
+     * The torrent being prepared, from [TorrentListener.onStreamPrepared] until it is
+     * ready. Separate from [activeTorrent] because the status ticker needs a handle
+     * before the first piece exists.
+     */
+    @Volatile
+    private var preparingTorrent: Torrent? = null
 
     @Volatile
     private var generation = 0
@@ -104,6 +115,7 @@ class TorrentEngine(context: Context) {
             addMagnetTrackers(torrent, wanted)
             runCatching { torrent.setSelectedFileIndex(index) }
                 .onFailure { Log.w(TAG, "file selection failed", it) }
+            preparingTorrent = torrent
             torrent.startDownload()
             // Cache after starting so the write never delays the first piece.
             rememberMetadata(torrent, wanted)
@@ -117,35 +129,27 @@ class TorrentEngine(context: Context) {
             if (client == null) return
             Log.i(TAG, "ready: ${torrent.getVideoFile()?.name}")
             activeTorrent = torrent
+            preparingTorrent = null
             ready = true
             timeout?.cancel()
             timeout = null
+            statusTicker?.cancel()
+            statusTicker = null
             client?.onReady()
         }
 
         override fun onStreamProgress(torrent: Torrent, status: StreamStatus) {
             if (client == null) return
-            // A cached .torrent reaches the file list immediately, so hasMetadata() is a
-            // cheap way to tell "still fetching the file list" apart from "have the file
-            // list, waiting for pieces". TorrentStream reports both as buffering.
-            // One native status call per tick: this runs several times a second and each
-            // call copies the whole native struct.
-            val handle = torrent.getTorrentHandle()
-            val native = runCatching { handle.status() }.getOrNull()
-            client?.onStatus(
-                Status(
-                    bufferPercent = status.bufferProgress.coerceIn(0, 100),
-                    torrentPercent = status.progress.coerceIn(0f, 100f).toInt(),
-                    seeds = status.seeds.coerceAtLeast(0),
-                    downloadSpeed = status.downloadSpeed.coerceAtLeast(0),
-                    peers = native?.numPeers()?.coerceAtLeast(0) ?: 0,
-                    connections = native?.numConnections()?.coerceAtLeast(0) ?: 0,
-                    trackers = runCatching { handle.trackers().size }.getOrDefault(0),
-                    dhtNodes = runCatching { session?.totalDhtNodes ?: 0 }.getOrDefault(0),
-                    // If the native call fails, assume the file list is there: a wrong
-                    // "including metadata" only costs a less specific sentence.
-                    metadataReady = native?.hasMetadata() ?: true
-                )
+            // The library drives the line from here on, with real buffer and speed
+            // numbers; the fallback ticker would otherwise overwrite them with zeros.
+            statusTicker?.cancel()
+            statusTicker = null
+            emitStatus(
+                torrent,
+                bufferPercent = status.bufferProgress.coerceIn(0, 100),
+                torrentPercent = status.progress.coerceIn(0f, 100f).toInt(),
+                seeds = status.seeds.coerceAtLeast(0),
+                downloadSpeed = status.downloadSpeed.coerceAtLeast(0)
             )
         }
 
@@ -234,6 +238,11 @@ class TorrentEngine(context: Context) {
                 )
             }
         }
+
+        // Started before onStreamPrepared so the magnet phase reports tracker and DHT
+        // counts too: a magnet that never finds metadata is exactly the case the viewer
+        // needs explained, and TorrentStream sends no progress callback for it.
+        statusTicker = startStatusTicker()
     }
 
     /**
@@ -254,6 +263,84 @@ class TorrentEngine(context: Context) {
             }
         } catch (t: Throwable) {
             Log.w(TAG, "could not warm the torrent session", t)
+        }
+    }
+
+    /**
+     * Reads one status snapshot from libtorrent and hands it to the player.
+     *
+     * TorrentStream only calls [TorrentListener.onStreamProgress] once a block of a
+     * prepare piece has arrived, so a swarm that never answers produces no callbacks at
+     * all: the player sat on its first sentence for the whole timeout. The ticker below
+     * calls this on a timer instead, and the library's own callbacks reuse it so both
+     * paths report the same numbers.
+     */
+    private fun emitStatus(
+        torrent: Torrent?,
+        bufferPercent: Int,
+        torrentPercent: Int,
+        seeds: Int,
+        downloadSpeed: Int
+    ) {
+        val callbacks = client ?: return
+        callbacks.onStatus(
+            readStatus(torrent, bufferPercent, torrentPercent, seeds, downloadSpeed)
+        )
+    }
+
+    /**
+     * Builds one status snapshot from libtorrent. Native calls copy the whole status
+     * struct, so the ticker runs this on a background dispatcher rather than on the
+     * player's main thread.
+     */
+    private fun readStatus(
+        torrent: Torrent?,
+        bufferPercent: Int,
+        torrentPercent: Int,
+        seeds: Int,
+        downloadSpeed: Int
+    ): Status {
+        val handle = torrent?.let { runCatching { it.getTorrentHandle() }.getOrNull() }
+        val native = handle?.let { runCatching { it.status() }.getOrNull() }
+        return Status(
+            bufferPercent = bufferPercent,
+            torrentPercent = torrentPercent,
+            seeds = seeds,
+            downloadSpeed = downloadSpeed,
+            peers = native?.numPeers()?.coerceAtLeast(0) ?: 0,
+            connections = native?.numConnections()?.coerceAtLeast(0) ?: 0,
+            trackers = handle?.let { runCatching { it.trackers().size } }?.getOrDefault(0)
+                // Before metadata arrives there is no handle to ask, but the magnet
+                // already names its announce URLs; counting those answers "did the
+                // addon give us trackers at all?" without waiting for the swarm.
+                ?: (ref?.let { TorrentMetadata.trackersIn(it.magnet).size } ?: 0),
+            dhtNodes = runCatching { session?.totalDhtNodes ?: 0 }.getOrDefault(0),
+            // If a handle exists but the native call fails, assume the file list is
+            // there: a wrong "including metadata" only costs a less specific sentence.
+            metadataReady = native?.hasMetadata() ?: (handle != null)
+        )
+    }
+
+    /**
+     * Reports peer and tracker counts while a torrent is being prepared, independent of
+     * piece traffic. Without this, "finding peers" is shown once and never revised, so a
+     * stalled swarm and a downloading one look identical. It stops as soon as the library
+     * sends its own progress, which carries the real buffer and speed numbers.
+     */
+    private fun startStatusTicker(): Job = scope.launch {
+        while (true) {
+            delay(STATUS_INTERVAL_MS)
+            if (ready || client == null) break
+            val torrent = preparingTorrent
+            val status = withContext(Dispatchers.IO) {
+                val percent = torrent?.let {
+                    runCatching {
+                        (it.getTorrentHandle().status().progress() * 100f).toInt()
+                    }.getOrNull()
+                } ?: 0
+                readStatus(torrent, 0, percent, 0, 0)
+            }
+            client?.onStatus(status)
         }
     }
 
@@ -297,10 +384,13 @@ class TorrentEngine(context: Context) {
         generation++
         timeout?.cancel()
         timeout = null
+        statusTicker?.cancel()
+        statusTicker = null
         client = null
         ref = null
         ready = false
         activeTorrent = null
+        preparingTorrent = null
         if (hadStream) runCatching { session?.stopStream() }
     }
 
@@ -372,8 +462,11 @@ class TorrentEngine(context: Context) {
         client = null
         ready = false
         activeTorrent = null
+        preparingTorrent = null
         timeout?.cancel()
         timeout = null
+        statusTicker?.cancel()
+        statusTicker = null
         generation++
         runCatching { session?.stopStream() }
         callbacks.onError(message, technical)
@@ -382,6 +475,13 @@ class TorrentEngine(context: Context) {
     companion object {
         private const val TAG = "TorrentEngine"
         private const val TIMEOUT_MS = 120_000L
+
+        /**
+         * How often the player is told about peer and tracker counts while waiting.
+         * One second matches the player's own status refresh and is cheap: it reads a
+         * cached native struct rather than talking to the network.
+         */
+        private const val STATUS_INTERVAL_MS = 1_000L
         private const val MAX_CONNECTIONS = 80
         private const val PREPARE_SIZE = 8L * 1024L * 1024L
 
