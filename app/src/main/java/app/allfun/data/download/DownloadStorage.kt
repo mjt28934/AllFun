@@ -163,6 +163,25 @@ class DownloadStorage(private val context: Context) {
         }
     }.getOrDefault(emptyList())
 
+    /**
+     * Everything directly inside the folder [dir], with names, sizes and URIs.
+     *
+     * A chapter is dozens of pages, and asking the provider about each page one at a time
+     * costs a content query per page: checking, then sizing, then finding it again. One
+     * listing answers all of them at once, which is what makes a saved chapter open at
+     * once instead of after a visible pause.
+     */
+    fun listing(dir: Uri): List<Sibling> = runCatching {
+        when (dir.scheme) {
+            "file" -> dir.path?.let(::File)?.listFiles()?.filter { it.isFile }?.map { file ->
+                Sibling(file.name, file.length(), Uri.fromFile(file).toString())
+            }.orEmpty()
+            else -> doc(dir)?.listFiles()?.filter { it.isFile && it.name != null }?.map { child ->
+                Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
+            }.orEmpty()
+        }
+    }.getOrDefault(emptyList())
+
     /** The containing folder of a document inside a picked tree, or null at the root. */
     private fun parentOf(uri: Uri): DocumentFile? {
         if (!DocumentsContract.isTreeUri(uri)) return null
@@ -259,6 +278,29 @@ class DownloadStorage(private val context: Context) {
     }
 
     fun nonEmpty(uri: Uri?): Boolean = exists(uri) && size(uri) > 0L
+
+    /**
+     * Whether [uri] is a file or folder with something in it, without walking it.
+     *
+     * Startup used to call [size] on every saved chapter, which sums the length of every
+     * page: a library of a few hundred chapters meant reading thousands of file records
+     * before the app was usable. One listing is enough to answer "is this still here".
+     */
+    fun hasContent(uri: Uri?): Boolean {
+        if (uri == null) return false
+        return when (uri.scheme) {
+            "content" -> {
+                val document = doc(uri) ?: return false
+                if (!document.isDirectory) return document.length() > 0L
+                document.listFiles().any { it.isFile && it.length() > 0L }
+            }
+            else -> {
+                val file = uri.path?.let(::File) ?: return false
+                if (!file.isDirectory) return file.length() > 0L
+                file.listFiles()?.any { it.isFile && it.length() > 0L } == true
+            }
+        }
+    }
 
     /** Deletes a file, or a directory with everything under it. */
     fun delete(uri: Uri?) {

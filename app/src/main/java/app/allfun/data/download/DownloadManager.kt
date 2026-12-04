@@ -46,6 +46,7 @@ import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Dispatcher
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
@@ -101,6 +102,9 @@ class DownloadManager(
     private val running = ConcurrentHashMap<String, Job>()
     private val pumpLock = Mutex()
 
+    /** The kind of each running row, so the queue can honour a per-kind width. */
+    private val runningKinds = ConcurrentHashMap<String, MediaKind>()
+
     /**
      * Each worker run owns a token. Pause/cancel removes the token before it touches the
      * row, so a worker blocked in a socket read cannot write "RUNNING" over the state the
@@ -115,6 +119,21 @@ class DownloadManager(
 
     /** Bounded page fan-out: one chapter uses several connections, the queue stays polite. */
     private val pagePermits = Semaphore(MAX_PARALLEL_PAGE_FETCHES)
+
+    /**
+     * The shared client only allows five in-flight requests per host, which is fine for
+     * feeds but turned page fan-out into a queue: twenty permits meant five sockets. Pages
+     * are small and go to one image host, so they get their own dispatcher. Everything else
+     * (interceptors, timeouts, connection pool) is inherited from the shared client.
+     */
+    private val pageClient = http.client.newBuilder()
+        .dispatcher(
+            Dispatcher().apply {
+                maxRequests = MAX_PARALLEL_PAGE_FETCHES * 2
+                maxRequestsPerHost = MAX_PARALLEL_PAGE_FETCHES
+            }
+        )
+        .build()
 
     /** Serialises queue reordering so two quick menu taps cannot interleave writes. */
     private val orderLock = Mutex()
@@ -135,7 +154,8 @@ class DownloadManager(
                 )
                 DownloadStatus.COMPLETED -> {
                     val path = storage.parse(row.path)
-                    val ok = storage.exists(path) && storage.size(path) > 0
+                    // One listing, not a size walk over every page of every saved chapter.
+                    val ok = storage.hasContent(path)
                     if (!ok) {
                         // A revoked folder grant is not a lost file: keep the URI so the
                         // download starts working again if the same folder is re-granted,
@@ -507,28 +527,51 @@ class DownloadManager(
 
     // ------------------------------------------------------------------ offline reads
 
-    suspend fun localPages(mediaId: String, unitId: String): List<String> {
-        val row = dao.one(mediaId, unitId) ?: return emptyList()
-        if (row.status != DownloadStatus.COMPLETED) return emptyList()
-        val directory = storage.parse(row.path) ?: return emptyList()
-        if (!storage.exists(directory)) return emptyList()
-        val manifest = storage.child(directory, PAGES_MANIFEST) ?: return emptyList()
-        val names = runCatching {
-            json.parseToJsonElement(storage.readText(manifest).orEmpty())
-                .let { element -> (element as? kotlinx.serialization.json.JsonArray) }
-                ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-        }.getOrNull().orEmpty()
-        if (names.isEmpty()) return emptyList()
-        val files = names.map { entry ->
-            val uri = if (entry.contains("://")) {
-                storage.parse(entry)
-            } else {
-                storage.child(directory, entry)
+    /**
+     * Pages of a chapter that is already on disk, or an empty list when there is no
+     * complete download.
+     *
+     * This used to ask the storage provider about every page twice (`exists`, then
+     * `size`) before the reader could show anything, which was the pause between tapping a
+     * saved chapter and seeing it. The manifest is written only once every page has been
+     * saved, so it is the real "this chapter is complete" signal; one folder listing then
+     * refreshes the page URIs in a single query.
+     */
+    suspend fun localPages(mediaId: String, unitId: String): List<String> =
+        // These are content-provider calls, not suspending ones, so they must not run on
+        // the caller's thread; the reader calls this from the main dispatcher.
+        withContext(Dispatchers.IO) {
+            val row = dao.one(mediaId, unitId) ?: return@withContext emptyList()
+            if (row.status != DownloadStatus.COMPLETED) return@withContext emptyList()
+            val directory = storage.parse(row.path) ?: return@withContext emptyList()
+            // One listing serves both the manifest lookup and the page check. Asking for
+            // the manifest by name and then for each page is one provider query per call,
+            // which is what made a saved chapter take a visible pause to open.
+            val onDisk = storage.listing(directory)
+            val byName = onDisk.associateBy { it.name }
+            val manifest = byName[PAGES_MANIFEST]?.let { storage.parse(it.url) }
+                ?: storage.child(directory, PAGES_MANIFEST)
+                ?: return@withContext emptyList()
+            val entries = runCatching {
+                json.parseToJsonElement(storage.readText(manifest).orEmpty())
+                    .let { element -> (element as? kotlinx.serialization.json.JsonArray) }
+                    ?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+            }.getOrNull().orEmpty()
+            if (entries.isEmpty()) return@withContext emptyList()
+            // The listing answers for all pages at once. A page it does not mention is
+            // either gone or filed under a different display name; one direct check then
+            // decides, so the normal case never pays for a per-page query.
+            val pages = entries.map { entry ->
+                val uri = if (entry.contains("://")) {
+                    storage.parse(entry)
+                } else {
+                    storage.child(directory, entry)
+                } ?: return@withContext emptyList()
+                val listed = onDisk.isNotEmpty() && byName.containsKey(entry.substringAfterLast('/'))
+                uri.toString().takeIf { listed || storage.nonEmpty(uri) }
             }
-            uri?.takeIf { storage.exists(it) && storage.size(it) > 0 }
+            if (pages.all { it != null }) pages.map { it!! } else emptyList()
         }
-        return if (files.all { it != null }) files.map { it!!.toString() } else emptyList()
-    }
 
     suspend fun localChapter(mediaId: String, unitId: String): String? {
         val row = dao.one(mediaId, unitId) ?: return null
@@ -575,36 +618,41 @@ class DownloadManager(
             }
             // The connection is usable again: rows parked for Wi-Fi rejoin the queue.
             dao.requeueWifiRows()
-            val capacity = (MAX_CONCURRENT_DOWNLOADS - running.size).coerceAtLeast(0)
+            val capacity = (MAX_ACTIVE_DOWNLOADS - running.size).coerceAtLeast(0)
             if (capacity == 0) return
-            dao.active()
-                // A row the user paused individually stays parked even when others resume.
-                .filter {
+            val started = runningKinds.values.groupingBy { it }.eachCount()
+            val next = chooseNextDownloads(
+                candidates = dao.active().filter {
+                    // A row the user paused individually stays parked even when others resume.
                     it.status == DownloadStatus.QUEUED &&
                         it.note != "Paused" &&
                         !running.containsKey(it.key)
-                }
-                .take(capacity)
-                .forEach { row ->
-                    val token = tokenSeq.incrementAndGet()
-                    runTokens[row.key] = token
-                    // Start lazily so the job is in the map before it can possibly finish.
-                    // Without this, a fast failure could complete before the assignment and
-                    // leave a dead job counted against the concurrency limit forever.
-                    val job = scope.launch(start = CoroutineStart.LAZY) { run(row, token) }
-                    running[row.key] = job
-                    job.invokeOnCompletion {
-                        // Only the run that still owns the key may release it; a pause and
-                        // an immediate resume can put a new job under the same key.
-                        if (running.remove(row.key, job)) {
-                            runTokens.remove(row.key, token)
-                            // A finished worker frees a slot. Re-pumping here is what keeps
-                            // a queue of more than `MAX_CONCURRENT_DOWNLOADS` rows moving.
-                            scope.launch { pump() }
-                        }
+                },
+                running = started,
+                capacity = capacity
+            )
+            next.forEach { row ->
+                val token = tokenSeq.incrementAndGet()
+                runTokens[row.key] = token
+                // Start lazily so the job is in the map before it can possibly finish.
+                // Without this, a fast failure could complete before the assignment and
+                // leave a dead job counted against the concurrency limit forever.
+                val job = scope.launch(start = CoroutineStart.LAZY) { run(row, token) }
+                running[row.key] = job
+                runningKinds[row.key] = row.kind
+                job.invokeOnCompletion {
+                    // Only the run that still owns the key may release it; a pause and
+                    // an immediate resume can put a new job under the same key.
+                    if (running.remove(row.key, job)) {
+                        runTokens.remove(row.key, token)
+                        runningKinds.remove(row.key)
+                        // A finished worker frees a slot. Re-pumping here is what keeps
+                        // a queue of more than `MAX_ACTIVE_DOWNLOADS` rows moving.
+                        scope.launch { pump() }
                     }
-                    job.start()
                 }
+                job.start()
+            }
         }
     }
 
@@ -620,6 +668,7 @@ class DownloadManager(
                 runTokens.remove(key)
                 activeCalls.remove(key)?.cancel()
                 running.remove(key)?.cancel()
+                runningKinds.remove(key)
             }
         }
     }
@@ -720,43 +769,64 @@ class DownloadManager(
             ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
         // A cancelled run can leave a half-written staging file; it is never a page.
         // Staged writes keep the real page name honest on every provider.
-        val names = arrayOfNulls<String>(pages.size)
         val uris = arrayOfNulls<String>(pages.size)
         val done = AtomicInteger(0)
         val bytes = AtomicLong(0L)
-        // A single chapter used to fetch one page at a time. A few connections per chapter
-        // make a 60-page chapter finish in a fraction of the time; the shared permit pool
-        // keeps ten active chapters from opening hundreds of sockets at once.
+        // Sharing one pool between four chapters gave each chapter barely three sockets,
+        // so every chapter crawled. This chapter gets its own fair share on top of the
+        // global pool: a single chapter keeps several pages in flight, and a fourth
+        // chapter cannot take the sockets away from the other three.
+        val chapterPermits = Semaphore(MAX_PARALLEL_PAGES_PER_CHAPTER)
+        // One listing up front replaces four provider queries per page (find, exists, size,
+        // then size again after writing). On a picked folder that was the difference
+        // between a chapter that finishes quickly and one that spends most of its time
+        // asking the storage provider what it already wrote.
+        val alreadySaved = storage.listing(directory).associateBy { it.name }
+        // Pages are fetched in a bounded sliding window rather than all at once. Starting
+        // every page of a 200-page chapter only puts the surplus on the permit queue, and
+        // a big chapter then holds every byte in memory while the last pages wait.
         val publishEvery = (pages.size / 20).coerceAtLeast(1)
         coroutineScope {
-            pages.mapIndexed { index, url ->
+            val window = minOf(MAX_PARALLEL_PAGES_PER_CHAPTER * 2, pages.size)
+            // Workers share one cursor, so it must be safe across threads: each page index
+            // is claimed exactly once even when the IO dispatcher runs them in parallel.
+            val cursor = AtomicInteger(0)
+            val workers = List(window) {
                 async {
-                    val name = "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
-                    val existing = storage.child(directory, name)
-                    // Reuse a page already written by an interrupted run; only fetch missing.
-                    if (!storage.nonEmpty(existing)) {
-                        val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
-                        val written = storage.writeStaged(directory, name, mime, fetchBytes(url))
-                            ?: throw IOException("Page ${index + 1} could not be saved.")
-                        uris[index] = written.toString()
-                    } else {
-                        uris[index] = existing.toString()
-                    }
-                    names[index] = name
-                    val finished = done.incrementAndGet()
-                    val total = bytes.addAndGet(storage.size(storage.child(directory, name)))
-                    if (finished == pages.size || finished % publishEvery == 0) {
-                        publish(
-                            row,
-                            token,
-                            (finished * 100) / pages.size,
-                            finished,
-                            total,
-                            directory.toString()
-                        )
+                    while (true) {
+                        val index = cursor.getAndIncrement()
+                        if (index >= pages.size) break
+                        val url = pages[index]
+                        val name = "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
+                        // Reuse a page already written by an interrupted run; only fetch missing.
+                        val existing = alreadySaved[name]?.takeIf { it.size > 0L }
+                        val pageBytes = if (existing == null) {
+                            val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
+                            val data = fetchBytes(url, chapterPermits)
+                            val written = storage.writeStaged(directory, name, mime, data)
+                                ?: throw IOException("Page ${index + 1} could not be saved.")
+                            uris[index] = written.toString()
+                            data.size.toLong()
+                        } else {
+                            uris[index] = existing.url
+                            existing.size
+                        }
+                        val finished = done.incrementAndGet()
+                        val total = bytes.addAndGet(pageBytes)
+                        if (finished == pages.size || finished % publishEvery == 0) {
+                            publish(
+                                row,
+                                token,
+                                (finished * 100) / pages.size,
+                                finished,
+                                total,
+                                directory.toString()
+                            )
+                        }
                     }
                 }
-            }.awaitAll()
+            }
+            workers.awaitAll()
         }
         val ordered = uris.mapIndexed { index, uri ->
             uri ?: throw IOException("Page ${index + 1} did not download.")
@@ -1036,19 +1106,26 @@ class DownloadManager(
 
     /**
      * Fetches one page through OkHttp's asynchronous queue, so cancelling the coroutine
-     * also aborts the socket instead of waiting for the body to finish. The permit is held
-     * per attempt, not across the retry backoff, so a slow host cannot park the pool.
+     * also aborts the socket instead of waiting for the body to finish.
+     *
+     * The chapter permit is taken first and the global permit second: a chapter that has
+     * already used its own share cannot hold a global slot while it waits, which is what
+     * kept the fair share of four chapters actually fair. Each permit is held per attempt,
+     * not across the retry backoff, so a slow host cannot park the pool.
      */
-    private suspend fun fetchBytes(url: String): ByteArray = retryTransfer {
-        pagePermits.withPermit { fetchPageOnce(url) }
-    }
+    private suspend fun fetchBytes(url: String, chapterPermits: Semaphore): ByteArray =
+        retryTransfer {
+            chapterPermits.withPermit {
+                pagePermits.withPermit { fetchPageOnce(url) }
+            }
+        }
 
     private suspend fun fetchPageOnce(url: String): ByteArray {
         val builder = okhttp3.Request.Builder()
             .url(url)
             .header("User-Agent", HostServices.userAgent)
         ImageHeaders.forUrl(url).forEach { (key, value) -> builder.header(key, value) }
-        val call = http.client.newCall(builder.build())
+        val call = pageClient.newCall(builder.build())
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
@@ -1179,11 +1256,11 @@ class DownloadManager(
     companion object {
         private const val PAGES_MANIFEST = "pages.json"
 
-        /** Fixed queue width: enough to keep a slow host busy without flooding the network. */
-        const val MAX_CONCURRENT_DOWNLOADS = 10
-
         /** One chapter uses a few connections; the pool caps the whole queue. */
-        private const val MAX_PARALLEL_PAGE_FETCHES = 12
+        private const val MAX_PARALLEL_PAGE_FETCHES = 20
+
+        /** A chapter's own share of the pool, so four chapters make progress together. */
+        private const val MAX_PARALLEL_PAGES_PER_CHAPTER = 5
 
         /** How often a file with no Content-Length reports progress. */
         private const val PROGRESS_INTERVAL_MS = 500L

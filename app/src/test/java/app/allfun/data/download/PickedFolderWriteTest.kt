@@ -116,6 +116,39 @@ class PickedFolderWriteTest {
         assertTrue(siblings.any { it.name == "Film.en.vtt" })
     }
 
+    /**
+     * A chapter page list is resolved from one listing, not from a query per page. The
+     * listing must therefore carry the real name and size of each page, because those are
+     * also what a resumed download uses to skip pages it already has.
+     */
+    @Test
+    fun aChapterFolderIsListedOnceWithRealNamesAndSizes() {
+        val storage = DownloadStorage(context)
+        val dir = temp.newFolder("Manga", "Title", "Chapter 1")
+        File(dir, "page_001.jpg").writeBytes(ByteArray(11))
+        File(dir, "page_002.png").writeBytes(ByteArray(22))
+        File(dir, "pages.json").writeText("[]")
+
+        val listing = storage.listing(Uri.fromFile(dir))
+
+        assertEquals(
+            mapOf("page_001.jpg" to 11L, "page_002.png" to 22L),
+            listing.filter { it.name.startsWith("page_") }
+                .associate { it.name to it.size }
+        )
+        // The manifest is not a page, but listing it costs nothing and callers filter by
+        // name; what matters is that every entry has a usable URI.
+        assertTrue(listing.all { it.url.startsWith("file://") })
+    }
+
+    @Test
+    fun listingAMissingFolderReturnsNothingInsteadOfThrowing() {
+        val storage = DownloadStorage(context)
+        val missing = Uri.fromFile(File(temp.root, "Manga/Not there"))
+
+        assertTrue(storage.listing(missing).isEmpty())
+    }
+
     @Test
     fun theParentOfADocumentIsDerivedFromItsId() {
         // Providers compose child ids as `<parent>/<name>`, so the folder of a page is
