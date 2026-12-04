@@ -375,8 +375,13 @@ the published file, not a local rebuild.
 
 The visual system is Material 3-inspired and dark-first: ink surfaces (`Ink`, `InkRaised`,
 `InkCard`), an amber accent, a 32/25/21 sp display-to-section scale, 16 and 22 dp shapes,
-and a consistent 16–20 dp gutter. Posters carry their title and metadata below the cover
-instead of over it; cards show format, the number of alternate providers and saved progress.
+and one 20 dp content gutter on every screen. Posters carry their title and metadata below
+the cover instead of over it; cards show format, the number of alternate providers and saved
+progress.
+
+One consequence worth knowing when adding a screen: a bar that sits over scrolling content
+must be fully opaque. A 95–97 % bar looks like glass at rest, but as soon as a title or a
+poster slides under it the letterforms show through as a ghost.
 
 Motion is centralised in `ui/theme/Motion.kt` (140 / 220 / 320 ms with shared easing):
 tab switches cross-fade while pushed screens slide in, the bottom bar's pill glides to the
