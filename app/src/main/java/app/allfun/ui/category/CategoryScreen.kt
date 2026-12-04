@@ -280,7 +280,7 @@ fun CategoryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -303,7 +303,7 @@ fun CategoryScreen(
                 LinearProgressIndicator(
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
+                        .padding(horizontal = 20.dp)
                         .clip(CircleShape)
                 )
             }
@@ -654,16 +654,11 @@ private fun CategoryHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 8.dp)
+            .padding(top = 12.dp, bottom = 8.dp)
     ) {
-        Box(
-            Modifier
-                .width(28.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(AllFun.colors.accent)
-        )
-        Spacer(Modifier.height(10.dp))
+        // No accent rule here. The sort tabs sit directly above this heading and already
+        // draw one under the selected label, so a second 28 dp bar 10 dp below it read as
+        // a doubled underline rather than as a section marker.
         Text(
             text = category.label,
             style = MaterialTheme.typography.displaySmall,
@@ -757,7 +752,7 @@ private fun CategorySections(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GRID_MIN_CELL),
         state = gridState,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
@@ -806,6 +801,9 @@ private fun CategorySections(
                         text = "Manage extensions",
                         onClick = onManageExtensions,
                         variant = AllFunButtonVariant.TEXT,
+                        // The notice above is a card at the 20 dp grid edge whose own text
+                        // sits 14 dp inside it. A TEXT button pads 4 dp, so 8 dp here puts
+                        // this label at 32 dp — level with the card's text, not its border.
                         modifier = Modifier.padding(start = 8.dp)
                     )
                 }
@@ -967,6 +965,7 @@ private fun CategoryGridFooter(
                 onClick = onLoadMore,
                 variant = AllFunButtonVariant.SECONDARY,
                 icon = Icons.Outlined.ExpandMore,
+                fullWidth = true,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 4.dp)
@@ -1018,7 +1017,8 @@ private fun ProviderIssueSection(
                     text = "Manage extensions",
                     onClick = onManageExtensions,
                     variant = AllFunButtonVariant.TEXT,
-                    modifier = Modifier.padding(start = 8.dp)
+                    // A TEXT button only pads 4 dp, so match the status lines above it.
+                    modifier = Modifier.padding(start = 16.dp)
                 )
             }
         }
@@ -1056,7 +1056,7 @@ private fun SearchGrid(
             // Same minimum as the browse grid, so results keep the category's three
             // columns instead of ballooning into two oversized posters.
             columns = GridCells.Adaptive(GRID_MIN_CELL),
-            contentPadding = PaddingValues(16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
@@ -1138,7 +1138,6 @@ private fun FilterSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .fillMaxSize(0.9f)
             .verticalScroll(rememberScrollState())
             .padding(bottom = 24.dp)
     ) {
@@ -1296,7 +1295,10 @@ private fun SortSegmentedControl(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (active) AllFun.colors.accent else AllFun.colors.textSecondary,
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    // Four equal segments leave little room at a large app text size, and
+                    // with softWrap off the label used to be cut mid-word at the edge.
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

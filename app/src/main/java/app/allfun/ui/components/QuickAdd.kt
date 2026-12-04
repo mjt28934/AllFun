@@ -214,7 +214,10 @@ private fun QuickAddItem(
             text = hint,
             style = AllFunType.mono,
             color = colors.textSecondary,
-            maxLines = 1
+            maxLines = 1,
+            // The hint sits beside a flexible title, so at a large text size it must give
+            // way instead of running under the chevron.
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
         )
         Icon(
             imageVector = Icons.Outlined.ChevronRight,
@@ -265,6 +268,7 @@ private fun TextPromptDialog(
                 text = "Cancel",
                 onClick = onDismiss,
                 variant = AllFunButtonVariant.SECONDARY,
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
             AllFunButton(
@@ -272,6 +276,7 @@ private fun TextPromptDialog(
                 onClick = { onConfirm(value.trim(), allowHttp) },
                 enabled = value.isNotBlank() &&
                     (!warnOnHttp || !value.trim().startsWith("http://", ignoreCase = true) || allowHttp),
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -328,6 +333,7 @@ private fun JellyfinDialog(
                 text = "Cancel",
                 onClick = onDismiss,
                 variant = AllFunButtonVariant.SECONDARY,
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
             AllFunButton(
@@ -335,6 +341,7 @@ private fun JellyfinDialog(
                 onClick = { onConfirm(url.trim(), user.trim(), pass, allowHttp) },
                 enabled = url.isNotBlank() && user.isNotBlank() &&
                     (!url.trim().startsWith("http://", ignoreCase = true) || allowHttp),
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
         }

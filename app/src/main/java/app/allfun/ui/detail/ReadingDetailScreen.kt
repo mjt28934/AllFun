@@ -200,9 +200,17 @@ internal fun ReadingDetailScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 96
         }
     }
+    // The title appears only once the header has left, but the bar must stop showing
+    // content through it as soon as the list moves at all: between 1 px and 96 px the
+    // header is still partly under the bar, and a 35% scrim let its text ghost through.
+    val scrolled by remember {
+        androidx.compose.runtime.derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
     val barColor by animateColorAsState(
-        targetValue = if (collapsed) {
-            AllFun.colors.bg.copy(alpha = 0.97f)
+        targetValue = if (scrolled) {
+            AllFun.colors.bg
         } else {
             AllFun.colors.bg.copy(alpha = 0.35f)
         },
@@ -277,6 +285,7 @@ internal fun ReadingDetailScreen(
                         text = if (hasRead) "Resume reading" else "Start reading",
                         onClick = { onOpen(mediaId, resumeChapter.id, media.kind) },
                         icon = Icons.Filled.PlayArrow,
+                        fullWidth = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -286,7 +295,12 @@ internal fun ReadingDetailScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(bottom = 96.dp)
+            // The bar is translucent until the header leaves, so the list starts below it
+            // rather than under the clock. Scrolled items still pass beneath the bar.
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = 96.dp
+            )
         ) {
             item {
                 ReadingHeader(media = media, sourceName = sourceName)
@@ -333,7 +347,7 @@ internal fun ReadingDetailScreen(
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = AllFun.colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp)
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
                     )
                 }
             } else {
@@ -438,6 +452,7 @@ internal fun ReadingDetailScreen(
                     text = "Cancel",
                     onClick = { pendingRemove = null },
                     variant = AllFunButtonVariant.SECONDARY,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
                 AllFunButton(
@@ -446,6 +461,9 @@ internal fun ReadingDetailScreen(
                         vm.removeDownload(row.key)
                         pendingRemove = null
                     },
+                    variant = AllFunButtonVariant.SECONDARY,
+                    danger = true,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
             }

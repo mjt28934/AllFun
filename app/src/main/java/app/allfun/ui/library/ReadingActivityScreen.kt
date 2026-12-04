@@ -175,7 +175,10 @@ private fun RecentChapterItem(row: RecentChapterRow, onClick: () -> Unit) {
             trackColor = AllFun.colors.hairline
         )
     }
-    HorizontalDivider(color = AllFun.colors.hairline)
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 20.dp),
+        color = AllFun.colors.hairline
+    )
 }
 
 @Composable
@@ -219,5 +222,8 @@ private fun SavedMarkItem(row: ReadingMarkRow, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis
         )
     }
-    HorizontalDivider(color = AllFun.colors.hairline)
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 20.dp),
+        color = AllFun.colors.hairline
+    )
 }

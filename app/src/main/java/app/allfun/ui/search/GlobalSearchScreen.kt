@@ -298,7 +298,11 @@ fun GlobalSearchScreen(
                                     AllFunButton(
                                         text = "Manage extensions",
                                         onClick = onManageExtensions,
-                                        variant = AllFunButtonVariant.TEXT
+                                        variant = AllFunButtonVariant.TEXT,
+                                        // The list item has no gutter of its own, and a TEXT
+                                        // button only pads 4 dp, so without this it hung left
+                                        // of the section header above it.
+                                        modifier = Modifier.padding(start = 16.dp)
                                     )
                                 }
                             }

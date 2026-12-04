@@ -1145,7 +1145,8 @@ fun PlayerScreen(
                             text = state.metaLine,
                             color = PlayerMuted,
                             style = AllFunType.mono,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (state.overview.isNotBlank()) {
@@ -1299,7 +1300,8 @@ private fun ChromeTextAction(
                 muted -> PlayerMuted
                 else -> AllFun.colors.accent
             },
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1330,7 +1332,9 @@ private fun StreamPicker(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(AllFun.colors.bg.copy(alpha = 0.95f))
+            // Opaque: this is a list of text to read and choose from, and a moving picture
+            // behind 5% transparency only made the rows harder to read.
+            .background(AllFun.colors.bg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 20.dp)
@@ -1390,7 +1394,9 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
             Text(
                 text = "${StremioTorrents.quality(stream)} \u00B7 " +
                     if (torrent != null) "Torrent" else "Direct",
-                color = if (torrent != null) Color(0xFF86A8C4) else Color(0xFF8FB573),
+                // The palette, not literals: these two were pinned to the dark-theme values
+                // and turned into pale-on-pale text when the light theme was selected.
+                color = if (torrent != null) AllFun.colors.markMovies else AllFun.colors.success,
                 style = AllFunType.mono
             )
         }

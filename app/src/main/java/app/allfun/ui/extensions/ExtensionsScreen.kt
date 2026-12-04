@@ -40,8 +40,6 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -49,19 +47,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
-import app.allfun.ui.components.AllFunChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +85,7 @@ import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunDialog
+import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.AllFunTabs
 import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
@@ -267,7 +259,7 @@ fun ExtensionsScreen(
                     // hiding the selected chip off the right edge.
                     initialFirstVisibleItemIndex = if (initialCategory != null) scope.ordinal else 0
                 ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(ExtensionScope.entries) { option ->
@@ -523,7 +515,8 @@ private fun InstalledTab(
                     text = "Manga extensions downloaded from a repository are checked " +
                         "against that repository's signing key before their code is " +
                         "loaded. Uninstalling an extension never deletes your library " +
-                        "entries."
+                        "entries.",
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -682,7 +675,7 @@ private fun DiscoverTab(
         if (failed.isNotEmpty()) {
             item(key = "repo-errors") {
                 Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     failed.forEach { repo ->
@@ -918,7 +911,8 @@ private fun VideoDiscover(
             NoticeCard(
                 text = "A Stremio addon supplies catalogs, metadata or streams; most are " +
                     "installed from a URL ending in /manifest.json. Jellyfin servers are " +
-                    "connected with the + button on the Movies screen."
+                    "connected with the + button on the Movies screen.",
+                modifier = Modifier.padding(horizontal = 20.dp)
             )
         }
     }
@@ -941,7 +935,12 @@ private fun StremioInstallCard(installedCount: Int, onAdd: () -> Unit) {
             ExtensionAvatar(null, "Stremio", Modifier.size(40.dp))
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("Stremio addons", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Text(
+                    "Stremio addons",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 Text(
                     text = when (installedCount) {
                         0 -> "Paste an addon URL. Only the addon is contacted."
@@ -978,7 +977,7 @@ private fun FeaturedAddonRow(
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 20.dp, vertical = 4.dp)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -1085,21 +1084,22 @@ private fun RepositoriesTab(
         item {
             Column {
                 Spacer(Modifier.height(10.dp))
-                OutlinedButton(
+                // The shared button, not a stock OutlinedButton: those carry a different
+                // height, corner radius and ripple from every other action in the app.
+                AllFunButton(
+                    text = "Add repository",
                     onClick = onAdd,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add repository")
-                }
+                    variant = AllFunButtonVariant.SECONDARY,
+                    icon = Icons.Outlined.Add,
+                    fullWidth = true,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
                 Spacer(Modifier.height(10.dp))
                 NoticeCard(
                     text = "Signing keys are read from the manga repository's index. When a " +
                         "repository publishes one, AllFun refuses an APK whose certificate does " +
-                        "not match before loading any of its code."
+                        "not match before loading any of its code.",
+                    modifier = Modifier.padding(horizontal = 20.dp)
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -1164,11 +1164,16 @@ private fun DisabledTab(
                 onClick = { onOpen(item) },
                 action = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = { onEnable(item) }) { Text("Enable") }
+                        AllFunButton(
+                            text = "Enable",
+                            onClick = { onEnable(item) },
+                            variant = AllFunButtonVariant.TEXT
+                        )
                         IconButton(onClick = { onUninstall(item) }) {
                             Icon(
                                 Icons.Outlined.Delete,
-                                contentDescription = "Remove ${item.name}"
+                                contentDescription = "Remove ${item.name}",
+                                tint = AllFun.colors.danger
                             )
                         }
                     }
@@ -1326,7 +1331,7 @@ private fun RepositoryCard(
         shape = MaterialTheme.shapes.large,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .padding(horizontal = 20.dp, vertical = 4.dp)
     ) {
         Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -1374,10 +1379,16 @@ private fun RepositoryCard(
                         color = AllFun.colors.danger
                     )
                     Row {
-                        TextButton(onClick = onRetry) { Text("Retry") }
-                        TextButton(onClick = { showTechnical = !showTechnical }) {
-                            Text(if (showTechnical) "Hide technical details" else "Technical details")
-                        }
+                        AllFunButton(
+                            text = "Retry",
+                            onClick = onRetry,
+                            variant = AllFunButtonVariant.TEXT
+                        )
+                        AllFunButton(
+                            text = if (showTechnical) "Hide technical details" else "Technical details",
+                            onClick = { showTechnical = !showTechnical },
+                            variant = AllFunButtonVariant.TEXT
+                        )
                     }
                     if (showTechnical && !repo.error.technical.isNullOrBlank()) {
                         Text(
@@ -1422,7 +1433,11 @@ private fun RepositoryErrorRow(repo: RepositoryState, onRetry: () -> Unit) {
                     color = AllFun.colors.textSecondary
                 )
             }
-            TextButton(onClick = onRetry) { Text("Retry") }
+            AllFunButton(
+                text = "Retry",
+                onClick = onRetry,
+                variant = AllFunButtonVariant.TEXT
+            )
         }
     }
 }
@@ -1480,9 +1495,11 @@ private fun AddRepositoryDialog(
                 color = AllFun.colors.danger
             )
             if (!error.technical.isNullOrBlank()) {
-                TextButton(onClick = { showTechnical = !showTechnical }) {
-                    Text(if (showTechnical) "Hide technical details" else "Technical details")
-                }
+                AllFunButton(
+                    text = if (showTechnical) "Hide technical details" else "Technical details",
+                    onClick = { showTechnical = !showTechnical },
+                    variant = AllFunButtonVariant.TEXT
+                )
                 if (showTechnical) {
                     Text(
                         text = error.technical,
@@ -1533,9 +1550,11 @@ private fun AddStremioDialog(
                 color = AllFun.colors.danger
             )
             if (!error.technical.isNullOrBlank()) {
-                TextButton(onClick = { showTechnical = !showTechnical }) {
-                    Text(if (showTechnical) "Hide technical details" else "Technical details")
-                }
+                AllFunButton(
+                    text = if (showTechnical) "Hide technical details" else "Technical details",
+                    onClick = { showTechnical = !showTechnical },
+                    variant = AllFunButtonVariant.TEXT
+                )
                 if (showTechnical) {
                     Text(
                         text = error.technical,
@@ -1569,176 +1588,170 @@ private fun ExtensionDetailsDialog(
     val developer = installed?.developer ?: entry?.developer
     val description = installed?.description ?: entry?.description
     val permissions = installed?.permissions.orEmpty()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = AllFun.colors.surface2
-    ) {
+    // The same sheet chrome as every other sheet, with the extension's own avatar/name/close
+    // header in place of the shared title: a second heading above it would just repeat the
+    // name. The old raw ModalBottomSheet also used surface2 and had no drag handle, so this
+    // one sheet sat a tone darker than every other.
+    AllFunSheet(onDismiss = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
         ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    ExtensionAvatar(installed?.iconUrl ?: entry?.iconUrl, name, Modifier.size(52.dp))
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(name, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = listOfNotNull(kindLabel, version?.let { "v$it" })
-                                .joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.textSecondary
-                        )
-                    }
-                    IconButton(onClick = onDismiss) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Close details")
-                    }
-                }
-
-                if (installed?.broken == true) {
-                    Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ExtensionAvatar(installed?.iconUrl ?: entry?.iconUrl, name, Modifier.size(52.dp))
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(name, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = "The file for this extension is missing. Reinstall it, or remove " +
-                            "the extension and its orphaned sources.",
+                        text = listOfNotNull(kindLabel, version?.let { "v$it" })
+                            .joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
-                        color = AllFun.colors.danger
+                        color = AllFun.colors.textSecondary
                     )
                 }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close details")
+                }
+            }
 
-                if (developer != null) {
-                    Spacer(Modifier.height(10.dp))
-                    DetailLine("Developer", developer)
-                }
-                if (description != null) {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("About", description)
-                }
-                if (entry?.site != null) {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("Site", entry.site)
-                }
-                val repoUrl = installed?.repoUrl ?: entry?.repoUrl
-                if (repoUrl != null) {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("Repository", repoUrl)
-                }
-                if (entry != null && entry.sourceCount > 0) {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("Sources", "${entry.sourceCount}")
-                }
-                val location = installed?.location
-                if (location != null && installed.kind != ExtensionKind.MANGA) {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("Location", location)
-                }
-                installed?.let {
-                    Spacer(Modifier.height(6.dp))
-                    DetailLine("Status", if (it.enabled) "Enabled" else "Disabled")
-                }
-
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider()
-                Spacer(Modifier.height(12.dp))
+            if (installed?.broken == true) {
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Permissions",
-                    style = MaterialTheme.typography.titleSmall
+                    text = "The file for this extension is missing. Reinstall it, or remove " +
+                        "the extension and its orphaned sources.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AllFun.colors.danger
                 )
-                Spacer(Modifier.height(4.dp))
-                if (permissions.isEmpty()) {
+            }
+
+            if (developer != null) {
+                Spacer(Modifier.height(10.dp))
+                DetailLine("Developer", developer)
+            }
+            if (description != null) {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("About", description)
+            }
+            if (entry?.site != null) {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("Site", entry.site)
+            }
+            val repoUrl = installed?.repoUrl ?: entry?.repoUrl
+            if (repoUrl != null) {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("Repository", repoUrl)
+            }
+            if (entry != null && entry.sourceCount > 0) {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("Sources", "${entry.sourceCount}")
+            }
+            val location = installed?.location
+            if (location != null && installed.kind != ExtensionKind.MANGA) {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("Location", location)
+            }
+            installed?.let {
+                Spacer(Modifier.height(6.dp))
+                DetailLine("Status", if (it.enabled) "Enabled" else "Disabled")
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider()
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Permissions",
+                style = MaterialTheme.typography.titleSmall
+            )
+            Spacer(Modifier.height(4.dp))
+            if (permissions.isEmpty()) {
+                Text(
+                    text = if (installed?.kind == ExtensionKind.MANGA) {
+                        "This package declares no Android permissions."
+                    } else if (installed == null && entry != null) {
+                        "Permissions are read from the installed package. AllFun verifies " +
+                            "the publisher's signing key before loading manga extension code."
+                    } else {
+                        "No permissions recorded for this source."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AllFun.colors.textSecondary
+                )
+            } else {
+                permissions.forEach { permission ->
                     Text(
-                        text = if (installed?.kind == ExtensionKind.MANGA) {
-                            "This package declares no Android permissions."
-                        } else if (installed == null && entry != null) {
-                            "Permissions are read from the installed package. AllFun verifies " +
-                                "the publisher's signing key before loading manga extension code."
-                        } else {
-                            "No permissions recorded for this source."
-                        },
+                        text = "• $permission",
                         style = MaterialTheme.typography.bodySmall,
                         color = AllFun.colors.textSecondary
                     )
-                } else {
-                    permissions.forEach { permission ->
-                        Text(
-                            text = "• $permission",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.textSecondary
-                        )
-                    }
                 }
-                if (installed?.kind == ExtensionKind.MANGA) {
-                    Spacer(Modifier.height(6.dp))
+            }
+            if (installed?.kind == ExtensionKind.MANGA) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Declared permissions are informational. Extension code runs " +
+                        "inside AllFun with AllFun's own permissions; Android does not grant " +
+                        "these declarations separately.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AllFun.colors.textSecondary
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            if (entry != null) {
+                val availableUpdate = installed == null || installed.update != null
+                if (availableUpdate) {
+                    AllFunButton(
+                        text = if (installed == null) {
+                            "Install ${entry.name}"
+                        } else {
+                            "Update to v${entry.version ?: "new version"}"
+                        },
+                        onClick = onInstall,
+                        enabled = !busy,
+                        fullWidth = true
+                    )
+                    if (busy) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
+                } else {
                     Text(
-                        text = "Declared permissions are informational. Extension code runs " +
-                            "inside AllFun with AllFun's own permissions; Android does not grant " +
-                            "these declarations separately.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AllFun.colors.textSecondary
+                        text = "Installed from this repository · v${installed?.version ?: "unknown"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AllFun.colors.accent
                     )
                 }
-
-                Spacer(Modifier.height(16.dp))
-                if (entry != null) {
-                    val availableUpdate = installed == null || installed.update != null
-                    if (availableUpdate) {
-                        Button(
-                            onClick = onInstall,
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(
-                                    Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text(
-                                if (installed == null) {
-                                    "Install ${entry.name}"
-                                } else {
-                                    "Update to v${entry.version ?: "new version"}"
-                                }
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "Installed from this repository · v${installed?.version ?: "unknown"}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.accent
-                        )
-                    }
-                }
-                if (installed != null) {
-                    if (installed.canToggle) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = { onToggle(!installed.enabled) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (installed.enabled) "Disable" else "Enable")
-                        }
-                    }
+            }
+            if (installed != null) {
+                if (installed.canToggle) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = onUninstall,
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = AllFun.colors.danger
-                        )
-                    ) {
-                        Text("Uninstall")
-                    }
+                    AllFunButton(
+                        text = if (installed.enabled) "Disable" else "Enable",
+                        onClick = { onToggle(!installed.enabled) },
+                        variant = AllFunButtonVariant.SECONDARY,
+                        fullWidth = true
+                    )
                 }
-                Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) {
-                    Text("Close")
-                }
+                Spacer(Modifier.height(8.dp))
+                // Uninstall reads as destructive, so it uses the danger colour rather
+                // than the plain secondary outline every other action uses.
+                AllFunButton(
+                    text = "Uninstall",
+                    onClick = onUninstall,
+                    variant = AllFunButtonVariant.SECONDARY,
+                    fullWidth = true,
+                    danger = true
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            AllFunButton(
+                text = "Close",
+                onClick = onDismiss,
+                variant = AllFunButtonVariant.TEXT,
+                fullWidth = true
+            )
         }
     }
 }

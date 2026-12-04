@@ -116,7 +116,9 @@ private fun novelChrome(theme: NovelTheme): NovelChrome {
     val text = Color(android.graphics.Color.parseColor(palette.text))
     val background = Color(android.graphics.Color.parseColor(palette.background))
     return NovelChrome(
-        bg = background.copy(alpha = 0.96f),
+        // Fully opaque. At 96% the page text showed faintly through the bars, which read
+        // as a smudge over the controls rather than as a deliberate translucency.
+        bg = background,
         text = text,
         secondary = text.copy(alpha = 0.68f),
         hairline = text.copy(alpha = 0.14f),
@@ -847,7 +849,8 @@ private fun NovelReaderButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = if (primary) chrome.bg else chrome.text,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

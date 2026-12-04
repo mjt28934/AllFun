@@ -85,7 +85,7 @@ fun ChapterPickerDialog(
                     value = query,
                     onValueChange = { query = it },
                     placeholder = "Search chapters",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
                 if (rows.isEmpty()) {
                     Text(

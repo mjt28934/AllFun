@@ -52,7 +52,11 @@ fun ImmersiveMode() {
     }
 }
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
+/**
+ * The activity behind any context, so window-level decoration can be changed from inside a
+ * composition. Returns null in previews and tests, where there is no window to touch.
+ */
+internal tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null

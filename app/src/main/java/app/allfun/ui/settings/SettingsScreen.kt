@@ -256,6 +256,7 @@ fun SettingsScreen(
                     text = "Cancel",
                     onClick = { pendingImport = null },
                     variant = AllFunButtonVariant.SECONDARY,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
                 AllFunButton(
@@ -264,6 +265,7 @@ fun SettingsScreen(
                         pendingImport = null
                         vm.importBackup(uri)
                     },
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
             }

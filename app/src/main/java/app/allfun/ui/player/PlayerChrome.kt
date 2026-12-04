@@ -259,7 +259,8 @@ internal fun PlayerActionPill(
                 else -> PlayerWhite
             },
             style = MaterialTheme.typography.labelMedium,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

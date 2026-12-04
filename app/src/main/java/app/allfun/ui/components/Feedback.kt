@@ -200,7 +200,7 @@ fun ShelfSkeleton(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 20.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         repeat(count) {
@@ -219,7 +219,7 @@ fun GridSkeleton(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minCellWidth),
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         userScrollEnabled = false

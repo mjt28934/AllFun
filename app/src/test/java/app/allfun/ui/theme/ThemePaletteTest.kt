@@ -62,4 +62,38 @@ class ThemePaletteTest {
         }
         assertEquals(ThemeTone.entries.size, backgrounds.toSet().size)
     }
+
+    /**
+     * Destructive buttons outline in [AllFunPalette.danger] and label in the same colour, so
+     * a "Remove"/"Delete" confirm is never mistaken for the accent "go ahead" action. A
+     * filled `danger` primary puts the page colour on that red. Both only help if the red
+     * itself is readable, hence the checks below.
+     */
+    @Test
+    fun `destructive button colour stays readable on every surface`() {
+        for (tone in ThemeTone.entries) {
+            for (dark in listOf(true, false)) {
+                for (amoled in listOf(true, false)) {
+                    if (amoled && !dark) continue
+                    val palette = paletteFor(
+                        AccentPalette.AMBER.name,
+                        dark = dark,
+                        amoled = amoled,
+                        tone = tone
+                    )
+                    val label = "$tone/dark=$dark/amoled=$amoled"
+                    for ((name, surface) in listOf(
+                        "bg" to palette.bg,
+                        "surface2" to palette.surface2
+                    )) {
+                        val ratio = contrast(palette.danger, surface)
+                        assertTrue("$label danger outline on $name is $ratio", ratio >= 4.5)
+                    }
+                    // Text on a filled danger button.
+                    val onDanger = contrast(palette.bg, palette.danger)
+                    assertTrue("$label label on filled danger is $onDanger", onDanger >= 4.5)
+                }
+            }
+        }
+    }
 }

@@ -1,10 +1,11 @@
 package app.allfun.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,14 +45,20 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,10 +73,23 @@ import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
+import app.allfun.ui.theme.LocalReduceMotion
+import app.allfun.ui.theme.Motion
 
 /** One button, four shapes. No tonal pills, no elevation, no shadow. */
 enum class AllFunButtonVariant { PRIMARY, SECONDARY, COMPACT, TEXT }
 
+/**
+ * The one button. [fullWidth] makes the visible pill fill its slot, which is what "a button
+ * across the row" means: a caller's own `fillMaxWidth` or `Modifier.weight` only sizes this
+ * composable, and the pill would still hug its label inside it. Paired dialog buttons and
+ * single full-width actions must pass [fullWidth]; otherwise they render as small centred
+ * pills.
+ *
+ * [danger] colours the action as destructive without changing its shape or weight. Before
+ * this, a "Remove"/"Delete"/"Uninstall" action was drawn exactly like its neutral neighbour,
+ * so the safe choice carried no visual preference.
+ */
 @Composable
 fun AllFunButton(
     text: String,
@@ -77,12 +98,24 @@ fun AllFunButton(
     variant: AllFunButtonVariant = AllFunButtonVariant.PRIMARY,
     enabled: Boolean = true,
     icon: ImageVector? = null,
-    fullWidth: Boolean = false
+    fullWidth: Boolean = false,
+    danger: Boolean = false
 ) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
     val height = if (variant == AllFunButtonVariant.COMPACT) 36.dp else 44.dp
     val shape = RoundedCornerShape(radii.button)
+    val fill = if (danger) colors.danger else colors.accent
+    // On a filled red button the label is the page colour: dark on the pale dark-theme red,
+    // light on the deep light-theme red. The palette test pins that pair at 4.5:1 or better.
+    val onFill = if (danger) colors.bg else colors.onAccent
+    val outline = if (danger) colors.danger else colors.outlineStrong
+    val label = when {
+        variant == AllFunButtonVariant.PRIMARY -> onFill
+        variant == AllFunButtonVariant.TEXT -> if (danger) colors.danger else colors.accent
+        danger -> colors.danger
+        else -> colors.textPrimary
+    }
     val visual = Modifier
         .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
         .heightIn(min = height)
@@ -90,9 +123,9 @@ fun AllFunButton(
         .clip(shape)
         .then(
             when (variant) {
-                AllFunButtonVariant.PRIMARY -> Modifier.background(colors.accent)
+                AllFunButtonVariant.PRIMARY -> Modifier.background(fill)
                 AllFunButtonVariant.SECONDARY, AllFunButtonVariant.COMPACT ->
-                    Modifier.border(1.dp, colors.outlineStrong, shape)
+                    Modifier.border(1.dp, outline, shape)
                 AllFunButtonVariant.TEXT -> Modifier
             }
         )
@@ -111,10 +144,7 @@ fun AllFunButton(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = when (variant) {
-                    AllFunButtonVariant.PRIMARY -> colors.onAccent
-                    else -> colors.textPrimary
-                },
+                tint = label,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(8.dp))
@@ -127,11 +157,7 @@ fun AllFunButton(
                 MaterialTheme.typography.labelLarge
             },
             fontWeight = FontWeight.Medium,
-            color = when (variant) {
-                AllFunButtonVariant.PRIMARY -> colors.onAccent
-                AllFunButtonVariant.TEXT -> colors.accent
-                else -> colors.textPrimary
-            },
+            color = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -333,7 +359,14 @@ fun AllFunTextField(
     }
 }
 
-/** Text tabs with an accent underline; used for Installed / Discover / Updates. */
+/**
+ * Text tabs with an accent underline; used for Installed / Discover / Updates.
+ *
+ * The row scrolls horizontally and keeps the selected tab in view, so a tab at the end of a
+ * five-item set (Installed / Discover / Updates / Repositories / Disabled) is never selected
+ * while off-screen. When more labels exist than fit, the trailing edge fades so a half-visible
+ * label reads as "there is more to the right" rather than as a truncated word.
+ */
 @Composable
 fun AllFunTabs(
     labels: List<String>,
@@ -342,13 +375,61 @@ fun AllFunTabs(
     modifier: Modifier = Modifier
 ) {
     val colors = AllFun.colors
-    Row(
+    val listState = rememberLazyListState()
+    // Bring the active tab into view after a programmatic change (a deep link, a restored
+    // screen, or a selection made past the right edge). A tab that is already fully visible
+    // is left where it is: calling scrollToItem on every selection would left-align the row
+    // under the user's finger on each tap.
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex !in labels.indices) return@LaunchedEffect
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val target = visible.firstOrNull { it.index == selectedIndex }
+        val fullyVisible = target != null &&
+            target.offset >= listState.layoutInfo.viewportStartOffset &&
+            target.offset + target.size <= listState.layoutInfo.viewportEndOffset
+        if (!fullyVisible && !listState.isScrollInProgress) {
+            listState.animateScrollToItem(selectedIndex)
+        }
+    }
+    val canScrollForward by remember {
+        derivedStateOf { listState.canScrollForward }
+    }
+    val edgeAlpha by animateFloatAsState(
+        targetValue = if (canScrollForward) 1f else 0f,
+        animationSpec = tween(if (LocalReduceMotion.current) 0 else Motion.FAST),
+        label = "tabsEdge"
+    )
+    // Painted over the row instead of as a sibling box: a sibling's fillMaxHeight() would
+    // resolve against the enclosing column's remaining space and smear the gradient down the
+    // whole screen, and drawing on the row itself keeps it exactly as tall as the tabs.
+    val fade = if (edgeAlpha > 0f) {
+        Brush.horizontalGradient(
+            listOf(Color.Transparent, colors.bg.copy(alpha = edgeAlpha))
+        )
+    } else {
+        null
+    }
+    LazyRow(
+        state = listState,
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(20.dp)
+            .then(
+                if (fade == null) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    val fadeWidth = FADE_WIDTH.toPx()
+                    drawRect(
+                        brush = fade,
+                        topLeft = Offset(size.width - fadeWidth, 0f),
+                        size = Size(fadeWidth, size.height)
+                    )
+                }
+            ),
+        // 16 dp rather than 20: five counted tabs then fit one row at phone widths.
+        // Fewer tabs simply read a little tighter.
+        horizontalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        labels.forEachIndexed { index, label ->
+        items(labels.size) { index ->
+            val label = labels[index]
             val selected = index == selectedIndex
             Column(
                 modifier = Modifier
@@ -375,6 +456,9 @@ fun AllFunTabs(
         }
     }
 }
+
+/** Width of the trailing "there is more to the right" fade. */
+private val FADE_WIDTH = 28.dp
 
 /** Section header: small caps in the tertiary colour, optional text action. */
 @Composable
@@ -543,7 +627,10 @@ fun SettingsRow(
                     text = value,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
-                    maxLines = 1
+                    maxLines = 1,
+                    // A long value ("Vertical scroll", a version) must not clip mid-glyph
+                    // when a large font scale squeezes the title column.
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             Spacer(Modifier.width(8.dp))
@@ -564,11 +651,18 @@ fun SettingsRow(
     }
 }
 
+/**
+ * The shared bottom sheet: one surface tone, one rim radius, one drag handle and one scrim.
+ *
+ * [title] is optional because a sheet that draws its own header (an avatar, a name and a
+ * close button, as the extension details sheet does) must not also get a second heading
+ * above it. Passing `null` keeps the chrome identical while leaving the header to the caller.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AllFunSheet(
-    title: String,
     onDismiss: () -> Unit,
+    title: String? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = AllFun.colors
@@ -591,12 +685,14 @@ fun AllFunSheet(
         }
     ) {
         Column(Modifier.padding(horizontal = 20.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = colors.textPrimary,
-                modifier = Modifier.padding(bottom = 12.dp)
-            )
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
             content()
             Spacer(Modifier.height(24.dp))
         }

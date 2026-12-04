@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -192,7 +193,9 @@ fun MediaCard(
     showType: Boolean = true,
     downloadLabel: String? = null,
     /** Extra honest line under the author, e.g. download size and date. */
-    caption: String? = null
+    caption: String? = null,
+    /** Draws a tick on the cover for multi-select, in the corner no other badge uses. */
+    selected: Boolean = false
 ) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
@@ -223,8 +226,15 @@ fun MediaCard(
                 .clip(coverShape)
                 .background(colors.surface2)
                 .border(
-                    width = 1.dp,
-                    color = if (colors.isDark) Color.White.copy(alpha = 0.08f) else colors.hairline,
+                    // Selected covers are outlined as well as ticked: one small tick is easy
+                    // to lose in a grid, and the outline reads at a glance across the whole
+                    // selection.
+                    width = if (selected) 2.dp else 1.dp,
+                    color = when {
+                        selected -> colors.accent
+                        colors.isDark -> Color.White.copy(alpha = 0.08f)
+                        else -> colors.hairline
+                    },
                     shape = coverShape
                 )
         ) {
@@ -270,6 +280,22 @@ fun MediaCard(
                     height = 2
                 )
             }
+            if (selected) {
+                // TopStart is the format badge, TopEnd the favourite heart and BottomStart
+                // the offline label. Under the heart is the only free corner on the cover.
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "Selected",
+                    tint = colors.onAccent,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 28.dp, end = 6.dp)
+                        .clip(RoundedCornerShape(radii.badge))
+                        .background(colors.accent)
+                        .padding(3.dp)
+                        .size(14.dp)
+                )
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -307,7 +333,8 @@ fun MediaCard(
                 text = percent,
                 style = AllFunType.mono,
                 color = colors.accent,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (!caption.isNullOrBlank()) {
@@ -486,7 +513,10 @@ fun SectionHeader(
                     text = actionLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.accent,
-                    maxLines = 1
+                    maxLines = 1,
+                    // At a large app text size "Clear" fits but longer labels such as
+                    // "Manage" plus the chevron could otherwise end mid-letter.
+                    overflow = TextOverflow.Ellipsis
                 )
                 Icon(
                     Icons.Outlined.ChevronRight,

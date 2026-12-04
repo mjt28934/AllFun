@@ -190,7 +190,8 @@ fun ContentCard(
                         text = downloadLabel,
                         style = MaterialTheme.typography.labelSmall,
                         color = AllFun.colors.textPrimary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -252,7 +253,7 @@ fun ProviderStatusLine(status: ProviderStatus, onRetry: (() -> Unit)? = null) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

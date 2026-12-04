@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
+import app.allfun.ui.components.SystemBarAppearance
 
 /** True when the user asked for less motion; every animated surface checks this. */
 val LocalReduceMotion = staticCompositionLocalOf { false }
@@ -205,6 +206,9 @@ fun AllFunTheme(settings: Settings, content: @Composable () -> Unit) {
     val reduceMotion = settings.reduceMotion || systemReduceMotion()
     val density = LocalDensity.current
     val fontScale = settings.appTextSize.scale
+    // Applied from inside the theme so a palette change (or a system light/dark switch)
+    // retints the clock and gesture pill instead of leaving the previous icons behind.
+    SystemBarAppearance(darkBackground = palette.isDark)
     CompositionLocalProvider(
         LocalReduceMotion provides reduceMotion,
         LocalAllFunPalette provides palette,

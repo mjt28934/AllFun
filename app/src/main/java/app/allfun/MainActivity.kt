@@ -1,8 +1,10 @@
 package app.allfun
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -13,7 +15,14 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The system's light/dark answer is not the app's: AllFun is dark-first and the
+        // theme can be the opposite of the phone. Transparent scrims keep the page colour,
+        // and the icon tint starts dark-first so the clock is legible from the first frame;
+        // AllFunTheme then re-applies the right tint for a light palette.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+        )
         val container = (application as AllFunApp).container
         // A tap on a finished-download notification asks for one title. The activity is often
         // already alive, so the request is published both here and in onNewIntent instead of

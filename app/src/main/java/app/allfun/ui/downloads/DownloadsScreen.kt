@@ -351,6 +351,7 @@ fun DownloadsScreen(
             },
             confirmLabel = if (finished) "Delete" else "Remove",
             dismissLabel = "Keep",
+            danger = true,
             onConfirm = {
                 vm.remove(row.key)
                 pendingRemove = null
@@ -381,6 +382,8 @@ fun DownloadsScreen(
                 "entries disappear. Titles stay in your library.",
             confirmLabel = "Clear",
             dismissLabel = "Cancel",
+            // This one deletes completed files, unlike the cancel sheets above.
+            danger = true,
             onConfirm = {
                 vm.clearFinished()
                 confirmClear = false
@@ -422,7 +425,12 @@ internal fun DownloadGroup.only(filter: DownloadFilter): DownloadGroup = when (f
     DownloadFilter.FAILED -> copy(rows = failed)
 }
 
-/** Destructive confirmations share one sheet shape, so they never look like alerts. */
+/**
+ * Destructive confirmations share one sheet shape, so they never look like alerts.
+ *
+ * [danger] colours the confirm red only when it deletes files. "Cancel download" also removes
+ * partial bytes but is a routine, reversible choice, so it stays neutral next to "Keep it".
+ */
 @Composable
 private fun ConfirmSheet(
     title: String,
@@ -430,7 +438,8 @@ private fun ConfirmSheet(
     confirmLabel: String,
     dismissLabel: String,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    danger: Boolean = false
 ) {
     AllFunSheet(title = title, onDismiss = onDismiss) {
         Text(
@@ -448,11 +457,15 @@ private fun ConfirmSheet(
                 text = dismissLabel,
                 onClick = onDismiss,
                 variant = AllFunButtonVariant.SECONDARY,
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
             AllFunButton(
                 text = confirmLabel,
                 onClick = onConfirm,
+                variant = AllFunButtonVariant.SECONDARY,
+                danger = danger,
+                fullWidth = true,
                 modifier = Modifier.weight(1f)
             )
         }

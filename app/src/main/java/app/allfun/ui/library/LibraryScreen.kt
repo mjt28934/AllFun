@@ -20,7 +20,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
 import androidx.compose.material.icons.outlined.GridView
@@ -271,33 +270,21 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     itemsIndexed(state.items, key = { _, row -> row.media.id }) { index, row ->
-                        Box(Modifier.fillMaxWidth()) {
-                            MediaCard(
-                                media = row.media,
-                                progress = row.fraction,
-                                onClick = {
-                                    if (state.selectionMode) vm.toggleSelection(row.media.id)
-                                    else onOpenMedia(row.media.id)
-                                },
-                                fillWidth = true,
-                                downloadLabel = state.downloads[row.media.id]?.badge(),
-                                caption = state.downloads[row.media.id]?.detail(),
-                                modifier = Modifier
-                                    .staggeredReveal(index)
-                                    .then(if (reduceMotion) Modifier else Modifier.animateItem())
-                            )
-                            if (row.media.id in state.selectedIds) {
-                                Icon(
-                                    Icons.Outlined.Check,
-                                    contentDescription = "Selected",
-                                    tint = AllFun.colors.onAccent,
-                                    modifier = Modifier
-                                        .padding(8.dp)
-                                        .background(AllFun.colors.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                                        .padding(4.dp)
-                                )
-                            }
-                        }
+                        MediaCard(
+                            media = row.media,
+                            progress = row.fraction,
+                            onClick = {
+                                if (state.selectionMode) vm.toggleSelection(row.media.id)
+                                else onOpenMedia(row.media.id)
+                            },
+                            fillWidth = true,
+                            downloadLabel = state.downloads[row.media.id]?.badge(),
+                            caption = state.downloads[row.media.id]?.detail(),
+                            selected = row.media.id in state.selectedIds,
+                            modifier = Modifier
+                                .staggeredReveal(index)
+                                .then(if (reduceMotion) Modifier else Modifier.animateItem())
+                        )
                     }
                 }
             } else {
@@ -361,6 +348,7 @@ fun LibraryScreen(
                     text = "Cancel",
                     onClick = { pendingRemove = null },
                     variant = AllFunButtonVariant.SECONDARY,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
                 AllFunButton(
@@ -369,6 +357,9 @@ fun LibraryScreen(
                         pendingRemove = null
                         vm.removeDownloads(removeId)
                     },
+                    variant = AllFunButtonVariant.SECONDARY,
+                    danger = true,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
             }

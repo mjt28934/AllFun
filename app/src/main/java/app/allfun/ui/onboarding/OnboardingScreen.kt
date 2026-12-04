@@ -257,7 +257,9 @@ fun OnboardingScreen(
                             step = SetupStep.entries[step.ordinal - 1]
                         },
                         variant = AllFunButtonVariant.SECONDARY,
-                        enabled = !finishing
+                        enabled = !finishing,
+                        fullWidth = true,
+                        modifier = Modifier.weight(1f)
                     )
                 }
                 AllFunButton(

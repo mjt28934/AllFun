@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -197,9 +199,12 @@ private fun AllFunBottomBar(currentRoute: String?, onSelect: (Tab) -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                // A fixed row height keeps fillMaxHeight() on the individual tabs from
-                // expanding this bottom-bar slot to the full Scaffold height.
-                .height(64.dp),
+                // Sized by its own content with a 64 dp floor, not a fixed 64 dp: the labels
+                // then keep their full height at large font scales. fillMaxHeight() on each
+                // item still resolves, because IntrinsicSize.Min measures this row into a
+                // bounded height instead of the whole Scaffold's.
+                .heightIn(min = 64.dp)
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             tabs.forEach { tab ->

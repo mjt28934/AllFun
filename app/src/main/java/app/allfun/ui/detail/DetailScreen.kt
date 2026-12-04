@@ -238,9 +238,16 @@ private fun MoviesDetailScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 96
         }
     }
+    // Same rule as the reading detail bar: the title fades in at 96 px, but the bar must
+    // stop showing the header through it as soon as the list moves at all.
+    val scrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
     val barColor by animateColorAsState(
-        targetValue = if (collapsed) {
-            AllFun.colors.bg.copy(alpha = 0.97f)
+        targetValue = if (scrolled) {
+            AllFun.colors.bg
         } else {
             AllFun.colors.bg.copy(alpha = 0.35f)
         },
@@ -327,7 +334,13 @@ private fun MoviesDetailScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(bottom = 32.dp)
+            // Same rule as the reading detail: start below the translucent bar so the
+            // cover is not cut by the clock, and let it scroll beneath once moving. The
+            // tab bar is hidden on this route, so the list also clears the gesture pill.
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = 24.dp + padding.calculateBottomPadding()
+            )
         ) {
             item(key = "hero") { DetailHero(item, category) }
 
@@ -354,6 +367,7 @@ private fun MoviesDetailScreen(
                         } else {
                             Icons.AutoMirrored.Outlined.MenuBook
                         },
+                        fullWidth = true,
                         modifier = Modifier.weight(1f)
                     )
                     AllFunButton(
@@ -367,7 +381,9 @@ private fun MoviesDetailScreen(
                         onClick = { vm.toggleLibrary() },
                         variant = AllFunButtonVariant.SECONDARY,
                         icon = if (item.inLibrary) Icons.Filled.Bookmark
-                        else Icons.Outlined.BookmarkBorder
+                        else Icons.Outlined.BookmarkBorder,
+                        fullWidth = true,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
@@ -540,6 +556,7 @@ private fun MoviesDetailScreen(
                     text = "Cancel",
                     onClick = { pendingRemove = null },
                     variant = AllFunButtonVariant.SECONDARY,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
                 AllFunButton(
@@ -548,6 +565,9 @@ private fun MoviesDetailScreen(
                         vm.removeDownload(row.key)
                         pendingRemove = null
                     },
+                    variant = AllFunButtonVariant.SECONDARY,
+                    danger = true,
+                    fullWidth = true,
                     modifier = Modifier.weight(1f)
                 )
             }

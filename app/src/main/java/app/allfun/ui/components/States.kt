@@ -155,9 +155,9 @@ fun NoticeCard(
     Surface(
         color = tint.copy(alpha = 0.09f),
         shape = MaterialTheme.shapes.medium,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+        // No gutter of its own: the screen decides it. Carrying one meant a card inside a
+        // grid that already inset its items ended up 16 dp further in than its neighbours.
+        modifier = modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

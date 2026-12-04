@@ -329,7 +329,9 @@ private fun MangaTopChrome(
     onOpenChapters: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Surface(color = AllFun.colors.bg.copy(alpha = 0.95f), contentColor = AllFun.colors.textPrimary) {
+    // Opaque, not 95%: at 95% the page showed faintly through the bar, so the controls
+    // read as smudged over the artwork instead of sitting on a clean surface.
+    Surface(color = AllFun.colors.bg, contentColor = AllFun.colors.textPrimary) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier
@@ -398,7 +400,8 @@ private fun MangaBottomChrome(
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
 
-    Surface(color = AllFun.colors.bg.copy(alpha = 0.95f), contentColor = AllFun.colors.textPrimary) {
+    // Same opaque rule as the top bar.
+    Surface(color = AllFun.colors.bg, contentColor = AllFun.colors.textPrimary) {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(thickness = 1.dp, color = AllFun.colors.hairline)
             Column(
@@ -767,7 +770,8 @@ private fun ReaderButton(text: String, primary: Boolean, onClick: () -> Unit) {
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = if (primary) AllFun.colors.onAccent else AllFun.colors.textPrimary,
-            maxLines = 1
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
