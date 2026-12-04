@@ -11,10 +11,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.libtorrent4j.AddTorrentParams
+import org.libtorrent4j.AnnounceEntry
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
 import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
+import org.libtorrent4j.TorrentInfo
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -24,6 +26,7 @@ class TorrentDownloadEngine(context: Context) {
     data class Progress(val percent: Int, val bytes: Long, val total: Long, val peers: Int, val rate: Int)
 
     private val root = File(context.applicationContext.filesDir, "torrent-downloads")
+    private val metadataRoot = File(context.applicationContext.filesDir, "torrent-metadata")
     private val session = SessionManager()
     private val lock = Mutex()
     @Volatile private var started = false
@@ -49,7 +52,22 @@ class TorrentDownloadEngine(context: Context) {
                 val params = AddTorrentParams.parseMagnetUri(ref.magnet)
                 val infoHash = params.getInfoHashes().getV1()
                     ?: throw IOException("This magnet has no supported torrent hash.")
-                session.download(ref.magnet, work, TorrentFlags.AUTO_MANAGED)
+                // A release downloaded before already has its file list on disk. Handing
+                // that to libtorrent skips the metadata exchange, which is the slow part of
+                // resuming: without it a paused download starts again at "finding peers"
+                // even though every piece it had verified is still in the staging folder.
+                val cached = TorrentMetadata.read(metadataRoot, ref.infoHash)
+                if (cached != null) {
+                    runCatching {
+                        // The two-arg overload takes a decoded file list straight into the
+                        // staging folder, which is the point: libtorrent rechecks the pieces
+                        // already there instead of waiting for metadata again.
+                        session.download(TorrentInfo.bdecode(cached), work)
+                    }.onFailure { Log.w(TAG, "cached metadata was unusable; using the magnet", it) }
+                }
+                if (session.find(infoHash) == null) {
+                    session.download(ref.magnet, work, TorrentFlags.AUTO_MANAGED)
+                }
 
                 val metadataDeadline = System.currentTimeMillis() + METADATA_TIMEOUT_MS
                 while (handle == null || !handle.isValid() || !handle.status().hasMetadata()) {
@@ -68,6 +86,16 @@ class TorrentDownloadEngine(context: Context) {
                 val files = handle.torrentFile()?.files()
                     ?: throw IOException("The torrent did not provide a file list.")
                 if (files.numFiles() == 0) throw IOException("This torrent contains no files.")
+                // Cache before the long download, not after: a user who cancels at 40% has
+                // still paid for the metadata and should not pay again on retry.
+                rememberMetadata(handle, ref)
+                // Cached metadata carries only the info dictionary, so the magnet's announce
+                // list has to be re-attached or the swarm is reachable by DHT alone.
+                runCatching {
+                    TorrentMetadata.trackersIn(ref.magnet).forEach { url ->
+                        handle.addTracker(AnnounceEntry(url))
+                    }
+                }
                 val selected = selectFile(ref, files.numFiles(), files::filePath, files::fileSize)
                 val expectedSize = files.fileSize(selected)
                 if (expectedSize <= 0L) throw IOException("The selected torrent file is empty.")
@@ -137,6 +165,17 @@ class TorrentDownloadEngine(context: Context) {
 
     fun stagedBytes(): Long = root.takeIf { it.exists() }
         ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    /**
+     * Saves the file list so a later attempt starts without asking the swarm for it again.
+     * The magnet's trackers are re-added here: the bencoded metadata holds the info
+     * dictionary only, so without them a resumed download would fall back to DHT.
+     */
+    private fun rememberMetadata(handle: TorrentHandle, ref: TorrentRef) {
+        val bytes = runCatching { handle.torrentFile()?.bencode() }.getOrNull() ?: return
+        val target = TorrentMetadata.write(metadataRoot, ref.infoHash, bytes) ?: return
+        Log.i(TAG, "cached metadata for ${ref.infoHash} at ${target.name}")
+    }
 
     private fun stagingDirectory(destination: File): File {
         val key = MessageDigest.getInstance("SHA-256")

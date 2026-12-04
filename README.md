@@ -60,7 +60,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **185 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store, shared download folder layout and naming, picker-folder document handling, queue filters and saved-size totals, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
+| `:app:testDebugUnitTest` | **211 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store, shared download folder layout and naming, picker-folder document handling, queue filters and saved-size totals, torrent metadata cache keys and pruning, torrent scratch-directory sweep, the buffering line's stall wording, launcher icon geometry, migration chain, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, and backup appearance round-trips |
 | APK metadata | `app.allfun`, `versionCode 1601`, `versionName 0.16.1`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
@@ -237,8 +237,13 @@ busy label, and failures leave the previous installation untouched.
   Torrent releases play in the same player through libtorrent: AllFun starts the best
   720p release automatically, the quality row switches to another resolution and
   **All sources** lists every release the installed addons returned, while buffering
-  shows peers and speed until playback starts. A source error and a playback
-  error are different states: each has a readable message, Retry, and the raw `ERROR_CODE_…`
+  shows peers and speed until playback starts. A release played once keeps its file list,
+  so the next play skips the metadata exchange, and a killed session's scratch pieces are
+  swept at the next start instead of being left in the cache. The buffering line separates
+  the two ways a torrent can stall: before the file list it reports the trackers and DHT
+  nodes the swarm was reached through, and after it reports peers, calling out
+  "peers, no seeds" rather than showing a percentage that will never move. A source error
+  and a playback error are different states: each has a readable message, Retry, and the raw `ERROR_CODE_…`
   behind **Technical details**. While the error column is shown, the player's own controller
   and buffering spinner are hidden so nothing is drawn over it.
 
@@ -255,8 +260,9 @@ Downloads are real files owned by AllFun, not bookmarks:
   chosen by resolution rather than first-come. HLS and DASH
   manifests (`.m3u8`, `.mpd`) are refused with a plain explanation instead of a fake entry.
   Torrent-only releases download through a dedicated libtorrent session, select one video
-  file, retain pieces when paused, and resume from those pieces. Removing the queue item
-  deletes its partial data.
+  file, retain pieces when paused, and resume from those pieces. The file list is cached the
+  first time it arrives, so a retry or a resume re-checks what is already on disk instead of
+  asking the swarm for metadata again. Removing the queue item deletes its partial data.
 - **Queue** — `Settings → Downloads` is a **Download queue** with an explicit order that is
   saved in the database. **Active**, **Saved** and **Failed** are pinned tabs with their own
   counts, so a long history of finished chapters cannot bury what is still moving, and the
@@ -641,7 +647,7 @@ verifies, checksums, drafts, verifies the draft, publishes, and confirms the res
 | A source answers with `Content-Encoding: zstd` and the app stops | Fixed in 0.5.0 by keeping `com.squareup.zstd.**` in `proguard-rules.pro`; R8 had stripped the JNI compressor that OkHttp 5 needs. |
 | Local build cannot reach `dl.google.com` | The Aliyun Google mirror in `settings.gradle.kts` is already a fallback after `google()`. |
 | A chapter or film download fails with "the downloads folder refused" | The picked folder rejected the write. Choose it again in Settings → Downloads, or switch to app storage. Before 0.15.0 the same failure was reported as a network problem and every manga page in a picked folder failed. |
-| A torrent stays at `Buffering torrent 0%` and then fails | The infohash has no reachable peers, or the addon returned a stale hash. Use **Choose another stream** to pick another release; the message and **Technical details** name the libtorrent error. |
+| A torrent stays at `Buffering torrent 0%` and then fails | The infohash has no reachable peers, or the addon returned a stale hash. The buffering line says whether anything answered: "no trackers and no DHT nodes" means the magnet could not reach a swarm at all, while "peers, no seeds" means it did and none of them hold the file. Use **Choose another stream** to pick another release; the message and **Technical details** name the libtorrent error. |
 | A torrent download is slow or stays queued | Torrent downloads need reachable peers and enough free storage. The queue keeps partial pieces when paused; try another release if the torrent has no peers. |
 
 ## Not built yet

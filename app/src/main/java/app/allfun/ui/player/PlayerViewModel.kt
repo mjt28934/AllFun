@@ -333,19 +333,16 @@ class PlayerViewModel(
         )
     }
 
-    private fun torrentStatusText(status: TorrentEngine.Status): String {
-        val buffer = status.bufferPercent.coerceIn(0, 100)
-        val peers = if (status.seeds > 0) " · ${status.seeds} seeds" else ""
-        val speed = when {
-            status.downloadSpeed <= 0 -> ""
-            status.downloadSpeed >= 1024 * 1024 ->
-                " · %.1f MB/s".format(status.downloadSpeed / (1024.0 * 1024.0))
-            status.downloadSpeed >= 1024 ->
-                " · ${status.downloadSpeed / 1024} KB/s"
-            else -> " · ${status.downloadSpeed} B/s"
-        }
-        return "Buffering torrent $buffer%$peers$speed"
-    }
+    private fun torrentStatusText(status: TorrentEngine.Status): String = torrentStatusLine(
+        bufferPercent = status.bufferPercent,
+        seeds = status.seeds,
+        downloadSpeed = status.downloadSpeed,
+        peers = status.peers,
+        connections = status.connections,
+        trackers = status.trackers,
+        dhtNodes = status.dhtNodes,
+        metadataReady = status.metadataReady
+    )
 
     /** Releases libtorrent when the player screen goes away, not only when the VM dies. */
     fun stopTorrentPlayback() {
@@ -409,4 +406,48 @@ class PlayerViewModel(
         /** A saved position this close to the end counts as "finished". */
         const val END_EPSILON_MS = 5_000L
     }
+}
+
+/**
+ * What the player says while a torrent is starting.
+ *
+ * Two different stalls look identical on a percentage. Before the file list arrives the
+ * question is whether the swarm can be reached at all, so the line reports the announce
+ * and DHT counts; after that it reports peers, because "connected to 3 people who do not
+ * have the pieces" is a different problem from "found nobody". Kept free of Android types
+ * so the wording rules are unit-testable.
+ */
+internal fun torrentStatusLine(
+    bufferPercent: Int,
+    seeds: Int,
+    downloadSpeed: Int,
+    peers: Int,
+    connections: Int,
+    trackers: Int,
+    dhtNodes: Int,
+    metadataReady: Boolean
+): String {
+    val speed = when {
+        downloadSpeed <= 0 -> ""
+        downloadSpeed >= 1024 * 1024 ->
+            " · %.1f MB/s".format(downloadSpeed / (1024.0 * 1024.0))
+        downloadSpeed >= 1024 -> " · ${downloadSpeed / 1024} KB/s"
+        else -> " · $downloadSpeed B/s"
+    }
+    if (!metadataReady) {
+        val reach = when {
+            trackers == 0 && dhtNodes == 0 -> "no trackers and no DHT nodes"
+            trackers == 0 -> "$dhtNodes DHT nodes"
+            dhtNodes == 0 -> "$trackers trackers"
+            else -> "$trackers trackers · $dhtNodes DHT nodes"
+        }
+        return "Finding peers · $reach$speed"
+    }
+    val found = when {
+        seeds > 0 -> " · $seeds seeds"
+        peers > 0 -> " · $peers peers, no seeds"
+        connections > 0 -> " · $connections connecting"
+        else -> " · no peers yet"
+    }
+    return "Buffering torrent ${bufferPercent.coerceIn(0, 100)}%$found$speed"
 }

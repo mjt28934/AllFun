@@ -16,7 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.libtorrent4j.AnnounceEntry
 import java.io.File
-import java.net.URLDecoder
 
 /**
  * Owns the one libtorrent session used for playback.
@@ -31,11 +30,29 @@ import java.net.URLDecoder
  */
 class TorrentEngine(context: Context) {
 
+    /**
+     * What the player can say while a torrent is starting.
+     *
+     * [peers] and [connections] are the difference between "still looking" and "found
+     * people who do not have the pieces", which look identical from a percentage alone.
+     * [trackers] and [dhtNodes] show whether the swarm was ever reachable: a magnet with no
+     * working tracker and no DHT nodes cannot improve no matter how long the viewer waits.
+     */
     data class Status(
         val bufferPercent: Int,
         val torrentPercent: Int,
         val seeds: Int,
-        val downloadSpeed: Int
+        val downloadSpeed: Int,
+        /** Peers libtorrent is connected to, whether or not they are seeds. */
+        val peers: Int = 0,
+        /** Router-level connections, including peers still handshaking. */
+        val connections: Int = 0,
+        /** Announce URLs attached to this torrent. */
+        val trackers: Int = 0,
+        /** Nodes in the session's DHT routing table. */
+        val dhtNodes: Int = 0,
+        /** False while the file list is still being fetched from the swarm. */
+        val metadataReady: Boolean = true
     )
 
     interface Callbacks {
@@ -70,6 +87,14 @@ class TorrentEngine(context: Context) {
     @Volatile
     private var generation = 0
 
+    /**
+     * False until the warmed session has served a play. While false, the next play has to
+     * use the directory that session was created with, because a session still booting
+     * cannot be told about a new one.
+     */
+    @Volatile
+    private var sessionServedPlay = false
+
     private val listener = object : TorrentListener {
         override fun onStreamPrepared(torrent: Torrent) {
             if (client == null) return
@@ -100,12 +125,26 @@ class TorrentEngine(context: Context) {
 
         override fun onStreamProgress(torrent: Torrent, status: StreamStatus) {
             if (client == null) return
+            // A cached .torrent reaches the file list immediately, so hasMetadata() is a
+            // cheap way to tell "still fetching the file list" apart from "have the file
+            // list, waiting for pieces". TorrentStream reports both as buffering.
+            // One native status call per tick: this runs several times a second and each
+            // call copies the whole native struct.
+            val handle = torrent.getTorrentHandle()
+            val native = runCatching { handle.status() }.getOrNull()
             client?.onStatus(
                 Status(
                     bufferPercent = status.bufferProgress.coerceIn(0, 100),
                     torrentPercent = status.progress.coerceIn(0f, 100f).toInt(),
                     seeds = status.seeds.coerceAtLeast(0),
-                    downloadSpeed = status.downloadSpeed.coerceAtLeast(0)
+                    downloadSpeed = status.downloadSpeed.coerceAtLeast(0),
+                    peers = native?.numPeers()?.coerceAtLeast(0) ?: 0,
+                    connections = native?.numConnections()?.coerceAtLeast(0) ?: 0,
+                    trackers = runCatching { handle.trackers().size }.getOrDefault(0),
+                    dhtNodes = runCatching { session?.totalDhtNodes ?: 0 }.getOrDefault(0),
+                    // If the native call fails, assume the file list is there: a wrong
+                    // "including metadata" only costs a less specific sentence.
+                    metadataReady = native?.hasMetadata() ?: true
                 )
             )
         }
@@ -141,18 +180,25 @@ class TorrentEngine(context: Context) {
         ready = false
         activeTorrent = null
 
-        val directory = File(root, "session-$token")
+        // Each play writes into its own directory because stop() deletes the previous save
+        // location on one of TorrentStream's own threads. A shared directory would let that
+        // deletion remove pieces the new stream had just written. The exception is the first
+        // play after a warm-up: that session was initialised with the warm-up directory and
+        // may still be booting, so it owns that directory until it has served one stream.
+        val directory = if (session != null && !sessionServedPlay) {
+            File(root, WARM_UP_DIRECTORY)
+        } else {
+            File(root, "session-$token")
+        }
         runCatching { directory.mkdirs() }
         val options = options(directory)
 
         try {
             // TorrentStream.init() builds its libtorrent SessionManager on its own
             // handler thread and only then applies the options passed to init(). Calling
-            // setOptions() right after init() would dereference a null session, so the
-            // first stream relies on the options given to init() and only a reused,
-            // already initialised session receives updated options. A session started by
-            // [warmUp] can still be booting; its warm-up options stay in place until the
-            // next play.
+            // setOptions() right after init() would dereference a null session, so a session
+            // that is still booting keeps the directory it was created with; the play above
+            // picks that same directory rather than waiting for the boot to finish.
             val existing = session
             val stream = if (existing == null) {
                 TorrentStream.init(options).also {
@@ -165,6 +211,8 @@ class TorrentEngine(context: Context) {
                 }
                 existing
             }
+            sessionServedPlay = true
+            sweepScratch(keep = directory.name)
             stream.startStream(startUrl(ref))
         } catch (t: Throwable) {
             Log.e(TAG, "could not start torrent", t)
@@ -196,8 +244,9 @@ class TorrentEngine(context: Context) {
     @Synchronized
     fun warmUp() {
         if (session != null) return
-        val directory = File(root, "warm-up")
+        val directory = File(root, WARM_UP_DIRECTORY)
         runCatching { directory.mkdirs() }
+        sweepScratch(keep = WARM_UP_DIRECTORY)
         try {
             TorrentStream.init(options(directory)).also {
                 session = it
@@ -206,6 +255,24 @@ class TorrentEngine(context: Context) {
         } catch (t: Throwable) {
             Log.w(TAG, "could not warm the torrent session", t)
         }
+    }
+
+    /**
+     * Removes directories left by a previous process that was killed mid-stream, and the
+     * previous play's directory once library cleanup has had a chance to run. A directory
+     * cannot be swept while it is the current one.
+     */
+    private fun sweepScratch(keep: String) {
+        val stale = TorrentScratch.stale(root, keep = keep)
+        if (stale.isEmpty()) return
+        // Worth a line in logcat: a cache that keeps growing is otherwise only visible as a
+        // number in Settings, with no way to tell which session left the files behind.
+        val reclaimed = stale.sumOf { TorrentScratch.bytes(it) }
+        stale.forEach { old ->
+            runCatching { old.deleteRecursively() }
+                .onFailure { Log.w(TAG, "could not remove stale torrent scratch", it) }
+        }
+        Log.i(TAG, "swept ${stale.size} stale torrent director(ies), $reclaimed bytes")
     }
 
     /** The active torrent, once its first pieces are ready for the player. */
@@ -255,7 +322,7 @@ class TorrentEngine(context: Context) {
      * metadata again. The info hash is the identity, so the file cannot go stale.
      */
     private fun startUrl(ref: TorrentRef): String {
-        val cached = metadataFile(ref.infoHash)
+        val cached = TorrentMetadata.file(metadataRoot, ref.infoHash)
             ?.takeIf { it.isFile && it.length() > 0L }
             ?: return ref.magnet
         Log.i(TAG, "using cached metadata for ${ref.infoHash}")
@@ -263,35 +330,15 @@ class TorrentEngine(context: Context) {
     }
 
     /**
-     * Only v1 hashes name a cache file. A v2 or malformed identity can contain path
-     * separators, which would turn the metadata URL into a different file or a query.
-     */
-    private fun metadataFile(infoHash: String?): File? {
-        val hash = infoHash?.takeIf(INFO_HASH::matches) ?: return null
-        return File(metadataRoot, "$hash.torrent")
-    }
-
-    /**
      * Saves the torrent's own bencoded metadata. The next play of the same release
-     * skips libtorrent's magnet metadata exchange entirely.
+     * skips libtorrent's magnet metadata exchange entirely. Written after the stream
+     * starts so the write never delays the first piece.
      */
     private fun rememberMetadata(torrent: Torrent, ref: TorrentRef?) {
-        val target = metadataFile(ref?.infoHash) ?: return
-        runCatching {
-            val bytes = torrent.getTorrentHandle().torrentFile()?.bencode()
-                ?: return@runCatching
-            if (!metadataRoot.isDirectory && !metadataRoot.mkdirs()) return@runCatching
-            val staging = File(metadataRoot, "${target.name}.part")
-            staging.writeBytes(bytes)
-            if (!staging.renameTo(target)) {
-                staging.copyTo(target, overwrite = true)
-                staging.delete()
-            }
-            metadataRoot.listFiles()
-                ?.sortedByDescending { it.lastModified() }
-                ?.drop(MAX_CACHED_METADATA)
-                ?.forEach { runCatching { it.delete() } }
-        }.onFailure { Log.w(TAG, "could not cache torrent metadata", it) }
+        val bytes = runCatching {
+            torrent.getTorrentHandle().torrentFile()?.bencode()
+        }.getOrNull() ?: return
+        TorrentMetadata.write(metadataRoot, ref?.infoHash, bytes)
     }
 
     /**
@@ -300,21 +347,10 @@ class TorrentEngine(context: Context) {
      */
     private fun addMagnetTrackers(torrent: Torrent, ref: TorrentRef?) {
         val magnet = ref?.magnet ?: return
-        magnetTrackers(magnet).forEach { tracker ->
+        TorrentMetadata.trackersIn(magnet).forEach { tracker ->
             runCatching { torrent.getTorrentHandle().addTracker(AnnounceEntry(tracker)) }
         }
     }
-
-    private fun magnetTrackers(magnet: String): List<String> =
-        magnet.substringAfter('?', "")
-            .split('&')
-            .mapNotNull { part ->
-                if (!part.startsWith("tr=")) return@mapNotNull null
-                runCatching {
-                    URLDecoder.decode(part.removePrefix("tr="), "UTF-8")
-                }.getOrNull()?.takeIf { it.isNotBlank() }
-            }
-            .distinct()
 
     private fun chooseFile(torrent: Torrent, ref: TorrentRef?): Int {
         val names = torrent.getFileNames()?.toList().orEmpty()
@@ -348,8 +384,9 @@ class TorrentEngine(context: Context) {
         private const val TIMEOUT_MS = 120_000L
         private const val MAX_CONNECTIONS = 80
         private const val PREPARE_SIZE = 8L * 1024L * 1024L
-        private const val MAX_CACHED_METADATA = 100
-        private val INFO_HASH = Regex("[0-9a-f]{40}|[2-7a-z]{32}")
+
+        /** Directory a warmed, not-yet-playing session owns. */
+        private const val WARM_UP_DIRECTORY = "warm-up"
 
         /** Pseudo-URL consumed by [TorrentDataSource]; never opened by the OS. */
         const val PLAYBACK_URI = "torrent://allfun/stream"
