@@ -37,6 +37,21 @@ abstract class MediaSource {
 
     abstract suspend fun units(key: String): List<UnitStub>
 
+    /**
+     * Details plus units in one lookup.
+     *
+     * A website-backed source can answer both from a single page request, which halves
+     * the wait before a title shows its chapter list (the page itself is one round trip).
+     * The default keeps the two-call shape for sources whose metadata and list come from
+     * different places, so overriding is always optional.
+     *
+     * Returns null when no metadata could be read, matching [details] failing.
+     */
+    open suspend fun bundle(key: String): SourceHub.DetailsBundle? {
+        val details = details(key)
+        return SourceHub.DetailsBundle(details, units(key))
+    }
+
     /** Image URLs for one manga chapter. */
     open suspend fun pages(key: String, unitId: String): List<String> = emptyList()
 

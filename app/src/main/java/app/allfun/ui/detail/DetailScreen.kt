@@ -88,6 +88,7 @@ import app.allfun.ui.components.CoverImage
 import app.allfun.ui.components.LoadingState
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.SectionHeader
+import app.allfun.ui.components.SkeletonBlock
 import app.allfun.ui.components.TopBarAction
 import app.allfun.ui.components.accent
 import app.allfun.ui.components.accentColor
@@ -451,33 +452,23 @@ private fun MoviesDetailScreen(
             item {
                 SectionHeader(
                     title = unitsTitle(item),
-                    actionLabel = "${episodes.size}",
+                    // No count until the list is known: "0" next to a loading list said
+                    // the title had no episodes.
+                    actionLabel = if (episodes.isEmpty() && preparing) null
+                    else "${episodes.size}",
                     onAction = null
                 )
             }
 
             if (episodes.isEmpty()) {
-                item {
-                    if (preparing) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = AllFun.colors.accent
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Text(
-                                text = "Looking for ${item.unitLabel.lowercase()}s\u2026",
-                                style = AllFunType.mono,
-                                color = AllFun.colors.textSecondary
-                            )
-                        }
-                    } else {
+                if (preparing) {
+                    // Three placeholder rows the shape of real ones: the list visibly
+                    // arrives into a space already reserved for it, with no spinner.
+                    items(3) {
+                        EpisodeSkeletonRow()
+                    }
+                } else {
+                    item {
                         Text(
                             text = "No ${item.unitLabel.lowercase()}s yet. The source did not return " +
                                 "a ${item.unitLabel.lowercase()} list for this title.",
@@ -836,6 +827,35 @@ internal fun SourceOptionRow(
             variant = AllFunButtonVariant.TEXT,
             enabled = option.available && enabled
         )
+    }
+}
+
+/**
+ * An episode row while the list is still loading: the number column plus two text lines,
+ * at the same height as [EpisodeRow], so real rows replace it in place.
+ */
+@Composable
+private fun EpisodeSkeletonRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier.width(32.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            SkeletonBlock(width = 18.dp, height = 14.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SkeletonBlock(width = 156.dp, height = 18.dp)
+            SkeletonBlock(width = 88.dp, height = 12.dp)
+        }
     }
 }
 

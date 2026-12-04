@@ -151,6 +151,22 @@ fun rememberShimmerBrush(): Brush {
     )
 }
 
+/** A shimmering block used to stand in for a line of text or a small control. */
+@Composable
+fun SkeletonBlock(
+    width: Dp,
+    height: Dp,
+    modifier: Modifier = Modifier
+) {
+    val brush = rememberShimmerBrush()
+    Box(
+        modifier = modifier
+            .size(width = width, height = height)
+            .clip(RoundedCornerShape(height / 2))
+            .background(brush)
+    )
+}
+
 /** A poster-shaped placeholder that matches the real card proportions. */
 @Composable
 fun PosterSkeleton(

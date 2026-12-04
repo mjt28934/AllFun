@@ -71,10 +71,25 @@ class LnReaderMediaSource(
         return novels(onPlugin { host.call("search", args) })
     }
 
-    override suspend fun details(key: String): MediaDetails {
-        val novel = onPlugin {
-            host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
-        }
+    override suspend fun details(key: String): MediaDetails = detailsOf(key, loadNovel(key))
+
+    override suspend fun units(key: String): List<UnitStub> = chapterStubs(loadNovel(key))
+
+    /**
+     * One plugin call answers both the metadata and the chapter list. Calling [details]
+     * and then [units] ran `parseNovel` twice for the same novel, which doubled the wait
+     * before a book's chapter list appeared.
+     */
+    override suspend fun bundle(key: String): SourceHub.DetailsBundle {
+        val novel = loadNovel(key)
+        return SourceHub.DetailsBundle(detailsOf(key, novel), chapterStubs(novel))
+    }
+
+    private suspend fun loadNovel(key: String): JSONObject = onPlugin {
+        host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
+    }
+
+    private fun detailsOf(key: String, novel: JSONObject): MediaDetails {
         val chapters = novel.optJSONArray("chapters") ?: JSONArray()
         return MediaDetails(
             key = key,
@@ -94,10 +109,8 @@ class LnReaderMediaSource(
         )
     }
 
-    override suspend fun units(key: String): List<UnitStub> {
-        val novel = onPlugin {
-            host.toJsonObject(host.call("novel", JSONArray().put(key).toString()))
-        }
+    /** LNReader's chapter array in source order, with the fields the reader needs. */
+    private fun chapterStubs(novel: JSONObject): List<UnitStub> {
         val chapters = novel.optJSONArray("chapters") ?: return emptyList()
         val total = chapters.length()
         return (0 until total).mapNotNull { index ->

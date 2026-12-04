@@ -61,21 +61,57 @@ class KomikkuMediaSource(
     }
 
     override suspend fun details(key: String): MediaDetails {
-        val row = mediaDao.byId(Ids.media(id, key))
-        val manga = SManga.create().apply {
-            url = key
-            memo = parseMemo(row?.memo)
-        }
         val update = source.getMangaUpdate(
-            manga = manga,
+            manga = mangaFor(key),
             chapters = emptyList(),
             fetchDetails = true,
             fetchChapters = false
         )
-        val detail = update.manga
+        return detailsOf(key, update.manga)
+    }
+
+    override suspend fun units(key: String): List<UnitStub> {
+        val update = source.getMangaUpdate(
+            manga = mangaFor(key),
+            chapters = emptyList(),
+            fetchDetails = false,
+            fetchChapters = true
+        )
+        return orderChapters(update.chapters)
+    }
+
+    /**
+     * The saved row carries the extension's own memo (scanlator, language, ...).
+     * [details], [units] and [bundle] all send it back so the extension resolves the
+     * same entry it showed in the catalogue.
+     */
+    private suspend fun mangaFor(key: String): SManga {
+        val row = mediaDao.byId(Ids.media(id, key))
+        return SManga.create().apply {
+            url = key
+            memo = parseMemo(row?.memo)
+        }
+    }
+
+    /**
+     * Metadata and the chapter list come from the same page, so ask for both in one
+     * request. Calling [details] then [units] issued the identical GET twice, which is
+     * most of the wait before a title's chapters appear.
+     */
+    override suspend fun bundle(key: String): SourceHub.DetailsBundle {
+        val update = source.getMangaUpdate(
+            manga = mangaFor(key),
+            chapters = emptyList(),
+            fetchDetails = true,
+            fetchChapters = true
+        )
+        return SourceHub.DetailsBundle(detailsOf(key, update.manga), orderChapters(update.chapters))
+    }
+
+    /** The extension's metadata for one title, in AllFun's shape. */
+    private fun detailsOf(key: String, detail: SManga): MediaDetails {
         val cover = absolute(detail.thumbnail_url)
         registerHeaders(cover)
-
         return MediaDetails(
             key = key,
             title = detail.title.ifBlank { key },
@@ -96,27 +132,20 @@ class KomikkuMediaSource(
         )
     }
 
-    override suspend fun units(key: String): List<UnitStub> {
-        val row = mediaDao.byId(Ids.media(id, key))
-        val manga = SManga.create().apply {
-            url = key
-            memo = parseMemo(row?.memo)
-        }
-        val update = source.getMangaUpdate(
-            manga = manga,
-            chapters = emptyList(),
-            fetchDetails = false,
-            fetchChapters = true
-        )
-        // Some extensions report chapter_number = -1 and only put the real number in the
-        // title. Sorting those by name alone gives "1009, 101, 1010"; read the number out
-        // of the title so chapters stay in reading order.
+    /**
+     * Chapters in reading order.
+     *
+     * Some extensions report chapter_number = -1 and only put the real number in the
+     * title. Sorting those by name alone gives "1009, 101, 1010"; read the number out of
+     * the title so chapters stay in reading order.
+     */
+    private fun orderChapters(chapters: List<SChapter>): List<UnitStub> {
         fun sortNumber(chapter: SChapter): Float {
             if (chapter.chapter_number >= 0f) return chapter.chapter_number
             val match = Regex("""(\d+(?:\.\d+)?)""").find(chapter.name)
             return match?.groupValues?.get(1)?.toFloatOrNull() ?: Float.MAX_VALUE
         }
-        val ordered = update.chapters.sortedWith(
+        val ordered = chapters.sortedWith(
             compareBy<SChapter>({ sortNumber(it) }, { it.name.lowercase() })
         )
         return ordered.mapIndexed { index, chapter ->

@@ -23,6 +23,10 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -327,6 +331,13 @@ class SourceHub(
     private val detailsCache = ConcurrentHashMap<String, CachedDetails>()
 
     /**
+     * Fetches outlive the screen that started them: the category screen navigates away
+     * the moment the detail screen appears, and its refresh must still land.
+     */
+    private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val singleFlight = SingleFlight()
+
+    /**
      * Loads a title's metadata and units from the source that owns it, fanning out across
      * every installed Stremio addon that declares the `meta` resource.
      *
@@ -342,16 +353,26 @@ class SourceHub(
             ?.takeIf { System.currentTimeMillis() - it.at <= DETAILS_TTL_MS }
             ?.let { return it.value }
 
-        val origin = sourceDao.byId(sourceId) ?: return null
-        val source = runCatching { instance(origin) }.getOrNull() ?: return null
-        val bundle = if (source !is StremioSource) {
-            val details = runCatching { source.details(key) }.getOrNull() ?: return null
-            DetailsBundle(details, runCatching { source.units(key) }.getOrDefault(emptyList()))
-        } else {
-            stremioDetails(source, sourceId, key) ?: return null
+        // Two screens open the same title at once, and an extension rejects a second
+        // getMangaUpdate for the same manga while the first is running. Sharing the
+        // in-flight lookup means both get the answer instead of one getting a failure.
+        return singleFlight.run(fetchScope, cacheKey) {
+            val origin = sourceDao.byId(sourceId) ?: return@run null
+            val source = runCatching { instance(origin) }.getOrNull() ?: return@run null
+            val bundle = try {
+                if (source !is StremioSource) {
+                    source.bundle(key)
+                } else {
+                    stremioDetails(source, sourceId, key)
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                // Keep the cached row; the screen shows what it already has.
+                null
+            } ?: return@run null
+            detailsCache[cacheKey] = CachedDetails(bundle, System.currentTimeMillis())
+            bundle
         }
-        detailsCache[cacheKey] = CachedDetails(bundle, System.currentTimeMillis())
-        return bundle
     }
 
     /** Forgets a cached detail page, e.g. after the user removes the addon that served it. */

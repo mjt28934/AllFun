@@ -496,6 +496,8 @@ class CategoryViewModel(
             openMediaId.value = mediaId
 
             // The screen is already animating in; enrich it from whatever addon can answer.
+            // The detail screen refreshes the same title on open, and both go through one
+            // shared lookup, so neither pays for the other's request.
             val bundle = runCatching { container.content.detailsWithUnits(ref).getOrThrow() }
                 .getOrNull() ?: return@launch
             runCatching {

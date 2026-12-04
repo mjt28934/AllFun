@@ -119,6 +119,7 @@ import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.CoverImage
 import app.allfun.ui.components.Overline
+import app.allfun.ui.components.SkeletonBlock
 import app.allfun.ui.components.TopBarAction
 import app.allfun.ui.components.accent
 import app.allfun.ui.components.staggeredReveal
@@ -332,23 +333,31 @@ internal fun ReadingDetailScreen(
                 ChapterListHeader(
                     count = visibleChapters.size,
                     filtered = filter != ChapterFilter.ALL || sort != ChapterSort.SOURCE,
+                    loading = episodes.isEmpty() && preparing,
                     onClick = { showChapterDialog = true }
                 )
             }
 
             if (visibleChapters.isEmpty()) {
-                item {
-                    Text(
-                        text = when {
-                            preparing -> "Looking for ${media.unitLabel.lowercase()}s…"
-                            episodes.isEmpty() -> "No ${media.unitLabel.lowercase()}s yet. " +
-                                "The source did not return a ${media.unitLabel.lowercase()} list."
-                            else -> "No ${media.unitLabel.lowercase()}s match this filter."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = AllFun.colors.textSecondary,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
-                    )
+                if (preparing) {
+                    // Placeholders keep the chapter block the same height the real rows
+                    // will occupy, so the page does not jump when the list lands.
+                    items(3) {
+                        ChapterSkeletonRow()
+                    }
+                } else {
+                    item {
+                        Text(
+                            text = when {
+                                episodes.isEmpty() -> "No ${media.unitLabel.lowercase()}s yet. " +
+                                    "The source did not return a ${media.unitLabel.lowercase()} list."
+                                else -> "No ${media.unitLabel.lowercase()}s match this filter."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = AllFun.colors.textSecondary,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
+                        )
+                    }
                 }
             } else {
                 itemsIndexed(visibleChapters, key = { _, chapter -> chapter.id }) { index, chapter ->
@@ -682,7 +691,12 @@ private fun ReadingDescription(
 }
 
 @Composable
-private fun ChapterListHeader(count: Int, filtered: Boolean, onClick: () -> Unit) {
+private fun ChapterListHeader(
+    count: Int,
+    filtered: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -691,11 +705,17 @@ private fun ChapterListHeader(count: Int, filtered: Boolean, onClick: () -> Unit
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "$count ${if (count == 1) "chapter" else "chapters"}",
-            style = MaterialTheme.typography.titleMedium,
-            color = AllFun.colors.textPrimary
-        )
+        if (loading) {
+            // The count is not known until the list arrives; "0 chapters" would read as
+            // "there are none" while the fetch is still running.
+            SkeletonBlock(width = 96.dp, height = 18.dp)
+        } else {
+            Text(
+                text = "$count ${if (count == 1) "chapter" else "chapters"}",
+                style = MaterialTheme.typography.titleMedium,
+                color = AllFun.colors.textPrimary
+            )
+        }
         Icon(
             imageVector = Icons.Outlined.Tune,
             contentDescription = if (filtered) "Chapter list options, filter active"
@@ -706,10 +726,32 @@ private fun ChapterListHeader(count: Int, filtered: Boolean, onClick: () -> Unit
     }
 }
 
+/**
+ * A chapter row while the list is still loading. Same height and rhythm as
+ * [ReadingChapterRow], so the real rows replace these in place instead of pushing the
+ * page around, and the wait reads as "the list is coming" rather than an error.
+ */
+@Composable
+private fun ChapterSkeletonRow() {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            SkeletonBlock(width = 148.dp, height = 18.dp)
+            SkeletonBlock(width = 96.dp, height = 12.dp)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReadingChapterRow(
-    chapter: EpisodeEntity,
+private fun ReadingChapterRow(    chapter: EpisodeEntity,
     kind: MediaKind,
     progress: ProgressEntity?,
     download: DownloadEntity?,
