@@ -185,6 +185,10 @@ class DownloadManager(
         if (!settings.current().downloadQueuePaused && dao.active().any { it.note != "Paused" }) {
             startDownloadService()
         }
+        // Chapters saved before the gallery marker existed are still indexed. This runs on
+        // the same startup path as restore(), after the rows are known, and only touches
+        // folders that are actually missing the marker.
+        hideSavedDownloadsFromGallery()
         pump()
     }
 
@@ -755,6 +759,57 @@ class DownloadManager(
 
     private fun isCurrent(key: String, token: Long): Boolean = runTokens[key] == token
 
+    /**
+     * Keeps a downloads folder out of the device gallery, like Komikku and Mihon do.
+     *
+     * A chapter is a folder of plain images, so Android's media indexer adds every page to
+     * the user's photos unless it is told not to. The `.nomedia` marker is the documented
+     * way to say so. It goes into the chapter folder itself, and the title and kind folders
+     * above it are marked too: an indexer that already walked a parent must not pick up a
+     * new chapter whose own marker arrived a moment later.
+     *
+     * [segments] are the same ones the chapter folder was created from, so no URI is ever
+     * taken apart by hand: a picked folder's document ids are opaque and encoded.
+     */
+    private fun hideFromGallery(base: DownloadBase, segments: List<String>) {
+        if (segments.isEmpty()) return
+        storage.ensureNoMedia(storage.createDir(base, segments))
+        if (segments.size > 1) storage.ensureNoMedia(storage.createDir(base, segments.dropLast(1)))
+        if (segments.size > 2) {
+            storage.ensureNoMedia(storage.createDir(base, segments.take(1)))
+        }
+    }
+
+    /**
+     * Marks chapters saved before markers existed, once per launch.
+     *
+     * Without this the fix would only protect new downloads: pages already indexed stay in
+     * the gallery for good (the gallery keeps its own copy of the row), so the folder is
+     * marked and rescanned to drop them. A rescan costs one media query per saved chapter,
+     * which is cheaper than walking every page again.
+     */
+    private suspend fun hideSavedDownloadsFromGallery() {
+        // The kind roots are written only where they already exist. Creating all three on
+        // every launch would leave empty `Books` and `Movies` folders in a photo library
+        // the user picked, which is a visible change nobody asked for. `currentBase` is
+        // still needed first: a revoked grant must not stop the app from starting.
+        if (currentBaseOrNull() == null) return
+        dao.all().filter { it.status == DownloadStatus.COMPLETED }.forEach { row ->
+            val directory = storage.parse(row.path) ?: return@forEach
+            // Mark the chapter folder, then the title and kind folders above it. A gallery
+            // browses a title folder directly, and a marker written only by new downloads
+            // would never appear for chapters saved before this existed.
+            val created = storage.ensureNoMedia(directory)
+            val title = storage.parent(directory)?.let { storage.ensureNoMedia(it) } ?: false
+            // The kind folder is two levels up; it is never created here, only marked when
+            // the chapter's own path proves it already exists.
+            storage.parent(storage.parent(directory))?.let { storage.ensureNoMedia(it) }
+            // Only a folder that had no marker a moment ago can have pages in the gallery.
+            // One that already had it was never indexed, so a scanner call would be noise.
+            if (created || title) storage.rescan(directory)
+        }
+    }
+
     private suspend fun downloadManga(
         row: DownloadEntity,
         sourceKey: String,
@@ -767,8 +822,11 @@ class DownloadManager(
         val base = currentBase()
         val directory = storage.createDir(base, unitSegments(row))
             ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
-        // A cancelled run can leave a half-written staging file; it is never a page.
-        // Staged writes keep the real page name honest on every provider.
+        // Mark the chapter folder before the first page is written. Android's media indexer
+        // runs while files land, so a marker added after the last page would leave the pages
+        // it had already seen in the gallery. An empty folder is also written before any
+        // page, which is why this happens here rather than at completion.
+        hideFromGallery(base, unitSegments(row))
         val uris = arrayOfNulls<String>(pages.size)
         val done = AtomicInteger(0)
         val bytes = AtomicLong(0L)
@@ -854,6 +912,7 @@ class DownloadManager(
             ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
         val file = storage.createFile(directory, "chapter.html", "text/html")
             ?: throw IOException("The chapter could not be saved.")
+        hideFromGallery(base, unitSegments(row))
         val html = if (body != null) text else text
             .split(Regex("\n\\s*\n"))
             .joinToString("\n") { "<p>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</p>" }
@@ -890,10 +949,15 @@ class DownloadManager(
         }
         val stream = streams[StremioTorrents.bestDownloadIndex(streams) { !isSegmented(it) }]
         val base = currentBase()
-        val directory = storage.createDir(
-            base,
-            listOf(DownloadStorage.folderFor(row.kind), DownloadStorage.safeName(row.mediaTitle))
-        ) ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
+        val segments = listOf(
+            DownloadStorage.folderFor(row.kind),
+            DownloadStorage.safeName(row.mediaTitle)
+        )
+        val directory = storage.createDir(base, segments)
+            ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
+        // A downloaded film is media, so the gallery would index it next to the user's own
+        // videos. The marker keeps the app's copies out of it; playback is unaffected.
+        hideFromGallery(base, segments)
         if (stream.torrent != null) {
             val name = DownloadStorage.safeName(row.unitTitle) +
                 extensionFor(stream.url, "mp4")
@@ -1040,6 +1104,10 @@ class DownloadManager(
         DownloadStorage.safeName(row.mediaTitle),
         DownloadStorage.safeName(row.unitTitle)
     )
+
+    /** The current destination, or null when the grant is gone; for best-effort work. */
+    private suspend fun currentBaseOrNull(): DownloadBase? =
+        runCatching { currentBase() }.getOrNull()
 
     /**
      * Saves the stream's primary subtitle next to the video as `<video>.<lang>.<ext>`.

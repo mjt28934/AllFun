@@ -182,6 +182,22 @@ class DownloadStorage(private val context: Context) {
         }
     }.getOrDefault(emptyList())
 
+    /**
+     * The folder that contains [uri], or null when it is the tree root or not a folder.
+     *
+     * A chapter folder's markers have to reach the title folder above it, and a picked
+     * folder's document id cannot be split on `/`: it is an opaque, percent-encoded string.
+     * The tree API knows the real parent, so the walk asks it instead of guessing.
+     */
+    fun parent(uri: Uri?): Uri? {
+        if (uri == null) return null
+        if (uri.scheme == "file") {
+            val file = uri.path?.let(::File)?.parentFile ?: return null
+            return Uri.fromFile(file)
+        }
+        return parentOf(uri)?.uri
+    }
+
     /** The containing folder of a document inside a picked tree, or null at the root. */
     private fun parentOf(uri: Uri): DocumentFile? {
         if (!DocumentsContract.isTreeUri(uri)) return null
@@ -246,6 +262,87 @@ class DownloadStorage(private val context: Context) {
     fun readText(uri: Uri): String? = runCatching {
         resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
     }.getOrNull()
+
+    /**
+     * Marks [dir] as not-a-gallery-folder, the same way Komikku and Mihon do.
+     *
+     * Android's media indexer walks a shared folder and adds every image it finds there to
+     * the gallery. An empty `.nomedia` file tells the indexer to skip the folder and
+     * everything under it, so a saved chapter stops appearing among the user's photos
+     * without anything being hidden from the app itself: the pages are still plain files,
+     * and a broken or removed marker only affects the gallery.
+     *
+     * The file is only created when it is missing. Repeated chapter downloads used to
+     * rewrite it on every run, which is harmless but pointless.
+     *
+     * @return true when this call created the marker, false when the folder already had
+     * one (or could not be marked). The startup pass uses this to rescan only the folders
+     * whose pages were indexed before the marker existed; a folder that already had one was
+     * never indexed, so asking the media scanner about it would be a wasted query.
+     */
+    fun ensureNoMedia(dir: Uri?, name: String = NO_MEDIA_FILE): Boolean {
+        if (dir == null) return false
+        return runCatching {
+            val existing = child(dir, name)
+            if (existing != null && exists(existing)) return@runCatching false
+            val created = createFile(dir, name, "application/octet-stream")
+                ?: return@runCatching false
+            // An empty file is what every gallery app expects; some pickers refuse to
+            // create a file without a writer, so the stream is opened and closed once.
+            openOutput(created).close()
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Asks the media indexer to look at [dir] again, so pages that were already added to
+     * the gallery before the `.nomedia` marker existed are dropped from it.
+     *
+     * The scanner only understands real filesystem paths. A picked folder arrives as a
+     * `content://com.android.externalstorage.documents` tree, so [localPath] turns its
+     * document id back into the directory the scanner can walk; without that step the
+     * marker would stop new pages from being indexed but leave the old ones in the gallery.
+     */
+    fun rescan(dir: Uri?) {
+        val target = localPath(dir) ?: return
+        runCatching {
+            android.media.MediaScannerConnection.scanFile(
+                context,
+                arrayOf(target.absolutePath),
+                null,
+                null
+            )
+        }
+    }
+
+    /**
+     * The real directory behind [uri], or null when it has none (another provider's tree,
+     * a cloud document, or a grant we only see through SAF).
+     *
+     * External-storage document ids are `volume:path` (`primary:Download/AllFun/...`), which
+     * is the one SAF shape that maps back to an ordinary directory. Anything else is left
+     * alone rather than guessed at: scanning the wrong path would be worse than not scanning.
+     */
+    fun localPath(uri: Uri?): File? {
+        if (uri == null) return null
+        if (uri.scheme == "file") return uri.path?.let(::File)
+        if (uri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
+        val id = runCatching {
+            if (DocumentsContract.isTreeUri(uri)) {
+                DocumentsContract.getTreeDocumentId(uri)
+            } else {
+                DocumentsContract.getDocumentId(uri)
+            }
+        }.getOrNull() ?: return null
+        val volume = id.substringBefore(':', "").ifEmpty { return null }
+        val path = id.substringAfter(':', "")
+        val root = when (volume) {
+            "primary" -> android.os.Environment.getExternalStorageDirectory()
+            // A removable card's id is its UUID, and that is also its mount folder name.
+            else -> File("/storage", volume)
+        }
+        return File(root, path)
+    }
 
     fun exists(uri: Uri?): Boolean {
         if (uri == null) return false
@@ -403,6 +500,12 @@ class DownloadStorage(private val context: Context) {
 
     companion object {
         private const val PART_SUFFIX = ".part"
+
+        /** Marker that keeps a downloads folder out of the device gallery. */
+        const val NO_MEDIA_FILE = ".nomedia"
+
+        /** The SAF provider whose document ids map back to real external-storage paths. */
+        private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
         fun folderFor(kind: MediaKind): String = when (kind) {
             MediaKind.MANGA -> "Manga"

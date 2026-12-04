@@ -2,6 +2,7 @@ package app.allfun.data.download
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,6 +148,115 @@ class PickedFolderWriteTest {
         val missing = Uri.fromFile(File(temp.root, "Manga/Not there"))
 
         assertTrue(storage.listing(missing).isEmpty())
+    }
+
+    /**
+     * A chapter is a folder of images, so the gallery would add every page unless the
+     * folder carries the marker Komikku and Mihon use. The marker must be empty: Android
+     * only looks at the name, and anything inside would be read by nobody.
+     */
+    @Test
+    fun aChapterFolderGetsAnEmptyNoMediaMarker() {
+        val storage = DownloadStorage(context)
+        val dir = temp.newFolder("Manga", "Title", "Chapter 1")
+        File(dir, "page_001.jpg").writeBytes(ByteArray(11))
+
+        assertTrue(storage.ensureNoMedia(Uri.fromFile(dir)))
+
+        val marker = File(dir, ".nomedia")
+        assertTrue(marker.exists())
+        assertEquals(0L, marker.length())
+    }
+
+    @Test
+    fun anExistingMarkerIsLeftAlone() {
+        val storage = DownloadStorage(context)
+        val dir = temp.newFolder("Manga", "Title", "Chapter 2")
+        val marker = File(dir, ".nomedia")
+        // A marker another app wrote must not be rewritten on every chapter download.
+        marker.writeBytes(byteArrayOf(1, 2, 3))
+        val touched = marker.lastModified()
+
+        // False means "already marked": only a folder that just gained a marker needs the
+        // media rescan, so this return value drives startup rather than being cosmetic.
+        assertFalse(storage.ensureNoMedia(Uri.fromFile(dir)))
+
+        assertEquals(3L, marker.length())
+        assertEquals(touched, marker.lastModified())
+    }
+
+    /**
+     * Startup marks the title folder as well as the chapter folder. The parent must come
+     * from the real filesystem, not from cutting the path string, or a folder name with a
+     * space or an encoded character would resolve to the wrong place.
+     */
+    @Test
+    fun theParentOfAChapterFolderIsTheTitleFolder() {
+        val storage = DownloadStorage(context)
+        val dir = temp.newFolder("Manga", "One Piece", "Chapter 7")
+
+        val parent = storage.parent(Uri.fromFile(dir))
+
+        assertEquals(File(temp.root, "Manga/One Piece"), File(requireNotNull(parent).path!!))
+        // Walking further must reach the kind folder, and then the picked/app root.
+        val grandparent = storage.parent(parent)
+        assertEquals(File(temp.root, "Manga"), File(requireNotNull(grandparent).path!!))
+    }
+
+    /**
+     * The media scanner only walks real paths, and a picked downloads folder is a SAF tree.
+     * Turning the tree back into a directory is what lets startup rescan a public folder and
+     * drop pages that were indexed before the marker existed.
+     */
+    @Test
+    fun aPickedTreeMapsBackToARealDirectoryForTheMediaScanner() {
+        val storage = DownloadStorage(context)
+        val tree = Uri.parse(
+            "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FAllFun%2FManga"
+        )
+
+        val path = storage.localPath(tree)
+
+        assertEquals(
+            File(Environment.getExternalStorageDirectory(), "Download/AllFun/Manga"),
+            path
+        )
+    }
+
+    @Test
+    fun aRemovableCardTreeMapsToItsMountPoint() {
+        val storage = DownloadStorage(context)
+        val tree = Uri.parse(
+            "content://com.android.externalstorage.documents/tree/1234-ABCD%3AComics%2FManga"
+        )
+
+        assertEquals(File("/storage/1234-ABCD/Comics/Manga"), storage.localPath(tree))
+    }
+
+    @Test
+    fun aForeignProviderIsLeftAloneInsteadOfGuessed() {
+        val storage = DownloadStorage(context)
+        // A cloud provider's ids are opaque; scanning a guessed path would be worse than
+        // not scanning at all.
+        val cloud = Uri.parse("content://com.google.android.apps.docs.storage/tree/abc%3Axyz")
+
+        assertNull(storage.localPath(cloud))
+        assertNull(storage.localPath(Uri.parse("content://com.android.externalstorage.documents/tree/nocolon")))
+    }
+
+    @Test
+    fun theMarkerIsNotMistakenForAChapterPage() {
+        val storage = DownloadStorage(context)
+        val dir = temp.newFolder("Manga", "Title", "Chapter 3")
+        File(dir, "page_001.jpg").writeBytes(ByteArray(11))
+        storage.ensureNoMedia(Uri.fromFile(dir))
+
+        val listing = storage.listing(Uri.fromFile(dir))
+
+        // The listing includes the marker, but the reader resolves pages by the manifest's
+        // names, so it can never be handed to the image loader as a page.
+        assertEquals(listOf("page_001.jpg"), listing.map { it.name }.filter { it != ".nomedia" })
+        assertTrue(listing.any { it.name == ".nomedia" })
     }
 
     @Test
