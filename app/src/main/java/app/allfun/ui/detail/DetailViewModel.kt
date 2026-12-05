@@ -44,6 +44,12 @@ class DetailViewModel(
         val switching: Boolean = false,
         /** Movies list stream providers; their options have no key and never switch media. */
         val streamProviders: Boolean = false,
+        /**
+         * The title's own provider no longer loads: the extension was removed, or its APK
+         * cannot be initialised. The row can never refresh again, so the sheet offers to
+         * move it instead of only listing alternatives.
+         */
+        val primaryStranded: Boolean = false,
         val options: List<SourceOption> = emptyList(),
         val error: String? = null
     )
@@ -191,9 +197,13 @@ class DetailViewModel(
                     key = item.sourceKey,
                     type = entity?.type ?: category.sourceType
                 )
-                val stremioOrigin =
-                    container.sourceHub.sourceFor(item.sourceId) is StremioSource
+                // Resolved once: a null source is the exact condition a migration exists for,
+                // and asking twice could disagree if an extension finishes loading between
+                // the two calls.
+                val currentSource = container.sourceHub.sourceFor(item.sourceId)
+                val stremioOrigin = currentSource is StremioSource
                 val streamMode = category == ContentCategory.MOVIES && stremioOrigin
+                val stranded = currentSource == null
                 val options: List<SourceOption> = if (streamMode) {
                     // Catalogue addons supplied the cover only; list the addons that can
                     // actually answer a stream request for this id.
@@ -230,6 +240,7 @@ class DetailViewModel(
                     it.copy(
                         loading = false,
                         streamProviders = streamMode,
+                        primaryStranded = stranded,
                         options = options
                     )
                 }
@@ -238,6 +249,74 @@ class DetailViewModel(
                 _sources.update {
                     it.copy(loading = false, error = t.userMessage("available sources"))
                 }
+            }
+        }
+    }
+
+    /**
+     * Moves this title onto [option]'s provider instead of opening a second copy.
+     *
+     * The difference from [useSource] is what survives: that action opens the other provider
+     * as a new title and carries the place across, which is right when the old provider still
+     * works. This is for a provider that has stopped working, where the old title would stay
+     * on the shelf forever, unrefreshable and holding the downloads. The row itself moves, so
+     * the chapter list is replaced and progress, marks and downloaded files follow it.
+     */
+    fun migrateTo(option: SourceOption) {
+        val item = media.value ?: return
+        if (!option.available || option.key == null || option.isPrimary) return
+        viewModelScope.launch {
+            _sources.update { it.copy(switching = true) }
+            try {
+                val source = container.sourceHub.sourceFor(option.sourceId)
+                    ?: error("That source is no longer installed")
+                val ref = ContentSourceRef(
+                    sourceId = option.sourceId,
+                    sourceName = option.sourceName,
+                    key = option.key,
+                    type = source.type
+                )
+                val bundle = container.content.detailsWithUnits(ref).getOrThrow()
+                val report = container.migration.migrate(
+                    media = item,
+                    newSourceId = option.sourceId,
+                    newSourceName = option.sourceName,
+                    newKey = bundle.details.key,
+                    units = bundle.units
+                )
+                rememberPreferred(item, option.sourceId)
+                switchMediaId.value = report.mediaId
+                // The message names what actually moved, so a migration that found no
+                // matching chapters does not claim the reader's place came with it.
+                val carried = buildList {
+                    if (report.chaptersStillRead > 0) {
+                        add("${report.chaptersStillRead} read " +
+                            (if (report.chaptersStillRead == 1) "chapter" else "chapters"))
+                    }
+                    if (report.keptProgress) add("your place")
+                    if (report.keptDownloads > 0) {
+                        add("${report.keptDownloads} saved " +
+                            (if (report.keptDownloads == 1) "chapter" else "chapters"))
+                    }
+                }
+                val detail = if (carried.isEmpty()) {
+                    "no reading history matched the new chapter list"
+                } else {
+                    "carried ${carried.joinToString(", ")}"
+                }
+                val orphaned = report.droppedDownloads.size
+                val tail = if (orphaned > 0) {
+                    " $orphaned saved " + (if (orphaned == 1) "chapter has" else "chapters have") +
+                        " no match on the new source and can be removed in Downloads."
+                } else {
+                    ""
+                }
+                _messages.send("Moved to ${option.sourceName}; $detail.$tail")
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _messages.send(t.userMessage("that source"))
+            } finally {
+                _sources.update { it.copy(switching = false) }
             }
         }
     }

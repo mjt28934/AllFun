@@ -19,6 +19,7 @@ import app.allfun.data.net.Http
 import app.allfun.data.net.NetworkPolicy
 import app.allfun.data.repo.LibraryRepository
 import app.allfun.data.repo.ProgressRepository
+import app.allfun.data.repo.SourceMigration
 import app.allfun.data.repo.SourceRepository
 import app.allfun.data.security.SecretStore
 import app.allfun.data.settings.SettingsStore
@@ -92,6 +93,16 @@ class AppContainer(context: Context) {
     val progress = ProgressRepository(database.progressDao())
     val sources = SourceRepository(database.sourceDao())
     val bookImporter = BookImporter(app, database)
+
+    /** Moves a title off a dead extension, keeping progress, marks and downloads. */
+    val migration = SourceMigration(
+        mediaDao = database.mediaDao(),
+        episodeDao = database.episodeDao(),
+        progressDao = database.progressDao(),
+        downloadDao = database.downloadDao(),
+        readingMarkDao = database.readingMarkDao(),
+        library = library
+    )
 
     val extensions: ExtensionManager
 

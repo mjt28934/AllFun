@@ -402,6 +402,32 @@ Bulk shelf actions update the existing media rows rather than copying titles. Ba
 includes reading marks and collection membership; restore is additive and ignores references
 to media that was not included in the backup.
 
+## Source migration
+
+An extension can stop loading for good (the site renamed itself, the repository was
+abandoned, the APK no longer initialises). A library row from that source can never refresh
+again, and the old recovery was to delete it and re-add the title elsewhere, which throws away
+every read marker, the saved page and every downloaded chapter.
+
+`SourceMigration` moves one row at a time, started by the user from the title's Sources sheet.
+The Sources sheet reports `primaryStranded` (the row's own provider failed to resolve) and only
+then offers **Move here** beside each confirmed alternative.
+
+Ids are the hard part: `mediaId` is UUID-v5 over `sourceId|sourceKey` and `episode` ids are
+UUID-v5 over `mediaId|unitId`, so a new provider means new ids everywhere. Keeping the old id
+was rejected — the next `savePreview` re-derives the new id and the title appears twice.
+Instead the media row moves its id and every dependent row is re-pointed in the same pass:
+
+- chapters are replaced under the new media id (`LibraryRepository.replaceEpisodes`);
+- read markers are matched by `SourceSwitch` (number first, title for number `0`);
+- `progress` becomes the same *fraction* of the matched chapter, because page counts differ;
+- download rows are re-pointed via `DownloadDao.remapUnit`; the files on disk never move;
+- reading marks follow their chapter, or keep their old chapter id if it vanished.
+
+`MigrationPlan` (pure, unit tested) decides what survives from rows already in memory;
+`SourceMigration` only applies that answer. A download whose chapter has no match is reported
+rather than deleted — the file is the user's.
+
 ## Release builds and dynamic code
 
 Anything loaded at runtime (extension APKs) resolves classes **by name**, so R8 must keep
@@ -424,6 +450,21 @@ Every reader/player picks its own start point:
 
 Writes are debounced in the UI layer but flushed through `container.appScope` so a save
 lands even when the screen (and its `viewModelScope`) is being torn down.
+
+## Chapter list rules
+
+`ChapterNumbers` owns the one rule for "what number is this chapter". A provider's own field
+wins when it is a real non-zero number; otherwise the number is read from the title, but only
+when the title marks it as one (`Ch. 12`, `#12`, a bare leading `12`). `March 5` is not chapter
+5. Number `0` is the specials/one-shot convention and means "no number".
+
+`ChapterSkipRules` hides chapters by number and by title. The filtered list feeds the chapter
+list, the filter-chip counts, the resume target and the download scope, so an excluded chapter
+cannot be reached by another route. A title pattern is plain case-insensitive text unless it is
+wrapped in slashes (`/chapter \d+\.5/`); regex-by-default would read the tag `[scan]` as a
+character class and hide almost every title.
+
+Both round-trip through settings and backups. A backup without rules keeps the device's own.
 
 ## EPUB pipeline
 

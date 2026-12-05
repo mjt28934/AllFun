@@ -396,6 +396,10 @@ internal fun ReadingDetailScreen(
                 showSources = false
                 vm.useSource(option)
             },
+            onMigrate = { option ->
+                showSources = false
+                vm.migrateTo(option)
+            },
             onRetry = vm::findSources,
             onDismiss = { showSources = false }
         )
@@ -1006,6 +1010,7 @@ private fun ReadingSourceSheet(
     state: DetailViewModel.SourceState,
     category: app.allfun.data.content.ContentCategory,
     onUse: (app.allfun.data.content.SourceOption) -> Unit,
+    onMigrate: (app.allfun.data.content.SourceOption) -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1013,6 +1018,9 @@ private fun ReadingSourceSheet(
         Text(
             text = when {
                 state.loading -> "Checking your other installed sources\u2026"
+                state.primaryStranded ->
+                    "This title's provider is no longer available. Move it to a source below " +
+                        "to keep your progress, marks and saved chapters."
                 state.options.count { it.available } > 1 ->
                     "${state.options.count { it.available }} sources confirmed this title"
                 state.error != null -> "Source check failed"
@@ -1056,7 +1064,14 @@ private fun ReadingSourceSheet(
                     option = option,
                     category = category,
                     enabled = !state.switching,
-                    onUse = { onUse(option) }
+                    onUse = { onUse(option) },
+                    // Only offered when the title's own provider is unavailable: then the
+                    // row is stranded and moving it is the recovery, not a second copy.
+                    onMigrate = if (state.primaryStranded) {
+                        { onMigrate(option) }
+                    } else {
+                        null
+                    }
                 )
             }
             if (state.options.isEmpty() && !state.loading) {

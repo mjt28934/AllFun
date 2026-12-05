@@ -159,6 +159,17 @@ class LibraryRepository(
     }
 
     suspend fun saveEpisodes(mediaId: String, units: List<UnitStub>) {
+        replaceEpisodes(mediaId, units)
+    }
+
+    /**
+     * Replaces the unit list of [mediaId] from [units], carrying the read markers over.
+     *
+     * This is the same write a refresh uses, exposed by name because a source migration also
+     * needs it: the chapter ids are derived from [mediaId] plus the unit id, so as long as the
+     * media row is kept the downloads keyed by those ids keep pointing at the right chapters.
+     */
+    suspend fun replaceEpisodes(mediaId: String, units: List<UnitStub>) {
         if (units.isEmpty()) return
         // Refreshes replace rows, so carry the read marker over or every update would
         // make the whole chapter list unread again.
@@ -186,6 +197,15 @@ class LibraryRepository(
             }
         )
     }
+
+    /**
+     * Deletes a chapter list without touching the title or its reader data.
+     *
+     * A migrated source publishes a different chapter url for every unit, so the old rows
+     * are stale and would double the list. Progress and downloads point at the chapters that
+     * were migrated, so they are re-pointed separately; this only removes the rows.
+     */
+    suspend fun clearEpisodes(mediaId: String) = episodeDao.deleteForMedia(mediaId)
 
     suspend fun setEpisodeRead(mediaId: String, episodeId: String, read: Boolean) =
         episodeDao.setRead(mediaId, episodeId, read)

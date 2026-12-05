@@ -395,6 +395,24 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE key = :key")
     suspend fun delete(key: String)
 
+    /**
+     * Re-points a saved chapter at the chapter row it became after a source migration.
+     *
+     * The media row itself changes id (its id is derived from the source), and the `key` is
+     * `mediaId|unitId`, so all three columns move together. The file on disk is untouched.
+     */
+    @Query(
+        "UPDATE downloads SET mediaId = :mediaId, key = :key, unitId = :unitId, " +
+            "unitTitle = :unitTitle WHERE key = :oldKey"
+    )
+    suspend fun remapUnit(
+        oldKey: String,
+        mediaId: String,
+        key: String,
+        unitId: String,
+        unitTitle: String
+    )
+
     @Query("DELETE FROM downloads WHERE status IN ('COMPLETED', 'FAILED', 'CANCELED')")
     suspend fun clearFinished()
 

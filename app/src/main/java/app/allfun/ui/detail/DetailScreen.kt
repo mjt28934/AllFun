@@ -745,6 +745,8 @@ internal fun SourceOptionRow(
     enabled: Boolean,
     streamProviders: Boolean = false,
     onUse: () -> Unit,
+    /** Shown only when the title's own source is dead; moves the row instead of opening one. */
+    onMigrate: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val radii = LocalAllFunRadii.current
@@ -827,6 +829,15 @@ internal fun SourceOptionRow(
             variant = AllFunButtonVariant.TEXT,
             enabled = option.available && enabled
         )
+        if (onMigrate != null && option.available && enabled) {
+            // Second action, deliberately quieter than "Use": opening the provider as a new
+            // title is the normal choice, and moving the existing row is the recovery path.
+            AllFunButton(
+                text = "Move here",
+                onClick = onMigrate,
+                variant = AllFunButtonVariant.TEXT
+            )
+        }
     }
 }
 

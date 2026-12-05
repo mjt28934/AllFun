@@ -680,8 +680,9 @@ Honest list, roughly in priority order:
    boundary.
 3. **UI and instrumentation tests** — JVM unit tests cover version comparison, release
    parsing, category/dedupe/format mapping, Tachiyomi page conversion, the torrent helpers,
-   Stremio resource support, download queue rules, EPUB parsing, backup compatibility and
-   Room migration SQL. Compose/UI and on-device instrumentation tests are not written yet.
+   Stremio resource support, download queue rules, EPUB parsing, backup compatibility,
+   chapter-number and skip-rule logic, source-migration matching and Room migration SQL.
+   Compose/UI and on-device instrumentation tests are not written yet.
 4. **Immersive player** — fullscreen gesture controls (double-tap seek, brightness and
    volume swipes) and a custom track menu are not implemented; playback itself runs in a
    media session service and enters picture-in-picture.
