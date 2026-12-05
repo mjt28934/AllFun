@@ -12,6 +12,7 @@ import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.db.ProgressEntity
 import app.allfun.data.net.userMessage
+import app.allfun.data.repo.ChapterSkipRules
 import app.allfun.data.repo.SourceSwitch
 import app.allfun.data.source.StremioSource
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -75,6 +77,19 @@ class DetailViewModel(
 
     /** True only when the installed provider exposes data AllFun can save. */
     val canDownload: StateFlow<Boolean> = _canDownload.asStateFlow()
+
+    /**
+     * Chapters the user never wants to see. Read from settings rather than remembered by
+     * this screen, so changing the rules in Settings updates an already-open chapter list
+     * instead of only affecting titles opened afterwards.
+     */
+    val skipRules: StateFlow<ChapterSkipRules> = container.settings.settings
+        .map { it.chapterSkipRules }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = ChapterSkipRules()
+        )
 
     /**
      * True while provider metadata is being fetched for this title. A category result

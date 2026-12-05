@@ -180,15 +180,20 @@ internal fun ReadingDetailScreen(
     val downloadedIds = remember(downloads) {
         downloads.filter { it.status == DownloadStatus.COMPLETED }.mapTo(mutableSetOf()) { it.unitId }
     }
-    val visibleChapters = remember(episodes, sort, filter, downloadedIds) {
-        filteredChapters(orderedChapters(episodes, sort), filter, downloadedIds)
+    val skipRules by vm.skipRules.collectAsStateWithLifecycle()
+    // One pass hides the skipped chapters from the list, the count on the filter chips, the
+    // resume target and the "download every chapter" scope, so a chapter the user excluded
+    // cannot be reached by a different route.
+    val readableChapters = remember(episodes, skipRules) { skipRules.visible(episodes) }
+    val visibleChapters = remember(readableChapters, sort, filter, downloadedIds) {
+        filteredChapters(orderedChapters(readableChapters, sort), filter, downloadedIds)
     }
-    val resumeChapter = remember(episodes, progress, sort) {
-        val current = episodes.firstOrNull { it.id == progress?.episodeId }
+    val resumeChapter = remember(readableChapters, progress, sort) {
+        val current = readableChapters.firstOrNull { it.id == progress?.episodeId }
             ?.takeIf { (progress?.fraction ?: 0f) < 0.999f }
         current
-            ?: orderedChapters(episodes, sort).firstOrNull { !it.read }
-            ?: episodes.firstOrNull()
+            ?: orderedChapters(readableChapters, sort).firstOrNull { !it.read }
+            ?: readableChapters.firstOrNull()
     }
     val hasRead = remember(episodes) { episodes.any { it.read } }
     val allDownloaded = episodes.isNotEmpty() &&
@@ -256,7 +261,7 @@ internal fun ReadingDetailScreen(
                         DropdownMenuItem(
                             text = { Text("Mark all as read") },
                             leadingIcon = { Icon(Icons.Outlined.DoneAll, contentDescription = null) },
-                            enabled = episodes.any { !it.read },
+                            enabled = readableChapters.any { !it.read },
                             onClick = {
                                 showOverflow = false
                                 vm.markAllRead()
@@ -275,7 +280,7 @@ internal fun ReadingDetailScreen(
             }
         },
         bottomBar = {
-            if (resumeChapter != null && episodes.any { !it.read }) {
+            if (resumeChapter != null && readableChapters.any { !it.read }) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -400,9 +405,9 @@ internal fun ReadingDetailScreen(
         ChapterListDialog(
             sort = sort,
             filter = filter,
-            total = episodes.size,
-            unread = episodes.count { !it.read },
-            downloaded = episodes.count { it.id in downloadedIds },
+            total = readableChapters.size,
+            unread = readableChapters.count { !it.read },
+            downloaded = readableChapters.count { it.id in downloadedIds },
             onSort = { sort = it },
             onFilter = { filter = it },
             onDismiss = { showChapterDialog = false }
@@ -410,7 +415,7 @@ internal fun ReadingDetailScreen(
     }
 
     if (showDownloadSheet) {
-        val ordered = remember(episodes, sort) { orderedChapters(episodes, sort) }
+        val ordered = remember(readableChapters, sort) { orderedChapters(readableChapters, sort) }
         DownloadScopeSheet(
             ordered = ordered,
             downloadedIds = downloadedIds,

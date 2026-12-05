@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.allfun.data.repo.ChapterSkipRules
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -191,7 +192,12 @@ data class Settings(
     /** Persisted tree URI for downloads, or null to use app storage. */
     val downloadTreeUri: String? = null,
     /** Readable name of the picked folder, so Settings need not query the provider. */
-    val downloadTreeLabel: String? = null
+    val downloadTreeLabel: String? = null,
+    /**
+     * Chapters the user never wants to see, by number and title pattern. Empty means no
+     * filtering, which is also what a backup written before this setting existed restores to.
+     */
+    val chapterSkipRules: ChapterSkipRules = ChapterSkipRules()
 )
 
 class SettingsStore(private val context: Context) {
@@ -240,6 +246,8 @@ class SettingsStore(private val context: Context) {
         val notifyDownloads = booleanPreferencesKey("notify_downloads")
         val downloadTreeUri = stringPreferencesKey("download_tree_uri")
         val downloadTreeLabel = stringPreferencesKey("download_tree_label")
+        val chapterSkipNumbers = stringPreferencesKey("chapter_skip_numbers")
+        val chapterSkipPatterns = stringPreferencesKey("chapter_skip_patterns")
     }
 
     val settings: Flow<Settings> = context.dataStore.data
@@ -288,7 +296,11 @@ class SettingsStore(private val context: Context) {
                 wifiOnlyDownloads = prefs[Keys.wifiOnlyDownloads] ?: false,
                 notifyDownloads = prefs[Keys.notifyDownloads] ?: true,
                 downloadTreeUri = prefs[Keys.downloadTreeUri],
-                downloadTreeLabel = prefs[Keys.downloadTreeLabel]
+                downloadTreeLabel = prefs[Keys.downloadTreeLabel],
+                chapterSkipRules = ChapterSkipRules.decode(
+                    prefs[Keys.chapterSkipNumbers],
+                    prefs[Keys.chapterSkipPatterns]
+                )
             )
         }
 
@@ -534,6 +546,20 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    /** Hides chapters whose recognised number is in [numbers] from every chapter list. */
+    suspend fun setChapterSkipNumbers(numbers: Set<Double>) {
+        context.dataStore.edit {
+            it[Keys.chapterSkipNumbers] = ChapterSkipRules.encodeNumbers(numbers)
+        }
+    }
+
+    /** Hides chapters whose title matches any of [patterns], one per line. */
+    suspend fun setChapterSkipPatterns(patterns: List<String>) {
+        context.dataStore.edit {
+            it[Keys.chapterSkipPatterns] = ChapterSkipRules.encodePatterns(patterns)
+        }
+    }
+
     /** Writes every preference at once; used when restoring a backup. */
     suspend fun apply(settings: Settings) {
         context.dataStore.edit { prefs ->
@@ -578,6 +604,10 @@ class SettingsStore(private val context: Context) {
                 .joinToString("\n") { repo -> "${repo.kind.name}|${repo.url}" }
             prefs[Keys.preferredSources] = encodePreferredSources(settings.preferredSources)
             prefs[Keys.readerPreferences] = ReaderPreferences.encode(settings.readerPreferences)
+            prefs[Keys.chapterSkipNumbers] =
+                ChapterSkipRules.encodeNumbers(settings.chapterSkipRules.numbers)
+            prefs[Keys.chapterSkipPatterns] =
+                ChapterSkipRules.encodePatterns(settings.chapterSkipRules.titlePatterns)
         }
     }
 

@@ -122,6 +122,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setReadingDirection(direction: ReadingDirection) =
         launchSettings { setReadingDirection(direction) }
 
+    /** Replaces the hidden chapter numbers; the settings screen parses the user's text. */
+    fun setChapterSkipNumbers(numbers: Set<Double>) =
+        launchSettings { setChapterSkipNumbers(numbers) }
+
+    /** Replaces the title patterns whose chapters are hidden, one per line. */
+    fun setChapterSkipPatterns(patterns: List<String>) =
+        launchSettings { setChapterSkipPatterns(patterns) }
+
     // ---- Library ----------------------------------------------------------------------
 
     fun setLibraryView(view: LibraryView) = launchSettings { setLibraryView(view) }

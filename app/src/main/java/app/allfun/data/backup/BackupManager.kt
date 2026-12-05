@@ -13,6 +13,7 @@ import app.allfun.data.db.ProgressDao
 import app.allfun.data.db.ProgressEntity
 import app.allfun.data.db.ReadingMarkDao
 import app.allfun.data.db.ReadingMarkEntity
+import app.allfun.data.repo.ChapterSkipRules
 import app.allfun.data.settings.AccentPalette
 import app.allfun.data.settings.AppTextSize
 import app.allfun.data.settings.CornerStyle
@@ -108,6 +109,13 @@ data class BackupSettings(
      * store keeps. Optional so an older backup restores as "every title follows the app".
      */
     val readerPreferences: Map<String, String> = emptyMap(),
+    /**
+     * Chapters hidden from every list, in the same two-field form the settings store keeps.
+     * Blank means "this file has no rules"; a restore then leaves the device's own rules
+     * alone instead of un-hiding chapters the user excluded.
+     */
+    val chapterSkipNumbers: String = "",
+    val chapterSkipPatterns: String = "",
     val repositories: List<BackupRepository> = emptyList()
 )
 
@@ -369,6 +377,8 @@ class BackupManager(
         notifyDownloads = notifyDownloads,
         preferredSources = preferredSources,
         readerPreferences = ReaderPreferences.toBackup(readerPreferences),
+        chapterSkipNumbers = ChapterSkipRules.encodeNumbers(chapterSkipRules.numbers),
+        chapterSkipPatterns = ChapterSkipRules.encodePatterns(chapterSkipRules.titlePatterns),
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
     )
 
@@ -427,6 +437,13 @@ class BackupManager(
                 current.readerPreferences,
                 ReaderPreferences.fromBackup(readerPreferences)
             ),
+            // A pre-field backup has no skip rules, so an empty pair keeps the device's own;
+            // otherwise a restore would silently un-hide chapters the user excluded.
+            chapterSkipRules = if (chapterSkipNumbers.isBlank() && chapterSkipPatterns.isBlank()) {
+                current.chapterSkipRules
+            } else {
+                ChapterSkipRules.decode(chapterSkipNumbers, chapterSkipPatterns)
+            },
             repositories = repositories
         )
     }

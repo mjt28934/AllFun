@@ -1,6 +1,8 @@
 package app.allfun.ui.detail
 
 import app.allfun.data.db.EpisodeEntity
+import app.allfun.data.repo.ChapterNumbers
+import app.allfun.data.repo.ChapterSkipRules
 
 /** Chapter ordering offered by the chapter-list sheet, matching Komikku's options. */
 enum class ChapterSort(val label: String) {
@@ -18,26 +20,43 @@ enum class ChapterFilter(val label: String) {
 /**
  * Source order is whatever the provider returned, which is already the order readers
  * expect. Numeric sorts fall back to the stored index when chapter numbers repeat.
+ *
+ * A chapter whose provider field is missing is sorted by the number recovered from its
+ * title ([ChapterNumbers]), because sorting the raw field put "1009, 101, 1010" in that
+ * order whenever an extension reported `-1`. Ties still fall back to the provider's own
+ * index, so a list the source already ordered does not get shuffled.
  */
 fun orderedChapters(chapters: List<EpisodeEntity>, sort: ChapterSort): List<EpisodeEntity> =
     when (sort) {
         ChapterSort.SOURCE -> chapters
         ChapterSort.NEWEST -> chapters.sortedWith(
-            compareByDescending<EpisodeEntity> { it.number }.thenByDescending { it.orderIndex }
+            compareByDescending<EpisodeEntity> { ChapterNumbers.of(it) }
+                .thenByDescending { it.orderIndex }
         )
         ChapterSort.OLDEST -> chapters.sortedWith(
-            compareBy<EpisodeEntity> { it.number }.thenBy { it.orderIndex }
+            compareBy<EpisodeEntity> { ChapterNumbers.of(it) }.thenBy { it.orderIndex }
         )
     }
 
+/**
+ * The list after the user's skip rules and the chip filter.
+ *
+ * Skip rules are applied first so the counts on the filter chips describe what can actually
+ * be read: a chapter the user marked "never show this" should not inflate the Unread count
+ * they are using to decide how much is left.
+ */
 fun filteredChapters(
     chapters: List<EpisodeEntity>,
     filter: ChapterFilter,
-    downloadedIds: Set<String>
-): List<EpisodeEntity> = when (filter) {
-    ChapterFilter.ALL -> chapters
-    ChapterFilter.UNREAD -> chapters.filter { !it.read }
-    ChapterFilter.DOWNLOADED -> chapters.filter { it.id in downloadedIds }
+    downloadedIds: Set<String>,
+    skipRules: ChapterSkipRules = ChapterSkipRules()
+): List<EpisodeEntity> {
+    val visible = skipRules.visible(chapters)
+    return when (filter) {
+        ChapterFilter.ALL -> visible
+        ChapterFilter.UNREAD -> visible.filter { !it.read }
+        ChapterFilter.DOWNLOADED -> visible.filter { it.id in downloadedIds }
+    }
 }
 
 /**

@@ -11,6 +11,7 @@ import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.ImageHeaders
+import app.allfun.data.repo.ChapterNumbers
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
@@ -136,15 +137,15 @@ class KomikkuMediaSource(
      * Chapters in reading order.
      *
      * Some extensions report chapter_number = -1 and only put the real number in the
-     * title. Sorting those by name alone gives "1009, 101, 1010"; read the number out of
-     * the title so chapters stay in reading order.
+     * title. Sorting those by name alone gives "1009, 101, 1010". [ChapterNumbers] reads
+     * the number out of the title so chapters stay in reading order, and the stored
+     * `number` is the same recognised value, so skip rules and sorting agree.
      */
     private fun orderChapters(chapters: List<SChapter>): List<UnitStub> {
-        fun sortNumber(chapter: SChapter): Float {
-            if (chapter.chapter_number >= 0f) return chapter.chapter_number
-            val match = Regex("""(\d+(?:\.\d+)?)""").find(chapter.name)
-            return match?.groupValues?.get(1)?.toFloatOrNull() ?: Float.MAX_VALUE
-        }
+        fun sortNumber(chapter: SChapter): Double = ChapterNumbers.of(
+            number = chapter.chapter_number.toDouble(),
+            title = chapter.name
+        )
         val ordered = chapters.sortedWith(
             compareBy<SChapter>({ sortNumber(it) }, { it.name.lowercase() })
         )
@@ -153,7 +154,7 @@ class KomikkuMediaSource(
                 id = chapter.url,
                 index = index,
                 title = chapter.name.ifBlank { "Chapter ${chapter.chapter_number}" },
-                number = chapter.chapter_number.toDouble(),
+                number = sortNumber(chapter),
                 url = chapter.url,
                 memo = chapter.memo.takeIf { it.isNotEmpty() }?.toString()
             )

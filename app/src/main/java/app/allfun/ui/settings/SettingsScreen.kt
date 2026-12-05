@@ -82,6 +82,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.BuildConfig
 import app.allfun.data.AppContainer
 import app.allfun.data.model.SubtitleTrack
+import app.allfun.data.repo.ChapterSkipRules
 import app.allfun.data.settings.AccentPalette
 import app.allfun.data.settings.AppTextSize
 import app.allfun.data.settings.CornerStyle
@@ -103,6 +104,7 @@ import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.SearchField
@@ -733,6 +735,7 @@ private fun SettingsPageContent(
                             onChange = vm::setReaderKeepScreenOn
                         )
                     }
+                    ChapterSkipSection(settings.chapterSkipRules, vm)
                     SettingsSection("Novels") {
                         SliderRow(
                             title = "Text size",
@@ -1189,9 +1192,78 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
     }
 }
 
+/**
+ * The "skip chapters" rules from the Reading page.
+ *
+ * Two free-text fields rather than a rule builder: the same shape Komikku uses, and the shape
+ * a user can type into without first learning a UI. Both fields commit on every keystroke -
+ * the list is small enough that re-persisting it is cheap, and a user who types then leaves
+ * the screen should not lose the rule because they never pressed a button.
+ *
+ * The parse is deliberately forgiving: a number that is not a number is dropped, and a blank
+ * line is not a rule. Nothing here can make a chapter list throw.
+ */
 @Composable
-private fun SettingLabel(text: String) {
-    Text(
+private fun ChapterSkipSection(rules: ChapterSkipRules, vm: SettingsViewModel) {
+    var numbers by remember(rules) {
+        mutableStateOf(ChapterSkipRules.encodeNumbers(rules.numbers))
+    }
+    var patterns by remember(rules) {
+        mutableStateOf(ChapterSkipRules.encodePatterns(rules.titlePatterns))
+    }
+    SettingsSection("Skip chapters") {
+        Text(
+            text = "Hide chapters from every list. Useful for filler volumes and scan-group " +
+                "upload pages; nothing is deleted and clear the field to show them again.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AllFun.colors.textSecondary,
+            modifier = Modifier.padding(bottom = 12.dp)
+        )
+        AllFunTextField(
+            value = numbers,
+            onValueChange = { text ->
+                numbers = text
+                vm.setChapterSkipNumbers(parseSkipNumbers(text))
+            },
+            label = "Chapter numbers",
+            placeholder = "169, 170, 12.5"
+        )
+        Spacer(Modifier.height(12.dp))
+        AllFunTextField(
+            value = patterns,
+            onValueChange = { text ->
+                patterns = text
+                vm.setChapterSkipPatterns(parseSkipPatterns(text))
+            },
+            label = "Title contains",
+            placeholder = "credit page\n[scan]\n/chapter \\d+\\.5/"
+        )
+        Text(
+            text = "Plain text matches anywhere in the title. Wrap a pattern in slashes to " +
+                "use a regular expression.",
+            style = MaterialTheme.typography.bodySmall,
+            color = AllFun.colors.textTertiary,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+    }
+}
+
+/**
+ * Chapter numbers as one comma-separated line. Anything that does not parse is dropped so a
+ * stray comma or a half-typed value cannot hide a chapter, and `0` is rejected because it
+ * means "no number" for specials.
+ */
+internal fun parseSkipNumbers(raw: String): Set<Double> =
+    raw.split(',')
+        .mapNotNull { it.trim().toDoubleOrNull() }
+        .filter { it > 0.0 }
+        .toSet()
+
+internal fun parseSkipPatterns(raw: String): List<String> =
+    raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+
+@Composable
+private fun SettingLabel(text: String) {    Text(
         text = text,
         style = MaterialTheme.typography.titleMedium,
         color = AllFun.colors.textPrimary
