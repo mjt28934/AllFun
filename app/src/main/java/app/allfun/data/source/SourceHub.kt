@@ -362,8 +362,10 @@ class SourceHub(
         // getMangaUpdate for the same manga while the first is running. Sharing the
         // in-flight lookup means both get the answer instead of one getting a failure.
         return singleFlight.run(fetchScope, cacheKey) {
-            val origin = sourceDao.byId(sourceId) ?: return@run null
-            val source = runCatching { instance(origin) }.getOrNull() ?: return@run null
+            // `sourceFor` rather than the DAO row: imports are built-in sources with no row
+            // of their own, so a lookup by table alone would make an imported comic fail to
+            // refresh even though its files are right there.
+            val source = sourceFor(sourceId) ?: return@run null
             val bundle = try {
                 if (source !is StremioSource) {
                     source.bundle(key)
