@@ -45,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.17.3-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.17.3-release.apk.sha256
+(Get-FileHash .\AllFun-0.17.5-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.17.5-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -60,8 +60,8 @@ Built and verified locally with JDK 17 + Android SDK 35:
 |---|---|
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
-| `:app:testDebugUnitTest` | **299 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store and the `.part-download` fragment a paused film owns, shared download folder layout and naming, picker-folder document handling and folder listings, queue filters and saved-size totals, the four-chapter manga queue width, gallery-hiding `.nomedia` markers and picked-folder path mapping, single-flight detail fetches so two screens opening one title share a request, torrent metadata cache keys and pruning, torrent scratch-directory sweep, the buffering line's stall wording, launcher icon geometry, migration chain including the v9 library-update columns, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast including the destructive action colour, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, per-title reader overrides, chapter identity across sources and seasons, scoped download selection, resume decisions per HTTP status, the new-chapter rule with its renumbering guard, the badge label, and backup appearance round-trips |
-| APK metadata | `app.allfun`, `versionCode 1703`, `versionName 0.17.3`, v2 signature, `CN=AllFun` |
+| `:app:testDebugUnitTest` | **304 tests pass** - includes network policy and extension-client guarding, credential sealing, EPUB path isolation, backup validation, storage cleanup including the exact `file://` paths rows store and the `.part-download` fragment a paused film owns, shared download folder layout and naming, picker-folder document handling and folder listings, queue filters and saved-size totals, the four-chapter manga queue width, gallery-hiding `.nomedia` markers and picked-folder path mapping, single-flight detail fetches so two screens opening one title share a request, torrent metadata cache keys and pruning, torrent scratch-directory sweep, torrent staging keyed by the row and the refusal to delete a title folder as one download, torrent file naming with a single extension, the buffering line's stall wording, launcher icon geometry, migration chain including the v9 library-update columns, quote anchoring, stream ranking, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast including the destructive action colour, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, per-title reader overrides, chapter identity across sources and seasons, scoped download selection, resume decisions per HTTP status, the new-chapter rule with its renumbering guard, the badge label, and backup appearance round-trips |
+| APK metadata | `app.allfun`, `versionCode 1705`, `versionName 0.17.5`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -87,6 +87,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.17.0 verification | `:app:testDebugUnitTest` (232 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1700/0.17.0) and v2 signer verified; the visual pass is UI-only apart from the download and gallery commits it ships with, which carry their own unit tests; the release workflow repeats the unit tests and publishes the signed APK; the interface changes were not re-checked on a device because no emulator was running |
 | 0.17.1 verification | `:app:testDebugUnitTest` (237 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally; APK metadata (1701/0.17.1) and v2 signer verified; the fetch changes were measured on the emulator against a real extension - cold title 4.4 s to 2.4-3.3 s, five cold titles matching header count to stored chapters with no empty state, reader pages and saved chapters still opening; the release workflow repeats the unit tests and publishes the signed APK |
 | 0.17.3 verification | `:app:testDebugUnitTest` (299 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors; APK metadata (1703/0.17.3) and v2 signer verified; the v8-to-v9 migration ran on the emulator over real data with every row kept, a live check set `lastCheckedAt` on all three library titles, badges rendered and cleared on open, the download scope sheet reported 10/371/371, a bookmark saved with its note listed and deleted, both new-chapter toggles persisted, and a per-title reader override was written for that title only; source switching needs a second provider for the same title and film resume needs a long download, so both were covered by unit tests rather than on the device |
+| 0.17.5 verification | `:app:testDebugUnitTest` (304 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors; APK metadata (1705/0.17.5) and v2 signer verified, and the published asset re-downloaded and matched against its `.sha256`; the torrent changes are covered by unit tests for the staging key, the refusal to delete a title folder as one row, and the single-extension naming rule - the fixes themselves need a live swarm, and no emulator was used, so they are not claimed as device-verified |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -114,9 +115,9 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Settings maintenance | Hub of Appearance, Library, Reading, Playback, Downloads, Extensions, Storage, Network, Backup, App updates and About with live subtitles and a settings search; Downloads opens the queue directly and the destination folder is picked during first-run setup; Appearance has base tone, accent colour, corner style and app text size; Library, Reading and Playback pages apply immediately; Playback adds default speed, video fit and keep-screen-awake; Library can stop or clear recent searches; Storage stats, clear cached files without touching the library, repository connection test (1,710 extensions in 1,194 ms) |
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
-| Previous release | [v0.17.1](https://github.com/mjt28934/AllFun/releases/tag/v0.17.1) - `AllFun-0.17.1-release.apk`, 62,459,546 bytes, SHA-256 `624999628916492fec08aed1c48706324ff4ac53ce0e1dd966704c11cfc79eb8` |
-| Current release | [v0.17.3](https://github.com/mjt28934/AllFun/releases/tag/v0.17.3) - `AllFun-0.17.3-release.apk`, 62,475,930 bytes, SHA-256 `d666dfa715d642cfb42b3f011a5a41661d5ce0e653e47beb97a44b38acf7920e` |
-| Version | `0.17.3` (versionCode 1703) |
+| Previous release | [v0.17.3](https://github.com/mjt28934/AllFun/releases/tag/v0.17.3) - `AllFun-0.17.3-release.apk`, 62,475,930 bytes, SHA-256 `d666dfa715d642cfb42b3f011a5a41661d5ce0e653e47beb97a44b38acf7920e` |
+| Current release | [v0.17.5](https://github.com/mjt28934/AllFun/releases/tag/v0.17.5) - `AllFun-0.17.5-release.apk`, 62,475,930 bytes, SHA-256 `614fd0f9d3b638a7b70579a50a4eba1718df67dc0622011d565c872ccadf43d9` |
+| Version | `0.17.5` (versionCode 1705) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
 
@@ -539,10 +540,11 @@ Versions are semantic, and the tag is the single source of truth:
 | v0.17.0 | `0.17.0` | `1700` |
 | v0.17.1 | `0.17.1` | `1701` |
 | v0.17.3 | `0.17.3` | `1703` |
+| v0.17.5 | `0.17.5` | `1705` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.17.3` / `1703`.
+never disagree with its release. Local builds fall back to `0.17.5` / `1705`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
@@ -579,7 +581,7 @@ endpoint keeps pointing at the previous version. Fix the cause, move the tag (or
 and tag the fixed commit), and push again; the workflow replaces its own draft. A version
 that has already been published is never overwritten: bump the patch number instead.
 
-Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.17.3.md` is
+Optional curated notes live in `docs/releases/<tag>.md` (`docs/releases/v0.17.5.md` is
 this release). If that file has no install heading, the workflow appends a short install
 block with the asset names and the in-app path.
 
