@@ -332,7 +332,22 @@ reflection.
 
 ## Download queue
 
-The queue is a schedule, not a list of wishes, and it is persisted:
+The queue is a schedule, not a list of wishes, and it is persisted. Before 0.17.5 this was
+one 1,400-line `DownloadManager`; the responsibilities are now split along the same seams
+Komikku uses, so a queue bug and a download bug cannot hide in the same file:
+
+| Class | Responsibility | Komikku counterpart |
+|---|---|---|
+| `DownloadManager` | The queue, the public API, run tokens, and the row writes a worker performs | `DownloadManager` |
+| `Downloader` | One row, end to end: the manga, novel and video paths | `Downloader` |
+| `DownloadTransfer` | Bytes: page fan-out, film transfer, subtitles, torrent files, retries | (inside `Downloader`) |
+| `DownloadLayout` | Paths and names, with no I/O at all | `DownloadProvider` |
+| `DownloadStorage` | The storage provider, app-private or picked folder | `UniFile` use in `DownloadProvider` |
+
+The split is not cosmetic: `Downloader` reports through a `DownloadSink`, and the queue owns
+that sink. A pause removes the run token, so a worker that was paused mid-download cannot
+write `RUNNING` over the row the user just parked — the sink's write is discarded. That is
+the same ordering guarantee the single class had, now made explicit at the seam.
 
 - **Explicit order.** `downloads.queueOrder` holds the position; `DownloadDao` orders every
   query by `(queueOrder, createdAt)`. Enqueueing appends after the current maximum, with the
@@ -347,9 +362,10 @@ The queue is a schedule, not a list of wishes, and it is persisted:
   files. A single row pauses as `WAITING`/`Paused` and resumes the same way, so the screen
   can treat both as "paused by the user" while Wi-Fi blocking (`Waiting for Wi-Fi`) is
   never mistaken for one.
-- **Retries belong to the transfer.** `retryTransfer` retries a failed transfer three times
-  with 2 s / 4 s / 8 s backoff; cancellation is rethrown, not retried. Metadata fetches and
-  page downloads share the wrapper, so one flaky request no longer fails a whole chapter.
+- **Retries belong to the transfer.** `DownloadTransfer.retryTransfer` retries a failed
+  transfer three times with 2 s / 4 s / 8 s backoff; cancellation is rethrown, not retried.
+  Metadata fetches and page downloads share the wrapper, so one flaky request no longer
+  fails a whole chapter.
 - **Progress is measured, not assumed.** Group headers average only rows that reported a
   percentage, and leave the number out when no row has one, so a queue entry that has not
   started cannot pin the header at 0%.
@@ -359,10 +375,13 @@ The queue is a schedule, not a list of wishes, and it is persisted:
   keeps completed downloads, because the Library's offline filter depends on those files.
 
 Torrent video downloads use a second libtorrent session from playback. Each queue item gets
-a deterministic private staging directory derived from its destination, so pausing or
-process shutdown preserves its pieces for the next run. The selected video file is moved to
-the normal downloads tree only after it is complete. Cancel/remove clears both the staged
-pieces and any completed file; temporary torrent files are not included in backups.
+a deterministic private staging directory derived from its **row key** (`TorrentStaging`),
+not from a destination path: the path changes from the title folder to the finished file
+while a download runs, and a path-derived key meant pieces were written under one name and
+swept under another. Pausing or process shutdown therefore preserves the pieces for the next
+run. The selected video file is moved to the normal downloads tree only after it is
+complete. Cancel/remove clears both the staged pieces and any completed file; temporary
+torrent files are not included in backups.
 
 Active transfers are observed by `DownloadForegroundService`, which posts a low-priority
 ongoing notification and survives normal process reclamation. The queue remains the source

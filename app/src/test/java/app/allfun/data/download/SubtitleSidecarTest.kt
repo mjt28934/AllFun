@@ -17,7 +17,7 @@ class SubtitleSidecarTest {
 
     @Test
     fun findsBothSubtitlesSavedBesideTheVideo() {
-        val tracks = DownloadManager.sidecarTracks(
+        val tracks = DownloadLayout.sidecarTracks(
             "Dune.2021.mp4",
             listOf(
                 file("Dune.2021.mp4", size = 5_000L),
@@ -34,7 +34,7 @@ class SubtitleSidecarTest {
     fun ignoresANeighbouringEpisodesSubtitles() {
         // A season download puts every episode in one folder; the subtitle of E02 must not
         // attach itself to E01 just because it shares the directory.
-        val tracks = DownloadManager.sidecarTracks(
+        val tracks = DownloadLayout.sidecarTracks(
             "S01E01.mp4",
             listOf(
                 file("S01E02.en.vtt"),
@@ -48,7 +48,7 @@ class SubtitleSidecarTest {
 
     @Test
     fun ignoresNonSubtitleFilesAndEmptyOnes() {
-        val tracks = DownloadManager.sidecarTracks(
+        val tracks = DownloadLayout.sidecarTracks(
             "Film.mkv",
             listOf(
                 file("Film.mkv.part"),
@@ -63,7 +63,7 @@ class SubtitleSidecarTest {
     @Test
     fun namesWithDotsKeepTheirFullStem() {
         // "Blade.Runner.2049.2017.mp4" must look for "...2017.<lang>.vtt", not "...2049".
-        val tracks = DownloadManager.sidecarTracks(
+        val tracks = DownloadLayout.sidecarTracks(
             "Blade.Runner.2049.2017.mp4",
             listOf(file("Blade.Runner.2049.2017.en.ass"))
         )
@@ -74,7 +74,7 @@ class SubtitleSidecarTest {
 
     @Test
     fun aSidecarWithoutALanguageIsStillOffered() {
-        val tracks = DownloadManager.sidecarTracks("Film.mp4", listOf(file("Film..vtt")))
+        val tracks = DownloadLayout.sidecarTracks("Film.mp4", listOf(file("Film..vtt")))
 
         assertEquals("und", tracks.single().lang)
         assertEquals("Unlabelled", tracks.single().displayLabel)
@@ -87,7 +87,7 @@ class SubtitleSidecarTest {
         val language = DownloadStorage.safeName("pt-BR").lowercase()
         val written = "Film.2021.$language.vtt"
 
-        val track = DownloadManager.sidecarTracks("Film.2021.mp4", listOf(file(written))).single()
+        val track = DownloadLayout.sidecarTracks("Film.2021.mp4", listOf(file(written))).single()
 
         assertEquals("pt-br", track.lang)
         assertEquals("Portuguese (Brazil)", track.displayLabel)
