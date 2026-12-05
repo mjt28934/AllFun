@@ -438,6 +438,15 @@ class DownloadStorage(private val context: Context) {
 
     fun nonEmpty(uri: Uri?): Boolean = exists(uri) && size(uri) > 0L
 
+    /** Whether [uri] is a folder. Used to refuse deleting a title's shelf as one download. */
+    fun isDirectory(uri: Uri?): Boolean {
+        if (uri == null) return false
+        return when (uri.scheme) {
+            "content" -> doc(uri)?.isDirectory == true
+            else -> uri.path?.let { File(it).isDirectory } == true
+        }
+    }
+
     /**
      * Whether [uri] is a file or folder with something in it, without walking it.
      *

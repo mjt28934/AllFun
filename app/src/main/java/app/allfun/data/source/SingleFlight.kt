@@ -37,14 +37,21 @@ internal class SingleFlight {
 
         scope.launch {
             try {
-                mine.complete(block())
-            } catch (t: Throwable) {
-                mine.completeExceptionally(t)
-                if (t is CancellationException) throw t
-            } finally {
-                // Removed only if this is still the value for the key: a completed entry
+                val value = block()
+                // Unregister before handing the result to the waiters: completing the
+                // deferred resumes an awaiting caller straight away, and that caller can
+                // call run() for the same key before this coroutine gets another turn. While
+                // the finished entry stayed registered, that second call coalesced into a
+                // fetch that had already completed and never refetched.
+                //
+                // Removed only if this is still the value for the key: a finished entry
                 // that a newer call already replaced must not be dropped from under it.
                 running.remove(key, mine)
+                mine.complete(value)
+            } catch (t: Throwable) {
+                running.remove(key, mine)
+                mine.completeExceptionally(t)
+                if (t is CancellationException) throw t
             }
         }
         return mine.await() as T

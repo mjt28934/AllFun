@@ -19,7 +19,6 @@ import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 
 /** A separate, serialized libtorrent session for files the user chose to keep offline. */
 class TorrentDownloadEngine(context: Context) {
@@ -30,18 +29,21 @@ class TorrentDownloadEngine(context: Context) {
     private val session = SessionManager()
     private val lock = Mutex()
     @Volatile private var started = false
-    @Volatile private var active: TorrentHandle? = null
 
     suspend fun download(
         ref: TorrentRef,
         destination: File,
+        stagingKey: String,
         onProgress: suspend (Progress) -> Unit
     ): File = lock.withLock {
         withContext(Dispatchers.IO) {
             val coroutine = currentCoroutineContext()
             root.mkdirs()
             destination.parentFile?.mkdirs()
-            val work = stagingDirectory(destination).apply { mkdirs() }
+            // Keyed by the queue row, not the destination: the row's path changes from the
+            // folder to the finished file mid-download, and a path-derived key meant the
+            // pieces were written under one name and swept under another.
+            val work = TorrentStaging.directory(root, stagingKey).apply { mkdirs() }
             var handle: TorrentHandle? = null
             var keepPartial = false
             try {
@@ -66,7 +68,14 @@ class TorrentDownloadEngine(context: Context) {
                     }.onFailure { Log.w(TAG, "cached metadata was unusable; using the magnet", it) }
                 }
                 if (session.find(infoHash) == null) {
-                    session.download(ref.magnet, work, TorrentFlags.AUTO_MANAGED)
+                    // Added paused rather than auto-managed. libtorrent documents that pausing
+                    // an auto-managed torrent "does not make sense", because its queue manager
+                    // is free to resume it: that is what the pause below was fighting. Adding
+                    // it paused means nothing is requested until the file list is read and the
+                    // wanted file prioritised, and `handle.resume()` is the only thing that
+                    // starts it. The two-argument add overload cannot carry flags, so the
+                    // magnet path is the only one that needs this.
+                    session.download(ref.magnet, work, TorrentFlags.PAUSED)
                 }
 
                 val metadataDeadline = System.currentTimeMillis() + METADATA_TIMEOUT_MS
@@ -78,10 +87,12 @@ class TorrentDownloadEngine(context: Context) {
                     }
                     delay(POLL_MS)
                 }
-                active = handle
-                // Metadata arrives before the file priorities are known, so libtorrent
-                // may already be pulling every file in a season pack. Hold it while the
-                // wanted file is chosen, then resume with only that file prioritised.
+                // Metadata can arrive before the file priorities are known, so libtorrent
+                // would otherwise start pulling every file in a season pack. The magnet path
+                // was added paused; clearing the auto-managed flag also covers a handle that
+                // was already in the session (a resume) and a handle added from cached
+                // metadata, which cannot be given flags at all.
+                runCatching { handle.unsetFlags(TorrentFlags.AUTO_MANAGED) }
                 runCatching { handle.pause() }
                 val files = handle.torrentFile()?.files()
                     ?: throw IOException("The torrent did not provide a file list.")
@@ -109,7 +120,12 @@ class TorrentDownloadEngine(context: Context) {
                 val firstPiece = files.pieceIndexAtFile(selected)
                 val lastPiece = files.lastPieceIndexAtFile(selected)
                 if (firstPiece >= 0 && lastPiece >= firstPiece) {
-                    handle.setSequentialRange(firstPiece, lastPiece - firstPiece + 1)
+                    // Both arguments are piece indexes, and the second one is inclusive: the
+                    // javadoc says "the first and last piece", and libtorrent asserts
+                    // `last_piece >= first_piece`. Passing a count here gave `(0, numPieces)`
+                    // for a single-file torrent, which fails that check and quietly leaves
+                    // sequential mode off, so a download could arrive in random order.
+                    handle.setSequentialRange(firstPiece, lastPiece)
                 }
                 handle.resume()
 
@@ -135,7 +151,10 @@ class TorrentDownloadEngine(context: Context) {
                 }
                 if (source.length() < expectedSize) throw IOException("The torrent file is incomplete.")
                 val extension = source.extension.takeIf { it.isNotBlank() } ?: "mp4"
-                val finalDestination = File(destination.parentFile, "${destination.name}.$extension")
+                // The caller passes the title without an extension, because only libtorrent
+                // knows the real container once the file list arrives.
+                val finalDestination =
+                    File(destination.parentFile, TorrentNaming.finalName(destination.name, extension))
                 if (finalDestination.exists() && !finalDestination.delete()) {
                     throw IOException("Could not replace the previous offline file.")
                 }
@@ -151,7 +170,6 @@ class TorrentDownloadEngine(context: Context) {
                 keepPartial = true
                 throw cancelled
             } finally {
-                active = null
                 handle?.takeIf { it.isValid() }?.let { runCatching { session.remove(it) } }
                 if (!keepPartial) work.deleteRecursively()
             }
@@ -159,12 +177,28 @@ class TorrentDownloadEngine(context: Context) {
     }
 
     /** Drops a paused/failed torrent's retained pieces when the user removes its queue row. */
-    fun discardPartial(destination: File) {
-        stagingDirectory(destination).deleteRecursively()
+    fun discardPartial(stagingKey: String) {
+        TorrentStaging.directory(root, stagingKey).deleteRecursively()
     }
 
     fun stagedBytes(): Long = root.takeIf { it.exists() }
         ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    /**
+     * Stops the libtorrent session and releases its native threads.
+     *
+     * The engine lives for the whole process, and [SessionManager] keeps its network thread,
+     * DHT thread and disk threads alive after the last torrent is removed. An idle queue would
+     * therefore leave libtorrent running in the background until the process died. The next
+     * [download] starts it again.
+     */
+    @Synchronized
+    fun stop() {
+        if (!started) return
+        started = false
+        runCatching { session.stop() }
+            .onFailure { Log.w(TAG, "could not stop the download session", it) }
+    }
 
     /**
      * Saves the file list so a later attempt starts without asking the swarm for it again.
@@ -176,16 +210,6 @@ class TorrentDownloadEngine(context: Context) {
         val target = TorrentMetadata.write(metadataRoot, ref.infoHash, bytes) ?: return
         Log.i(TAG, "cached metadata for ${ref.infoHash} at ${target.name}")
     }
-
-    private fun stagingDirectory(destination: File): File {
-        val key = MessageDigest.getInstance("SHA-256")
-            .digest(destination.absoluteFile.normalize().path.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-        return File(root, key)
-    }
-
-    fun pause() { active?.let { runCatching { it.pause() } } }
-    fun resume() { active?.let { runCatching { it.resume() } } }
 
     private fun selectFile(
         ref: TorrentRef,

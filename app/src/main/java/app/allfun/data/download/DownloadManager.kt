@@ -510,10 +510,7 @@ class DownloadManager(
         }
         stale.forEach { row ->
             deleteFiles(row)
-            if (row.kind.isVideo) {
-                StorageInspector.ownedPath(root, row.path)
-                    ?.let { torrentDownloads.discardPartial(it) }
-            }
+            if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
             dao.delete(row.key)
         }
         pruneEmptyDirectories()
@@ -652,7 +649,16 @@ class DownloadManager(
                         runningKinds.remove(row.key)
                         // A finished worker frees a slot. Re-pumping here is what keeps
                         // a queue of more than `MAX_ACTIVE_DOWNLOADS` rows moving.
-                        scope.launch { pump() }
+                        scope.launch {
+                            pump()
+                            // Nothing is queued any more, so the torrent session has no work
+                            // left. It owns libtorrent threads and a DHT node; stopping it
+                            // here is what keeps an idle app from seeding forever. The next
+                            // torrent starts it again.
+                            if (running.isEmpty() && dao.active().isEmpty()) {
+                                torrentDownloads.stop()
+                            }
+                        }
                     }
                 }
                 job.start()
@@ -691,10 +697,7 @@ class DownloadManager(
                 if (runTokens.containsKey(row.key)) return@forEach
                 if (live[row.key]?.status?.isActive == true) return@forEach
                 deleteFiles(row)
-                if (row.kind.isVideo) {
-                    StorageInspector.ownedPath(root, row.path)
-                        ?.let { torrentDownloads.discardPartial(it) }
-                }
+                if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
             }
         }
     }
@@ -959,23 +962,38 @@ class DownloadManager(
         // videos. The marker keeps the app's copies out of it; playback is unaffected.
         hideFromGallery(base, segments)
         if (stream.torrent != null) {
-            val name = DownloadStorage.safeName(row.unitTitle) +
-                extensionFor(stream.url, "mp4")
-            // Persist the stable destination before metadata lookup; a pause during peer
-            // discovery must still know which retained pieces belong to this row.
-            publish(row, token, row.progress, 100, row.downloadedBytes, directory.toString())
+            // The name carries no extension: only libtorrent knows the container, and it
+            // appends the real one once the file list arrives. `stream.url` is the magnet,
+            // so asking it for an extension used to fall back to .mp4 and end up as
+            // "Name.mp4.mkv" beside a correctly named subtitle.
+            val name = DownloadStorage.safeName(row.unitTitle)
             if (base is DownloadBase.Private) {
                 val finalDir = directory.path?.let(::File)
                     ?: throw IOException("The downloads folder is not available.")
-                val downloaded = torrentDownloads.download(stream.torrent, File(finalDir, name)) {
-                    progress ->
+                val finalFile = File(finalDir, name)
+                // Persist the file this row will produce, not the folder holding every unit
+                // of the title. Cancelling one episode used to delete `directory` with
+                // `deleteRecursively`, taking the other downloaded episodes with it.
+                publish(
+                    row,
+                    token,
+                    row.progress,
+                    100,
+                    row.downloadedBytes,
+                    Uri.fromFile(finalFile).toString()
+                )
+                val downloaded = torrentDownloads.download(
+                    stream.torrent,
+                    finalFile,
+                    stagingKey = row.key
+                ) { progress ->
                     publish(
                         row,
                         token,
                         progress.percent,
                         0,
                         progress.bytes,
-                        directory.toString(),
+                        Uri.fromFile(finalFile).toString(),
                         progress.total
                     )
                 }
@@ -990,8 +1008,11 @@ class DownloadManager(
             val staging = File(appContext.filesDir, "torrent-staging/${row.key.hashCode()}")
                 .apply { deleteRecursively(); mkdirs() }
             try {
-                val downloaded = torrentDownloads.download(stream.torrent, File(staging, name)) {
-                    progress ->
+                val downloaded = torrentDownloads.download(
+                    stream.torrent,
+                    File(staging, name),
+                    stagingKey = row.key
+                ) { progress ->
                     publish(
                         row,
                         token,
@@ -1356,12 +1377,17 @@ class DownloadManager(
         // layer only deletes inside app storage or a folder this app still holds a grant
         // for, so a corrupted/imported path cannot become an arbitrary file delete.
         val path = storage.parse(row.path)
-        storage.delete(path)
+        // A video row names one file. Before 0.17.5 a torrent row pointed at its title
+        // folder while it downloaded, and deleting that row took every other downloaded
+        // episode with it. Refusing a directory here makes that class of row harmless even
+        // when an old row is still on disk after an update: the orphan cleanup finds the
+        // files afterwards instead of a single row silently owning a whole shelf.
+        val film = path?.takeUnless { row.kind.isVideo && storage.isDirectory(it) }
+        storage.delete(film)
         // A resumable film keeps its bytes in a sibling fragment. "Clean orphaned files"
         // treats that fragment as an orphan because the row points at the finished name,
         // so removing the row must remove both or the bytes are stranded.
-        val film = path ?: return
-        if (!row.kind.isVideo) return
+        if (film == null || !row.kind.isVideo) return
         val parent = storage.parent(film) ?: return
         val name = storage.fileName(film) ?: return
         storage.child(parent, DownloadStorage.partialName(name))?.let(storage::delete)
