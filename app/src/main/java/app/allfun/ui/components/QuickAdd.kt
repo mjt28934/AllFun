@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
+import app.allfun.data.importer.ComicImporter
 import app.allfun.data.net.userMessage
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
@@ -82,6 +83,10 @@ fun QuickAddButton(
     val bookPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri -> uri?.let(vm::importBook) }
+
+    val comicPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let(vm::importComic) }
 
     LaunchedEffect(Unit) {
         vm.messages.collect { snackbar.showSnackbar(it) }
@@ -141,6 +146,22 @@ fun QuickAddButton(
             ) {
                 expanded = false
                 bookPicker.launch(arrayOf("application/epub+zip", "application/octet-stream"))
+            }
+            QuickAddItem(
+                icon = Icons.Outlined.MenuBook,
+                title = "CBZ / ZIP comic",
+                subtitle = "Import a comic archive from this device",
+                hint = ".cbz"
+            ) {
+                expanded = false
+                comicPicker.launch(
+                    arrayOf(
+                        "application/vnd.comicbook+zip",
+                        "application/x-cbz",
+                        "application/zip",
+                        "application/octet-stream"
+                    )
+                )
             }
         }
     }
@@ -394,6 +415,30 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _messages.send("Could not import that EPUB: ${t.userMessage("the book")}")
+            }
+        }
+    }
+
+    /**
+     * A CBZ with no images is a real case (a plain zip of text, or a mislabelled EPUB) and it
+     * gets its own message rather than a zip error: the file opened fine, there was just
+     * nothing to show.
+     */
+    fun importComic(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val id = container.comicImporter.importUri(uri)
+                val title = container.library.media(id)?.title ?: "Comic"
+                _messages.send("Imported $title to the Library")
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                _messages.send(
+                    if (t is ComicImporter.NoPages) {
+                        "That archive contains no images."
+                    } else {
+                        "Could not import that comic: ${t.userMessage("the comic")}"
+                    }
+                )
             }
         }
     }

@@ -466,6 +466,25 @@ character class and hide almost every title.
 
 Both round-trip through settings and backups. A backup without rules keeps the device's own.
 
+## CBZ / ZIP comics
+
+The same shape as the EPUB path, deliberately: `ComicImporter.importUri` copies the picked
+stream to a temp file, expands it into `filesDir/books/<mediaId>/` and writes one manga title
+with one chapter. A CBZ *is* one chapter, so a zip of chapter folders is not split by guessing.
+
+`ComicArchive` owns the two rules that fail silently:
+
+- **Order.** Entry names are compared by their numeric runs, so `page2` precedes `page10` and
+  `chapter 2/` precedes `chapter 10/`. Plain text order shuffles a long chapter.
+- **Selection.** Only image extensions are pages, excluding `__MACOSX/` and AppleDouble
+  `._page1.jpg` forks, which are images by name and would otherwise double every page of a
+  Mac-made archive.
+
+`LocalMangaSource` lists the book directory and re-derives the page list with the same rules,
+so pages are never stored twice and cannot go stale after a restore. Pages are `file://` URIs,
+which Coil already loads. The archive is untrusted input: traversal, entry count and expanded
+size limits match `EpubParser`.
+
 ## EPUB pipeline
 
 1. `BookImporter` copies the picked stream to a temp file.

@@ -115,4 +115,5 @@ abstract class MediaSource {
 object SourceIds {
     const val LOCAL_NOVEL = "local-novel"
     const val LOCAL_VIDEO = "local-video"
+    const val LOCAL_MANGA = "local-manga"
 }

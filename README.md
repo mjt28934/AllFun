@@ -16,7 +16,7 @@ Settings  ─ Appearance · Library · Reading · Playback · Downloads (queue) 
 Detail    ─ metadata, stream providers, favourite, chapter/episode list, resume,
             per-chapter download controls
 Reader    ─ manga and novels with scroll/paged layouts, progress, bookmarks and notes;
-            offline chapters, network sources or imported EPUB books
+            offline chapters, network sources, imported EPUB books or CBZ/ZIP comics
 Player    ─ Media3 with mpvEx-style Compose chrome: pill controls, custom seek bar,
             swipe-to-seek, volume/brightness gestures, hold for 2×, resume, subtitles,
             next episode, offline files, torrent streams with a stream picker, readable
@@ -444,7 +444,7 @@ app/src/main/java/app/allfun/
 │   │                         NovelPluginHost (LNReader JS)
 │   ├── backup/               JSON export/import of settings, library and progress
 │   ├── epub/                 dependency-free EPUB parser (OPF spine, nav/NCX titles, cover)
-│   ├── importer/             EPUB import, SAF video tree import
+│   ├── importer/             EPUB and CBZ/ZIP import, SAF video tree import
 │   ├── repo/                 LibraryRepository (single write path), progress, sources
 │   ├── net/                  OkHttp + kotlinx.serialization helpers, UserError mapping
 │   ├── update/               GitHub Releases API, version compare, download + SHA-256,
@@ -680,8 +680,9 @@ Honest list, roughly in priority order:
    boundary.
 3. **UI and instrumentation tests** — JVM unit tests cover version comparison, release
    parsing, category/dedupe/format mapping, Tachiyomi page conversion, the torrent helpers,
-   Stremio resource support, download queue rules, EPUB parsing, backup compatibility,
-   chapter-number and skip-rule logic, source-migration matching and Room migration SQL.
+   Stremio resource support, download queue rules, EPUB parsing, CBZ page order and archive
+   filtering, backup compatibility, chapter-number and skip-rule logic, source-migration
+   matching and Room migration SQL.
    Compose/UI and on-device instrumentation tests are not written yet.
 4. **Immersive player** — fullscreen gesture controls (double-tap seek, brightness and
    volume swipes) and a custom track menu are not implemented; playback itself runs in a

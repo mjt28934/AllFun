@@ -178,6 +178,11 @@ class SourceHub(
 
     suspend fun sourceFor(sourceId: String): MediaSource? = when (sourceId) {
         SourceIds.LOCAL_NOVEL -> LocalNovelSource(mediaDao, episodeDao)
+        SourceIds.LOCAL_MANGA -> LocalMangaSource(
+            mediaDao,
+            episodeDao,
+            File(appContext.filesDir, "books")
+        )
         else -> sourceDao.byId(sourceId)?.let { instance(it) }
     }
 

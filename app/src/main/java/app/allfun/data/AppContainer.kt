@@ -15,6 +15,7 @@ import app.allfun.data.extension.ExtensionManager
 import app.allfun.data.extension.ExtensionRepository
 import app.allfun.data.extension.NovelPluginHost
 import app.allfun.data.importer.BookImporter
+import app.allfun.data.importer.ComicImporter
 import app.allfun.data.net.Http
 import app.allfun.data.net.NetworkPolicy
 import app.allfun.data.repo.LibraryRepository
@@ -93,6 +94,8 @@ class AppContainer(context: Context) {
     val progress = ProgressRepository(database.progressDao())
     val sources = SourceRepository(database.sourceDao())
     val bookImporter = BookImporter(app, database)
+    /** Imports a picked CBZ/ZIP into the same private book directory. */
+    val comicImporter = ComicImporter(app, database)
 
     /** Moves a title off a dead extension, keeping progress, marks and downloads. */
     val migration = SourceMigration(
