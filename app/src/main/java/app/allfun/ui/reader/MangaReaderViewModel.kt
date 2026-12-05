@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaEntity
+import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.model.MediaKind
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
@@ -31,7 +32,9 @@ class MangaReaderViewModel(
         val pages: List<String> = emptyList(),
         val page: Int = 0,
         val loading: Boolean = true,
-        val error: UserError? = null
+        val error: UserError? = null,
+        /** Saved pages and notes for this title, newest first. */
+        val marks: List<ReadingMarkEntity> = emptyList()
     )
 
     private val _state = MutableStateFlow(State())
@@ -42,6 +45,11 @@ class MangaReaderViewModel(
 
     init {
         load()
+        viewModelScope.launch {
+            container.database.readingMarkDao().observeForMedia(mediaId).collect { marks ->
+                _state.update { it.copy(marks = marks) }
+            }
+        }
     }
 
     private fun load() {
@@ -90,7 +98,7 @@ class MangaReaderViewModel(
                 // the provider changes its own chapter URL.
                 val local = container.downloads.localPages(mediaId, chapter.id)
                 if (local.isNotEmpty()) {
-                    val page = startPage.coerceIn(0, local.lastIndex)
+                    val page = markOr(startPage, local.size)
                     if (!isCurrent(chapter)) return@launch
                     _state.update { it.copy(pages = local, page = page, loading = false) }
                     persist(page, local.size)
@@ -104,7 +112,7 @@ class MangaReaderViewModel(
                 )
                 if (!isCurrent(chapter)) return@launch
                 if (pages.isEmpty()) error("This source returned no pages for that chapter")
-                val page = startPage.coerceIn(0, pages.lastIndex)
+                val page = markOr(startPage, pages.size)
                 _state.update { it.copy(pages = pages, page = page, loading = false) }
                 persist(page, pages.size)
             } catch (t: Throwable) {
@@ -123,6 +131,22 @@ class MangaReaderViewModel(
      */
     private fun isCurrent(chapter: EpisodeEntity): Boolean =
         _state.value.currentEpisode?.id == chapter.id
+
+    /**
+     * A bookmark wins over the chapter's start page, because it is the more specific thing
+     * the user asked for. The pending position is cleared on first use, so turning pages
+     * afterwards moves normally instead of snapping back.
+     */
+    private fun markOr(startPage: Int, pageCount: Int): Int {
+        val marked = pendingMark
+        pendingMark = null
+        val target = if (marked != null && pageCount > 0) {
+            ((marked / 1000f) * pageCount).toInt()
+        } else {
+            startPage
+        }
+        return target.coerceIn(0, (pageCount - 1).coerceAtLeast(0))
+    }
 
     fun onPageChanged(page: Int) {
         val current = _state.value
@@ -159,6 +183,49 @@ class MangaReaderViewModel(
         val chapter = _state.value.currentEpisode ?: return
         container.progress.save(mediaId, chapter.id, page.toLong(), total.toLong())
     }
+
+    /**
+     * Saves the current page. The position is a permille of the chapter, matching what a
+     * novel mark stores, so one column can hold both kinds and a re-published chapter that
+     * gains a page still lands near the same place.
+     */
+    fun saveMark(note: String, quote: String? = null) {
+        val current = _state.value
+        val chapter = current.currentEpisode ?: return
+        if (current.pages.isEmpty()) return
+        val position = ((current.page.toFloat() / current.pages.size) * 1000)
+            .toInt()
+            .coerceIn(0, 1000)
+        viewModelScope.launch {
+            container.database.readingMarkDao().upsert(
+                ReadingMarkEntity(
+                    id = java.util.UUID.randomUUID().toString(),
+                    mediaId = mediaId,
+                    episodeId = chapter.id,
+                    position = position,
+                    quote = quote?.trim()?.takeIf(String::isNotEmpty),
+                    note = note.trim().takeIf(String::isNotEmpty)
+                )
+            )
+        }
+    }
+
+    fun deleteMark(id: String) {
+        viewModelScope.launch { container.database.readingMarkDao().delete(id) }
+    }
+
+    /** Reopens the chapter a mark was made in and restores its page. */
+    fun openMark(mark: ReadingMarkEntity) {
+        val index = _state.value.episodes.indexOfFirst { it.id == mark.episodeId }
+        if (index < 0) return
+        // The page count is not known until the chapter resolves, so the fraction is stored
+        // before the fetch starts and applied when the pages arrive.
+        pendingMark = mark.position
+        openChapter(index)
+    }
+
+    /** Permille position requested by a bookmark, consumed when the chapter's pages load. */
+    private var pendingMark: Int? = null
 
     override fun onCleared() {
         flush()

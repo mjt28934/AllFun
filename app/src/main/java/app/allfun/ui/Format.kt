@@ -27,6 +27,13 @@ fun countLabel(count: Int, unit: String): String {
     return if (count == 1) "1 $word" else "$count ${word}s"
 }
 
+/**
+ * The badge on a poster: "+3" is short enough to sit in a corner without covering the
+ * artwork, and it still says how many are waiting when the number runs into two digits.
+ */
+fun newChapterLabel(count: Int): String =
+    if (count > 99) "+99" else "+$count"
+
 fun formatNumber(value: Double): String =
     if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
 

@@ -35,7 +35,14 @@ data class MediaEntity(
     val updatedAt: Long = System.currentTimeMillis(),
     val lastOpenedAt: Long? = null,
     /** Extension-private JSON (SManga.memo) required for later chapter/page requests. */
-    val memo: String? = null
+    val memo: String? = null,
+    /**
+     * Chapters discovered by the library check that the reader has not looked at yet.
+     * Reset when the title is opened; see [app.allfun.data.repo.LibraryUpdate].
+     */
+    val newChapterCount: Int = 0,
+    /** When the library check last asked the source, so batches rotate instead of repeating. */
+    val lastCheckedAt: Long = 0L
 ) {
     val genreList: List<String>
         get() = genres.split(",").map { it.trim() }.filter { it.isNotEmpty() }

@@ -52,7 +52,7 @@ class DatabaseMigrationChainTest {
         }
 
     @Test
-    fun everyMigrationRunsInOrderAndProducesTheV8Schema() {
+    fun everyMigrationRunsInOrderAndProducesTheV9Schema() {
         val db = database()
         AppDatabase.migrations().forEach { migration ->
             assertEquals(
@@ -74,6 +74,8 @@ class DatabaseMigrationChainTest {
         assertTrue("artist" in columns(db, "media"))
         assertTrue("backdropUrl" in columns(db, "media"))
         assertTrue("cast" in columns(db, "media"))
+        assertTrue("newChapterCount" in columns(db, "media"))
+        assertTrue("lastCheckedAt" in columns(db, "media"))
 
         assertTrue("memo" in columns(db, "episodes"))
         assertTrue("read" in columns(db, "episodes"))

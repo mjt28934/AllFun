@@ -2,6 +2,7 @@ package app.allfun.data.download
 
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
+import app.allfun.data.model.MediaKind
 import java.io.File
 import java.net.URLDecoder
 
@@ -59,6 +60,17 @@ object StorageInspector {
                 bytes += contents.sumOf { it.length() }
                 files += contents.size
                 if (row.status != DownloadStatus.COMPLETED) partial = true
+                // A paused film's bytes are in the `.part-download` fragment beside the final
+                // name, which the row never points at. Counting it here makes the reported
+                // size match what the folder really holds, and lets cleanup leave it alone.
+                partialOf(path)?.takeIf { row.kind.isVideo && it.isFile }?.let { fragment ->
+                    owned += fragment.canonicalPath
+                    if (row.status != DownloadStatus.COMPLETED) {
+                        partialOwned += fragment.canonicalPath
+                    }
+                    bytes += fragment.length()
+                    files += 1
+                }
             }
             if (bytes == 0L) null else StorageEntry(
                 mediaId = mediaId,
@@ -92,11 +104,21 @@ object StorageInspector {
             val path = localPath(row.path)?.let(::canonicalOrNull) ?: return@forEach
             if (!isInside(rootDir, path)) return@forEach
             filesUnder(path).forEach { owned += it.canonicalPath }
+            // A film that has not finished stores its bytes in `name.part-download`, and the
+            // row still points at the final name. Without this the fragment looked like an
+            // orphan and "Clean orphaned files" deleted the progress a resume needed.
+            if (row.kind.isVideo && row.status != DownloadStatus.COMPLETED) {
+                partialOf(path)?.let { owned += it.canonicalPath }
+            }
         }
         return rootDir.walkTopDown()
             .filter { it.isFile && it.canonicalPath !in owned }
             .toList()
     }
+
+    /** The resumable fragment beside [path], whether or not it exists yet. */
+    private fun partialOf(path: File): File? =
+        path.parentFile?.let { File(it, DownloadStorage.partialName(path.name)) }
 
     /** Canonical path only when it stays inside [root]; null otherwise. */
     fun ownedPath(root: File, raw: String?): File? {

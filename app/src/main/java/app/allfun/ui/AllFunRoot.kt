@@ -85,6 +85,7 @@ import kotlinx.coroutines.flow.map
 import app.allfun.data.AppContainer
 import app.allfun.data.content.ContentCategory
 import app.allfun.data.download.DownloadNavigation
+import app.allfun.data.update.LibraryUpdateNavigation
 import app.allfun.data.model.MediaKind
 import app.allfun.data.settings.Settings
 import app.allfun.ui.category.CategoryScreen
@@ -105,6 +106,7 @@ import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 import app.allfun.ui.update.UpdatesScreen
+import app.allfun.ui.update.LibraryUpdatesScreen
 import app.allfun.ui.downloads.DownloadsScreen
 object Routes {
     const val MOVIES = "movies"
@@ -115,6 +117,7 @@ object Routes {
     const val SETTINGS = "settings"
     const val EXTENSIONS = "extensions?category={category}"
     const val UPDATES = "updates"
+    const val LIBRARY_UPDATES = "library-updates"
     const val DOWNLOADS = "downloads"
 
     fun extensions(category: ContentCategory? = null) =
@@ -327,6 +330,15 @@ fun AllFunRoot(container: AppContainer) {
             DownloadNavigation.clear()
             nav.navigate(Routes.detail(mediaId))
         }
+
+        // A new-chapters notification is about the whole check, so it opens the page that
+        // lists every affected title instead of guessing which one the user meant.
+        val pendingLibraryUpdate by LibraryUpdateNavigation.pending.collectAsStateWithLifecycle()
+        LaunchedEffect(pendingLibraryUpdate) {
+            if (!pendingLibraryUpdate) return@LaunchedEffect
+            LibraryUpdateNavigation.clear()
+            nav.navigate(Routes.LIBRARY_UPDATES) { launchSingleTop = true }
+        }
         // Section shortcuts on the category screens jump to the Library tab with the same
         // state behaviour as the bottom bar, so they never stack duplicate destinations.
         val openLibrary: () -> Unit = {
@@ -440,7 +452,8 @@ fun AllFunRoot(container: AppContainer) {
                         container = container,
                         onOpenMedia = { nav.navigate(Routes.detail(it)) },
                         onBrowse = { nav.navigate(Routes.extensions()) },
-                        onOpenActivity = { nav.navigate(Routes.READING) }
+                        onOpenActivity = { nav.navigate(Routes.READING) },
+                        onOpenUpdates = { nav.navigate(Routes.LIBRARY_UPDATES) }
                     )
                 }
 
@@ -503,6 +516,14 @@ fun AllFunRoot(container: AppContainer) {
                     UpdatesScreen(
                         container = container,
                         onBack = { nav.popBackStack() }
+                    )
+                }
+
+                composable(Routes.LIBRARY_UPDATES) {
+                    LibraryUpdatesScreen(
+                        container = container,
+                        onBack = { nav.popBackStack() },
+                        onOpenMedia = { nav.navigate(Routes.detail(it)) }
                     )
                 }
 

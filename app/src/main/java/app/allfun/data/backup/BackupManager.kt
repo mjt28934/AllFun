@@ -24,6 +24,7 @@ import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.PreferredSources
 import app.allfun.data.settings.ReaderMode
+import app.allfun.data.settings.ReaderPreferences
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.RepositoryConfig
 import app.allfun.data.settings.SeekStep
@@ -90,6 +91,9 @@ data class BackupSettings(
     val rememberSearchHistory: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val notifyUpdates: Boolean = true,
+    /** Same defaults as Settings: an older backup restores to the checking behaviour. */
+    val autoCheckLibrary: Boolean = true,
+    val notifyLibraryUpdates: Boolean = true,
     val launchAnimation: Boolean = true,
     val wifiOnlyDownloads: Boolean = false,
     val notifyDownloads: Boolean = true,
@@ -99,6 +103,11 @@ data class BackupSettings(
      * backup from before this field restores as "no explicit choices", not as an error.
      */
     val preferredSources: Map<String, String> = emptyMap(),
+    /**
+     * Media id to a compact `mode|fit|direction` override, the same entries the settings
+     * store keeps. Optional so an older backup restores as "every title follows the app".
+     */
+    val readerPreferences: Map<String, String> = emptyMap(),
     val repositories: List<BackupRepository> = emptyList()
 )
 
@@ -351,10 +360,15 @@ class BackupManager(
         rememberSearchHistory = rememberSearchHistory,
         autoCheckUpdates = autoCheckUpdates,
         notifyUpdates = notifyUpdates,
+        // A restore must not leave a check running that the file says is off, so the job is
+        // reconciled after the settings are written (see BackupManager.restore).
+        autoCheckLibrary = autoCheckLibrary,
+        notifyLibraryUpdates = notifyLibraryUpdates,
         launchAnimation = launchAnimation,
         wifiOnlyDownloads = wifiOnlyDownloads,
         notifyDownloads = notifyDownloads,
         preferredSources = preferredSources,
+        readerPreferences = ReaderPreferences.toBackup(readerPreferences),
         repositories = repositories.map { BackupRepository(it.kind.name, it.url) }
     )
 
@@ -398,6 +412,8 @@ class BackupManager(
             rememberSearchHistory = rememberSearchHistory,
             autoCheckUpdates = autoCheckUpdates,
             notifyUpdates = notifyUpdates,
+            autoCheckLibrary = autoCheckLibrary,
+            notifyLibraryUpdates = notifyLibraryUpdates,
             launchAnimation = launchAnimation,
             wifiOnlyDownloads = wifiOnlyDownloads,
             notifyDownloads = notifyDownloads,
@@ -406,6 +422,10 @@ class BackupManager(
             preferredSources = PreferredSources.restored(
                 current.preferredSources,
                 preferredSources
+            ),
+            readerPreferences = ReaderPreferences.restored(
+                current.readerPreferences,
+                ReaderPreferences.fromBackup(readerPreferences)
             ),
             repositories = repositories
         )

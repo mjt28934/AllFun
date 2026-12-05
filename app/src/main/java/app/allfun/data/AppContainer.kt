@@ -27,6 +27,8 @@ import app.allfun.data.torrent.TorrentEngine
 import app.allfun.data.torrent.TorrentDownloadEngine
 import app.allfun.data.update.ApkInspector
 import app.allfun.data.update.ApkInstaller
+import app.allfun.data.update.LibraryUpdateNotifier
+import app.allfun.data.update.LibraryUpdateScheduler
 import app.allfun.data.update.UpdateApi
 import app.allfun.data.update.UpdateDownloader
 import app.allfun.data.update.UpdateNotifier
@@ -108,6 +110,9 @@ class AppContainer(context: Context) {
 
     /** One line when a download finishes, respecting the notification setting. */
     val downloadNotifier = DownloadNotifier(app)
+
+    /** One line when the library check finds new chapters. */
+    val libraryUpdateNotifier = LibraryUpdateNotifier(app)
 
     /** libtorrent playback for Stremio addons that only return info hashes. */
     val torrents = TorrentEngine(app)
@@ -211,6 +216,13 @@ class AppContainer(context: Context) {
                     updateNotifier.notifyAvailable(release)
                     updates.setNotifiedTag(release.tag)
                 }
+            }
+
+            // Library checks: only the schedule is set up here. The first run happens after
+            // the interval, because a launch already fetches every screen the user opens and
+            // a sweep of the whole shelf on top of that would fight it for the network.
+            runCatching {
+                LibraryUpdateScheduler.sync(app, settings.current().autoCheckLibrary)
             }
         }
     }

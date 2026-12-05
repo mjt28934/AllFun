@@ -159,6 +159,7 @@ internal fun ReadingDetailScreen(
     var showSources by rememberSaveable { mutableStateOf(false) }
     var showOverflow by remember { mutableStateOf(false) }
     var showChapterDialog by rememberSaveable { mutableStateOf(false) }
+    var showDownloadSheet by rememberSaveable { mutableStateOf(false) }
     var actionChapter by remember { mutableStateOf<EpisodeEntity?>(null) }
     var pendingRemove by remember { mutableStateOf<DownloadEntity?>(null) }
     var sort by rememberSaveable { mutableStateOf(ChapterSort.SOURCE) }
@@ -315,7 +316,7 @@ internal fun ReadingDetailScreen(
                     allDownloaded = allDownloaded,
                     onLibrary = vm::toggleLibrary,
                     onFavorite = vm::toggleFavorite,
-                    onDownloadAll = { vm.download() },
+                    onDownloadAll = { showDownloadSheet = true },
                     onSources = { showSources = true }
                 )
             }
@@ -405,6 +406,19 @@ internal fun ReadingDetailScreen(
             onSort = { sort = it },
             onFilter = { filter = it },
             onDismiss = { showChapterDialog = false }
+        )
+    }
+
+    if (showDownloadSheet) {
+        val ordered = remember(episodes, sort) { orderedChapters(episodes, sort) }
+        DownloadScopeSheet(
+            ordered = ordered,
+            downloadedIds = downloadedIds,
+            onScope = { scope ->
+                showDownloadSheet = false
+                vm.downloadChapters(chaptersToDownload(ordered, scope, downloadedIds))
+            },
+            onDismiss = { showDownloadSheet = false }
         )
     }
 
@@ -686,6 +700,71 @@ private fun ReadingDescription(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 4.dp)
             )
+        }
+    }
+}
+
+/**
+ * The download sheet. Each row states exactly how many chapters it would queue, so the
+ * choice is a number rather than a promise: "Next 10 unread" on a title with three unread
+ * chapters offers three, and a fully downloaded title says so instead of opening.
+ */
+@Composable
+private fun DownloadScopeSheet(
+    ordered: List<EpisodeEntity>,
+    downloadedIds: Set<String>,
+    onScope: (DownloadScope) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AllFunSheet(title = "Download", onDismiss = onDismiss) {
+        val total = ordered.size
+        val already = ordered.count { it.id in downloadedIds }
+        if (total == 0) {
+            Text(
+                text = "This provider has not listed any chapters yet.",
+                color = AllFun.colors.textSecondary
+            )
+            return@AllFunSheet
+        }
+        Text(
+            text = buildString {
+                append("$total ")
+                append(if (total == 1) "chapter" else "chapters")
+                if (already > 0) {
+                    append(" · ")
+                    append(if (already == total) "all saved" else "$already saved")
+                }
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = AllFun.colors.textSecondary
+        )
+        Spacer(Modifier.height(12.dp))
+        DownloadScope.entries.forEach { scope ->
+            val count = chaptersToDownload(ordered, scope, downloadedIds).size
+            val enabled = count > 0
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = enabled) { onScope(scope) }
+                    .padding(vertical = 12.dp)
+            ) {
+                Text(
+                    text = scope.label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (enabled) AllFun.colors.textPrimary else AllFun.colors.textTertiary
+                )
+                Text(
+                    text = when {
+                        enabled && count == 1 -> "1 chapter"
+                        enabled -> "$count chapters"
+                        scope == DownloadScope.NEXT_UNREAD -> "Nothing unread left to save"
+                        else -> "Already saved"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (enabled) AllFun.colors.accent else AllFun.colors.textTertiary
+                )
+            }
+            HorizontalDivider(color = AllFun.colors.hairline)
         }
     }
 }

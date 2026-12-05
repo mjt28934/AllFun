@@ -12,6 +12,7 @@ import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.db.ProgressEntity
 import app.allfun.data.net.userMessage
+import app.allfun.data.repo.SourceSwitch
 import app.allfun.data.source.StremioSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -106,6 +107,10 @@ class DetailViewModel(
     init {
         viewModelScope.launch {
             container.library.touchOpened(mediaId)
+            // Opening the title is what the badge on the poster was asking for, so it goes
+            // away here rather than after the reader finishes a chapter. The refresh below
+            // fetches the current list, so the new chapters are on screen either way.
+            container.library.clearNewChapters(mediaId)
             _canDownload.value = container.library.media(mediaId)
                 ?.let { container.sourceHub.sourceFor(it.sourceId)?.supportsDownloads } == true
             refresh()
@@ -259,8 +264,19 @@ class DetailViewModel(
                     details = bundle.details,
                     units = bundle.units
                 )
+                val carried = carryProgress(item.id, newId)
                 rememberPreferred(item, option.sourceId)
                 switchMediaId.value = newId
+                if (carried > 0) {
+                    _messages.send(
+                        if (carried == 1) {
+                            "Opened ${option.sourceName} and carried your place across."
+                        } else {
+                            "Opened ${option.sourceName} and carried your place across " +
+                                "$carried chapters."
+                        }
+                    )
+                }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _messages.send(t.userMessage("that source"))
@@ -268,6 +284,32 @@ class DetailViewModel(
                 _sources.update { it.copy(switching = false) }
             }
         }
+    }
+
+    /**
+     * Moves the reader's place from the old title to the new one. Returns the number of
+     * chapters now marked read on the new source, so the message can say what happened
+     * instead of claiming a success the match did not find.
+     */
+    private suspend fun carryProgress(oldId: String, newId: String): Int {
+        if (oldId == newId) return 0
+        val oldEpisodes = container.library.episodes(oldId)
+        val newEpisodes = container.library.episodes(newId)
+        if (oldEpisodes.isEmpty() || newEpisodes.isEmpty()) return 0
+
+        val read = SourceSwitch.readChapterIds(oldEpisodes, newEpisodes)
+        if (read.isNotEmpty()) container.library.markEpisodesRead(newId, read)
+
+        SourceSwitch.carryProgress(
+            container.progress.get(oldId),
+            oldEpisodes,
+            newEpisodes
+        )?.let { carried ->
+            // Saving before navigating means the detail page's progress row and the reader's
+            // starting page agree the moment the new title opens.
+            container.progress.save(newId, carried.episodeId, carried.position, carried.total)
+        }
+        return read.size
     }
 
     private suspend fun rememberPreferred(item: MediaEntity, sourceId: String) {
@@ -299,23 +341,35 @@ class DetailViewModel(
     fun download(unitId: String? = null) {
         viewModelScope.launch {
             val ids = if (unitId == null) episodes.value.map { it.id } else listOf(unitId)
-            if (ids.isEmpty()) {
-                _messages.send("This provider has not listed any chapters or episodes yet.")
-                return@launch
-            }
-            if (!container.downloads.canDownload(mediaId)) {
-                _messages.send("This provider does not offer downloads.")
-                return@launch
-            }
-            val queued = container.downloads.enqueue(mediaId, ids)
-            _messages.send(
-                when {
-                    queued == 0 -> "Everything selected is already downloaded or queued."
-                    queued == 1 -> "Added 1 download to the queue."
-                    else -> "Added $queued downloads to the queue."
-                }
-            )
+            queue(ids)
         }
+    }
+
+    /**
+     * Queues an explicit set, used by the download menu where the scope (next ten unread,
+     * everything) is decided on the detail screen.
+     */
+    fun downloadChapters(chapters: List<EpisodeEntity>) {
+        viewModelScope.launch { queue(chapters.map { it.id }) }
+    }
+
+    private suspend fun queue(ids: List<String>) {
+        if (ids.isEmpty()) {
+            _messages.send("This provider has not listed any chapters or episodes yet.")
+            return
+        }
+        if (!container.downloads.canDownload(mediaId)) {
+            _messages.send("This provider does not offer downloads.")
+            return
+        }
+        val queued = container.downloads.enqueue(mediaId, ids)
+        _messages.send(
+            when {
+                queued == 0 -> "Everything selected is already downloaded or queued."
+                queued == 1 -> "Added 1 download to the queue."
+                else -> "Added $queued downloads to the queue."
+            }
+        )
     }
 
     fun cancelDownload(key: String) {

@@ -20,6 +20,12 @@ class LibraryRepository(
     private val episodeDao: EpisodeDao
 ) {
     fun observeLibrary(): Flow<List<MediaEntity>> = mediaDao.observeLibrary()
+
+    /** Titles the background check found new chapters for, newest first. */
+    fun observeNewChapters(): Flow<List<MediaEntity>> = mediaDao.observeNewChapters()
+
+    /** Snapshot of the shelf in check order: least recently checked first. */
+    suspend fun libraryForUpdate(): List<MediaEntity> = mediaDao.libraryForUpdate()
     fun observeLibraryWithProgress() = mediaDao.observeLibraryWithProgress()
     fun observeContinue() = mediaDao.observeContinue()
     fun observeMedia(id: String): Flow<MediaEntity?> = mediaDao.observeById(id)
@@ -111,7 +117,12 @@ class LibraryRepository(
             addedAt = existing?.addedAt ?: System.currentTimeMillis(),
             updatedAt = System.currentTimeMillis(),
             lastOpenedAt = existing?.lastOpenedAt,
-            memo = details.sourceMemo ?: existing?.memo
+            memo = details.sourceMemo ?: existing?.memo,
+            // Both belong to the background check, not to the metadata just fetched. A
+            // detail-page refresh would otherwise reset the badge and the rotation order on
+            // every open, and the badge is cleared deliberately by the screen instead.
+            newChapterCount = existing?.newChapterCount ?: 0,
+            lastCheckedAt = existing?.lastCheckedAt ?: 0L
         )
         mediaDao.upsert(media)
         saveEpisodes(mediaId, playableUnits)
@@ -122,8 +133,7 @@ class LibraryRepository(
      * Guarantees a playable unit for a film whose catalogue addon cannot answer `meta`.
      * Returns false for anything else, so series still need a real episode list.
      */
-    suspend fun ensurePlayableUnit(mediaId: String): Boolean {
-        val media = mediaDao.byId(mediaId) ?: return false
+    suspend fun ensurePlayableUnit(mediaId: String): Boolean {        val media = mediaDao.byId(mediaId) ?: return false
         if (media.kind != MediaKind.MOVIE) return false
         if (episodeDao.forMedia(mediaId).isNotEmpty()) return false
         val unit = fallbackMovieUnit(
@@ -179,6 +189,43 @@ class LibraryRepository(
 
     suspend fun setEpisodeRead(mediaId: String, episodeId: String, read: Boolean) =
         episodeDao.setRead(mediaId, episodeId, read)
+
+    /**
+     * Counts how many chapters a provider has published that are not stored yet. The rows
+     * themselves are not written: a check that ran in the background must not re-order the
+     * user's chapter list, and the detail page fetches and saves the authoritative list the
+     * moment the title is opened.
+     *
+     * @return the number of new chapters, or 0 when nothing is new.
+     */
+    suspend fun recordUpdate(mediaId: String, fetched: List<UnitStub>, now: Long): Int {
+        val stored = episodeDao.forMedia(mediaId)
+        val result = LibraryUpdate.added(stored, fetched)
+        val previous = mediaDao.byId(mediaId)?.newChapterCount ?: 0
+        val count = LibraryUpdate.nextCount(previous, result.added.size)
+        if (result.added.isNotEmpty()) {
+            mediaDao.setNewChapterCount(mediaId, count)
+            mediaDao.touchUpdated(mediaId, now)
+        }
+        mediaDao.setLastCheckedAt(mediaId, now)
+        return result.added.size
+    }
+
+    /** Clears the new-chapter badge; called when the title's detail page is opened. */
+    suspend fun clearNewChapters(mediaId: String) {
+        val current = mediaDao.byId(mediaId) ?: return
+        if (current.newChapterCount == 0) return
+        mediaDao.setNewChapterCount(mediaId, LibraryUpdate.countAfterOpen())
+    }
+
+    /**
+     * Marks the chapters [episodeIds] read for [mediaId]. Used when carrying progress to a
+     * new source, where several rows change at once and a per-row write would be a burst
+     * of small transactions.
+     */
+    suspend fun markEpisodesRead(mediaId: String, episodeIds: Set<String>) {
+        episodeIds.forEach { id -> episodeDao.setRead(mediaId, id, true) }
+    }
 
     suspend fun setAllEpisodesRead(mediaId: String, read: Boolean) =
         episodeDao.setAllRead(mediaId, read)

@@ -75,4 +75,59 @@ class ReadingChapterOrderTest {
             filteredChapters(sourceOrder, ChapterFilter.ALL, setOf("c10"))
         )
     }
+
+    // ---- Download scope ----------------------------------------------------------------
+
+    /** Fifteen chapters in provider order; the first three are already read. */
+    private val shelf = (1..15).map { chapter("c$it", it.toDouble(), index = it - 1) }
+        .map { if (it.orderIndex < 3) it.copy(read = true) else it }
+
+    @Test
+    fun nextUnreadTakesTenChaptersStartingAtTheFirstUnread() {
+        val chosen = chaptersToDownload(shelf, DownloadScope.NEXT_UNREAD, emptySet())
+
+        assertEquals((4..13).map { "c$it" }, chosen.map { it.id })
+    }
+
+    @Test
+    fun nextUnreadStopsEarlyWhenFewerThanTenAreUnread() {
+        val nearlyDone = shelf.map { if (it.orderIndex < 9) it.copy(read = true) else it }
+
+        val chosen = chaptersToDownload(nearlyDone, DownloadScope.NEXT_UNREAD, emptySet())
+
+        assertEquals(listOf("c10", "c11", "c12", "c13", "c14", "c15"), chosen.map { it.id })
+    }
+
+    @Test
+    fun everyUnreadSkipsTheReadOnesAndIgnoresTheLimit() {
+        val chosen = chaptersToDownload(shelf, DownloadScope.ALL_UNREAD, emptySet())
+
+        assertEquals(12, chosen.size)
+        assertEquals(false, chosen.any { it.read })
+        assertEquals("c4", chosen.first().id)
+    }
+
+    @Test
+    fun everythingIncludesReadChapters() {
+        assertEquals(15, chaptersToDownload(shelf, DownloadScope.EVERYTHING, emptySet()).size)
+    }
+
+    @Test
+    fun aChapterAlreadyOnDiskIsNeverOfferedAgain() {
+        val downloaded = setOf("c4", "c5")
+
+        val next = chaptersToDownload(shelf, DownloadScope.NEXT_UNREAD, downloaded)
+        val all = chaptersToDownload(shelf, DownloadScope.ALL_UNREAD, downloaded)
+
+        // The window grows past the saved chapters rather than re-queueing them.
+        assertEquals((6..15).map { "c$it" }, next.map { it.id })
+        assertEquals(10, all.size)
+        assertEquals(false, all.any { it.id in downloaded })
+    }
+
+    @Test
+    fun theNextUnreadLabelAgreesWithTheCount() {
+        assertEquals(10, DownloadScope.NEXT_UNREAD.nextCount)
+        assertEquals(true, DownloadScope.NEXT_UNREAD.label.contains("10"))
+    }
 }

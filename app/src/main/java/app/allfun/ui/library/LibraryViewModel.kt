@@ -69,7 +69,9 @@ data class LibraryUiState(
     val collections: List<CollectionEntity> = emptyList(),
     val collectionId: String? = null,
     val selectedIds: Set<String> = emptySet(),
-    val selectionMode: Boolean = false
+    val selectionMode: Boolean = false,
+    /** Titles with chapters the background check reported and the user has not opened. */
+    val newChapterTitles: Int = 0
 )
 
 class LibraryViewModel(private val container: AppContainer) : ViewModel() {
@@ -131,7 +133,8 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
             collections = collections,
             collectionId = selection.collectionId,
             selectedIds = selection.selectedIds,
-            selectionMode = selection.selectionMode
+            selectionMode = selection.selectionMode,
+            newChapterTitles = rows.count { it.media.newChapterCount > 0 }
         )
     }.stateIn(
         scope = viewModelScope,

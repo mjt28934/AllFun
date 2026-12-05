@@ -58,6 +58,17 @@ class DownloadStorage(private val context: Context) {
     }
 
     /**
+     * The last path segment of a file URI, used to find a document's siblings by name.
+     * Documents have a `name`, but a `file://` URI that no longer exists cannot be wrapped
+     * in one, and a sibling lookup still needs to know what to look for.
+     */
+    fun fileName(uri: Uri): String? = when (uri.scheme) {
+        "file" -> uri.path?.let { File(it).name }?.takeIf { it.isNotBlank() }
+        else -> doc(uri)?.name?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+    }
+
+    /**
      * Resolves the current destination. A persisted grant is checked every time, because
      * the user can revoke it from Android settings and the app must not keep writing.
      */
@@ -258,6 +269,57 @@ class DownloadStorage(private val context: Context) {
     fun openOutput(uri: Uri) =
         resolver.openOutputStream(uri, "wt")
             ?: throw IOException("The downloads folder refused a file.")
+
+    /**
+     * Opens [uri] for appending. `"wa"` is append rather than `"rwt"`, which would truncate
+     * the bytes a resumed download is meant to keep.
+     */
+    fun openAppend(uri: Uri): java.io.OutputStream =
+        resolver.openOutputStream(uri, "wa")
+            ?: throw IOException("The downloads folder refused a file.")
+
+    /**
+     * A partially downloaded video, written beside its final name and renamed when complete.
+     *
+     * It deliberately does not end in `.part`: that suffix is how the storage report finds
+     * files abandoned by a failed transfer, and a paused download is not abandoned. Deleting
+     * a user's half-finished film on a cleanup pass would defeat the point of resuming it.
+     */
+    fun createPartial(dir: Uri, name: String, mime: String): Uri? =
+        createFile(dir, partialName(name), mime)
+
+    /**
+     * The partial file for [name], from a folder listing. Returns it whether or not it still
+     * has bytes, because a zero-byte partial is merely the first attempt's starting point.
+     */
+    fun partialIn(listing: List<Sibling>, name: String): Sibling? =
+        listing.firstOrNull { it.name == partialName(name) }
+
+    fun sizeOf(uri: Uri?): Long = if (uri == null) 0L else size(uri)
+
+    /**
+     * Renames a finished partial to [name]. The rename is attempted first, then a copy, for
+     * the same provider reasons as [writeStaged]: some picked folders refuse to rename.
+     */
+    fun finishPartial(partial: Uri, dir: Uri, name: String, mime: String): Uri? {
+        if (partial.scheme == "file") {
+            val from = partial.path?.let(::File) ?: return null
+            val to = dir.path?.let { File(it, name) } ?: return null
+            if (to.exists()) to.delete()
+            if (from.renameTo(to)) return Uri.fromFile(to)
+            from.copyTo(to, overwrite = true)
+            from.delete()
+            return Uri.fromFile(to)
+        }
+        val staged = documentFor(partial)
+        if (runCatching { staged?.renameTo(name) }.getOrNull() == true) {
+            return staged?.uri ?: child(dir, name)
+        }
+        val target = createFile(dir, name, mime) ?: return null
+        copy(partial, target)
+        delete(partial)
+        return target
+    }
 
     fun readText(uri: Uri): String? = runCatching {
         resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
@@ -500,6 +562,14 @@ class DownloadStorage(private val context: Context) {
 
     companion object {
         private const val PART_SUFFIX = ".part"
+
+        /**
+         * Suffix for a resumable single-file download. Distinct from [PART_SUFFIX] so the
+         * storage report does not treat a paused film as garbage and delete it.
+         */
+        const val PARTIAL_SUFFIX = ".part-download"
+
+        fun partialName(name: String): String = name + PARTIAL_SUFFIX
 
         /** Marker that keeps a downloads folder out of the device gallery. */
         const val NO_MEDIA_FILE = ".nomedia"

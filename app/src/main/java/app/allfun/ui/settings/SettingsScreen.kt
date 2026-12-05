@@ -653,6 +653,29 @@ private fun SettingsPageContent(
                             color = AllFun.colors.textSecondary
                         )
                     }
+                    SettingsSection("New chapters") {
+                        SwitchRow(
+                            title = "Check for new chapters",
+                            subtitle = "Asks each title's provider twice a day and marks new " +
+                                "chapters on the shelf",
+                            checked = settings.autoCheckLibrary,
+                            onChange = vm::setAutoCheckLibrary
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SwitchRow(
+                            title = "Notify me about new chapters",
+                            subtitle = "One notification per check, not one per title",
+                            checked = settings.notifyLibraryUpdates,
+                            onChange = vm::setNotifyLibraryUpdates
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Checks never change the chapters you have saved or your " +
+                                "place in one. Opening a title clears its badge.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AllFun.colors.textSecondary
+                        )
+                    }
                     SettingsSection("Search") {
                         SwitchRow(
                             title = "Remember recent searches",

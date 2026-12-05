@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -37,12 +38,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.ViewCarousel
@@ -98,13 +102,19 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.data.AppContainer
+import app.allfun.data.db.EpisodeEntity
+import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.net.UserError
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.ReaderMode
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.Settings
+import app.allfun.ui.components.AllFunButton
+import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
+import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.ChapterPickerDialog
 import app.allfun.ui.components.ImmersiveMode
 import app.allfun.ui.components.Overline
@@ -139,7 +149,17 @@ fun MangaReaderScreen(
     var chrome by rememberSaveable { mutableStateOf(true) }
     var showChapters by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showMarks by rememberSaveable { mutableStateOf(false) }
+    var markNote by rememberSaveable { mutableStateOf("") }
+    var showAddMark by rememberSaveable { mutableStateOf(false) }
     var seekRequest by remember { mutableStateOf<Int?>(null) }
+
+    // A title can carry its own reading mode, page fit and page order; anything it does not
+    // override falls back to the app setting, so a fresh title changes nothing by opening.
+    val titleSettings = settings.readerPreferences[mediaId]
+    val readerMode = titleSettings?.mode ?: settings.readerMode
+    val mangaFit = titleSettings?.fit ?: settings.mangaFit
+    val readingDirection = titleSettings?.direction ?: settings.readingDirection
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
     LaunchedEffect(state.currentEpisode?.id) { seekRequest = null }
@@ -175,7 +195,7 @@ fun MangaReaderScreen(
             .focusable()
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                val forward = if (settings.readingDirection == ReadingDirection.RTL) -1 else 1
+                val forward = if (readingDirection == ReadingDirection.RTL) -1 else 1
                 when (event.key) {
                     Key.VolumeUp -> { turnPage(-forward); true }
                     Key.VolumeDown -> { turnPage(forward); true }
@@ -196,11 +216,11 @@ fun MangaReaderScreen(
             )
 
             state.pages.isNotEmpty() -> key(state.currentEpisode?.id) {
-                if (settings.readerMode == ReaderMode.VERTICAL) {
+                if (readerMode == ReaderMode.VERTICAL) {
                     VerticalPages(
                         pages = state.pages,
                         startPage = state.page,
-                        fit = settings.mangaFit,
+                        fit = mangaFit,
                         seekRequest = seekRequest,
                         onSeekHandled = { seekRequest = null },
                         onPageChanged = vm::onPageChanged,
@@ -218,7 +238,7 @@ fun MangaReaderScreen(
                     PagedPages(
                         pages = state.pages,
                         startPage = state.page,
-                        rtl = settings.readingDirection == ReadingDirection.RTL,
+                        rtl = readingDirection == ReadingDirection.RTL,
                         seekRequest = seekRequest,
                         onSeekHandled = { seekRequest = null },
                         onPageChanged = vm::onPageChanged,
@@ -265,6 +285,7 @@ fun MangaReaderScreen(
                 chapterTitle = state.currentEpisode?.title.orEmpty(),
                 onBack = onBack,
                 onOpenChapters = { showChapters = true },
+                onOpenMarks = { showMarks = true },
                 onOpenSettings = { showSettings = true }
             )
         }
@@ -300,20 +321,72 @@ fun MangaReaderScreen(
 
     if (showSettings) {
         MangaReaderSettingsSheet(
-            mode = settings.readerMode,
-            fit = settings.mangaFit,
-            direction = settings.readingDirection,
+            mode = readerMode,
+            fit = mangaFit,
+            direction = readingDirection,
+            followsApp = titleSettings == null,
+            // Changing anything here is a decision about this title, so it is saved for this
+            // title. The app-wide defaults stay whatever Settings says they are.
             onSetMode = { mode ->
-                scope.launch { container.settings.setReaderMode(mode) }
+                scope.launch { container.settings.setReaderPreference(mediaId, mode = mode) }
             },
             onSetFit = { fit ->
-                scope.launch { container.settings.setMangaFit(fit) }
+                scope.launch { container.settings.setReaderPreference(mediaId, fit = fit) }
             },
             onSetDirection = { dir ->
-                scope.launch { container.settings.setReadingDirection(dir) }
+                scope.launch { container.settings.setReaderPreference(mediaId, direction = dir) }
+            },
+            onUseAppSettings = {
+                scope.launch { container.settings.clearReaderPreference(mediaId) }
+                showSettings = false
             },
             onDismiss = { showSettings = false }
         )
+    }
+
+    if (showMarks) {
+        BookmarksSheet(
+            marks = state.marks,
+            chapters = state.episodes,
+            onOpen = { mark ->
+                vm.openMark(mark)
+                showMarks = false
+            },
+            onDelete = vm::deleteMark,
+            onAdd = {
+                markNote = ""
+                showAddMark = true
+            },
+            onDismiss = { showMarks = false }
+        )
+    }
+
+    if (showAddMark) {
+        AllFunDialog(
+            title = "Add bookmark",
+            confirmLabel = "Save",
+            onConfirm = {
+                vm.saveMark(markNote)
+                showAddMark = false
+            },
+            onDismiss = { showAddMark = false }
+        ) {
+            // Unlike a novel there is no selectable text over a page image, so the page
+            // itself is the anchor and the note is the content to search later.
+            Text(
+                text = "Page ${state.page + 1} of ${state.pages.size.coerceAtLeast(1)}",
+                color = AllFun.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            Spacer(Modifier.height(10.dp))
+            AllFunTextField(
+                value = markNote,
+                onValueChange = { markNote = it },
+                label = "Note (optional)",
+                singleLine = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 
     DisposableEffect(Unit) {
@@ -327,6 +400,7 @@ private fun MangaTopChrome(
     chapterTitle: String,
     onBack: () -> Unit,
     onOpenChapters: () -> Unit,
+    onOpenMarks: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     // Opaque, not 95%: at 95% the page showed faintly through the bar, so the controls
@@ -364,6 +438,13 @@ private fun MangaTopChrome(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                }
+                IconButton(onClick = onOpenMarks) {
+                    Icon(
+                        Icons.Outlined.Bookmarks,
+                        contentDescription = "Bookmarks and notes",
+                        tint = AllFun.colors.textPrimary
+                    )
                 }
                 IconButton(onClick = onOpenSettings) {
                     Icon(
@@ -480,12 +561,28 @@ private fun MangaReaderSettingsSheet(
     mode: ReaderMode,
     fit: MangaFit,
     direction: ReadingDirection,
+    /** True when this title follows the app setting rather than its own saved choices. */
+    followsApp: Boolean,
     onSetMode: (ReaderMode) -> Unit,
     onSetFit: (MangaFit) -> Unit,
     onSetDirection: (ReadingDirection) -> Unit,
+    onUseAppSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     AllFunSheet(title = "Reader settings", onDismiss = onDismiss) {
+        // Saying which titles keep their own settings is the whole point of the sheet, so
+        // the state is a line of prose, not something inferred from the chip colours.
+        Text(
+            text = if (followsApp) {
+                "Changes here apply to this title only. It does not have its own settings yet, " +
+                    "so it follows the app defaults."
+            } else {
+                "This title has its own settings. Other titles are unaffected."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = AllFun.colors.textSecondary
+        )
+        Spacer(Modifier.height(16.dp))
         Overline("Reading mode")
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -535,6 +632,85 @@ private fun MangaReaderSettingsSheet(
                 selected = direction == ReadingDirection.RTL,
                 onClick = { onSetDirection(ReadingDirection.RTL) }
             )
+        }
+        if (!followsApp) {
+            Spacer(Modifier.height(20.dp))
+            HorizontalDivider(color = AllFun.colors.hairline)
+            Spacer(Modifier.height(12.dp))
+            AllFunButton(
+                text = "Use app settings for this title",
+                onClick = onUseAppSettings,
+                variant = AllFunButtonVariant.TEXT,
+                fullWidth = true
+            )
+        }
+    }
+}
+
+/**
+ * Bookmarks for a manga. A page image has no selectable text, so an entry is a chapter, a
+ * page and an optional note rather than a quote. The list is ordered by when it was saved,
+ * and tapping one returns to the exact page it was made on.
+ */
+@Composable
+private fun BookmarksSheet(
+    marks: List<ReadingMarkEntity>,
+    chapters: List<EpisodeEntity>,
+    onOpen: (ReadingMarkEntity) -> Unit,
+    onDelete: (String) -> Unit,
+    onAdd: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AllFunSheet(title = "Bookmarks & notes", onDismiss = onDismiss) {
+        AllFunButton(
+            text = "Bookmark this page",
+            onClick = onAdd,
+            variant = AllFunButtonVariant.SECONDARY,
+            fullWidth = true
+        )
+        Spacer(Modifier.height(12.dp))
+        if (marks.isEmpty()) {
+            Text(
+                text = "No bookmarks yet. A bookmark remembers the page you were on, and a " +
+                    "note makes it findable later.",
+                color = AllFun.colors.textSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            return@AllFunSheet
+        }
+        Column(
+            modifier = Modifier
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
+            marks.forEach { mark ->
+                val chapter = chapters.firstOrNull { it.id == mark.episodeId }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(onClickLabel = "Open bookmark") { onOpen(mark) }
+                            .padding(vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = chapter?.title?.takeIf(String::isNotBlank) ?: "Saved page",
+                            color = AllFun.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = mark.note?.takeIf(String::isNotBlank)
+                                ?: "Page ${mark.position / 10}%",
+                            color = AllFun.colors.textSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(onClick = { onDelete(mark.id) }) { Text("Delete") }
+                }
+                HorizontalDivider(color = AllFun.colors.hairline)
+            }
         }
     }
 }

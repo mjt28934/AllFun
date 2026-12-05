@@ -140,4 +140,89 @@ class StorageInspectorTest {
         assertEquals(1, report.orphanFiles)
         assertNull(StorageInspector.ownedPath(root, stored))
     }
+
+    // ---- Resumable films ---------------------------------------------------------------
+
+    private fun filmRow(
+        key: String,
+        status: DownloadStatus,
+        path: String?
+    ) = DownloadEntity(
+        key = key,
+        mediaId = "m1",
+        unitId = key,
+        kind = MediaKind.MOVIE,
+        mediaTitle = "Title",
+        unitTitle = key,
+        status = status,
+        path = path
+    )
+
+    @Test
+    fun aPausedFilmsFragmentIsNotAnOrphan() {
+        val root = temp.newFolder("downloads")
+        val folder = File(root, "Movies/Title").apply { mkdirs() }
+        val final = File(folder, "Film.mp4")
+        val fragment = File(folder, DownloadStorage.partialName("Film.mp4"))
+            .apply { writeBytes(ByteArray(40)) }
+
+        val orphans = StorageInspector.orphanFiles(
+            root,
+            listOf(filmRow("film", DownloadStatus.QUEUED, final.path))
+        )
+
+        // A cleanup pass must not throw away the progress a resume depends on.
+        assertEquals(emptyList<File>(), orphans)
+        assertTrue(fragment.exists())
+    }
+
+    @Test
+    fun aPausedFilmsFragmentCountsTowardWhatTheFolderHolds() {
+        val root = temp.newFolder("downloads")
+        val folder = File(root, "Movies/Title").apply { mkdirs() }
+        val final = File(folder, "Film.mp4")
+        File(folder, DownloadStorage.partialName("Film.mp4")).writeBytes(ByteArray(40))
+
+        val report = StorageInspector.inspect(
+            root,
+            listOf(filmRow("film", DownloadStatus.QUEUED, final.path))
+        )
+
+        assertEquals(40L, report.entries.single().bytes)
+        assertEquals(1, report.entries.single().files)
+        assertEquals(0, report.orphanFiles)
+        assertEquals(40L, report.partialBytes)
+    }
+
+    @Test
+    fun aCompletedFilmsFragmentIsGarbage() {
+        val root = temp.newFolder("downloads")
+        val folder = File(root, "Movies/Title").apply { mkdirs() }
+        val final = File(folder, "Film.mp4").apply { writeBytes(ByteArray(100)) }
+        // The rename failed halfway in an earlier build and left the fragment behind.
+        File(folder, DownloadStorage.partialName("Film.mp4")).writeBytes(ByteArray(40))
+
+        val orphans = StorageInspector.orphanFiles(
+            root,
+            listOf(filmRow("film", DownloadStatus.COMPLETED, final.path))
+        )
+
+        assertEquals(1, orphans.size)
+        assertEquals(DownloadStorage.partialName("Film.mp4"), orphans.single().name)
+    }
+
+    @Test
+    fun aChapterFolderDoesNotClaimAFilmFragment() {
+        // Page downloads never write a fragment, so a similarly named file in a chapter
+        // folder is genuinely unowned.
+        val root = temp.newFolder("downloads")
+        val chapter = File(root, "Manga/Title/Ch1").apply { mkdirs() }
+        val page = File(chapter, "1.jpg").apply { writeBytes(ByteArray(10)) }
+        val stray = File(chapter, DownloadStorage.partialName("1.jpg"))
+            .apply { writeBytes(ByteArray(4)) }
+
+        val orphans = StorageInspector.orphanFiles(root, listOf(row("ch1", path = page.path)))
+
+        assertEquals(listOf(stray.canonicalFile), orphans.map { it.canonicalFile })
+    }
 }

@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CollectionEntity::class,
         CollectionMediaEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -151,6 +151,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v9 remembers what the library check found: how many chapters are new for a title
+         * and when it was last asked. Both default to "nothing new", so an upgraded library
+         * does not gain a badge it never earned, and the first check reads every title.
+         */
+        internal val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE media ADD COLUMN newChapterCount INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE media ADD COLUMN lastCheckedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Every step in order; tests walk the whole chain from v1. */
         internal fun migrations(): List<Migration> = listOf(
             MIGRATION_1_2,
@@ -159,7 +171,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
-            MIGRATION_7_8
+            MIGRATION_7_8,
+            MIGRATION_8_9
         )
 
         fun build(context: Context): AppDatabase =
@@ -171,7 +184,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9
                 )
                 .build()
     }

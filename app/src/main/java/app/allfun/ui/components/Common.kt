@@ -59,6 +59,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.MediaKind
 import app.allfun.ui.countLabel
+import app.allfun.ui.newChapterLabel
 import app.allfun.ui.percentLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
@@ -243,6 +244,23 @@ fun MediaCard(
                 title = media.title,
                 modifier = Modifier.fillMaxSize()
             )
+            if (media.newChapterCount > 0) {
+                // TopStart is the one corner the format badge and favourite heart leave
+                // free, and it is the corner a poster is scanned from first.
+                Text(
+                    text = newChapterLabel(media.newChapterCount),
+                    style = AllFunType.mono,
+                    fontSize = 10.sp,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(radii.badge))
+                        .background(colors.accent)
+                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+            }
             if (media.favorite) {
                 Icon(
                     imageVector = Icons.Filled.Favorite,
@@ -422,6 +440,18 @@ fun MediaListRow(
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = downloadLabel,
+                    style = AllFunType.mono,
+                    color = colors.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (media.newChapterCount > 0) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${newChapterLabel(media.newChapterCount)} new " +
+                        if (media.newChapterCount == 1) media.unitLabel.lowercase()
+                        else "${media.unitLabel.lowercase()}s",
                     style = AllFunType.mono,
                     color = colors.accent,
                     maxLines = 1,

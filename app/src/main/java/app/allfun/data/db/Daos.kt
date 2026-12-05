@@ -73,6 +73,27 @@ interface MediaDao {
     @Query("SELECT * FROM media WHERE inLibrary = 1 ORDER BY updatedAt DESC")
     fun observeLibrary(): Flow<List<MediaEntity>>
 
+    /**
+     * One snapshot of the shelf for the background check. Ordered by when each title was
+     * last checked, so a capped run rotates through the whole library instead of asking the
+     * same first fifty every time.
+     */
+    @Query("SELECT * FROM media WHERE inLibrary = 1 ORDER BY lastCheckedAt, addedAt")
+    suspend fun libraryForUpdate(): List<MediaEntity>
+
+    @Query("UPDATE media SET newChapterCount = :count WHERE id = :id")
+    suspend fun setNewChapterCount(id: String, count: Int)
+
+    @Query("UPDATE media SET lastCheckedAt = :now WHERE id = :id")
+    suspend fun setLastCheckedAt(id: String, now: Long)
+
+    /** Moves a title to the top of "Recently updated" once it really gained chapters. */
+    @Query("UPDATE media SET updatedAt = :now WHERE id = :id")
+    suspend fun touchUpdated(id: String, now: Long)
+
+    @Query("SELECT * FROM media WHERE inLibrary = 1 AND newChapterCount > 0 ORDER BY updatedAt DESC")
+    fun observeNewChapters(): Flow<List<MediaEntity>>
+
     @Query(
         """
         SELECT m.*, p.episodeId AS progressEpisodeId, p.position AS progressPosition,

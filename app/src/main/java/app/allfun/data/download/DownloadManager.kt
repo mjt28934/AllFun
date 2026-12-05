@@ -1026,54 +1026,52 @@ class DownloadManager(
             )
         }
         val name = DownloadStorage.safeName(row.unitTitle) + extensionFor(stream.url, "mp4")
-        val target = storage.createFile(directory, name, "video/*")
+        val partial = storage.partialIn(storage.listing(directory), name)
+        var onDisk = partial?.size ?: 0L
+        val partialUri = partial?.url?.let { storage.parse(it) }
+            ?: storage.createPartial(directory, name, "video/*")
             ?: throw IOException("The film could not be created in the downloads folder.")
         var written = 0L
         retryTransfer {
-            val request = okhttp3.Request.Builder()
+            // Everything already written by an earlier attempt is kept: the retry asks the
+            // server for the rest of it rather than starting a 900 MB film over.
+            onDisk = storage.sizeOf(partialUri)
+            val builder = okhttp3.Request.Builder()
                 .url(stream.url)
                 .apply { stream.headers.forEach { (key, value) -> header(key, value) } }
-                .build()
-            val call = http.client.newCall(request)
+            if (onDisk > 0L) builder.header("Range", "bytes=$onDisk-")
+            val call = http.client.newCall(builder.build())
             // stopRuns() cancels this call, so a pause does not wait for the next read.
             activeCalls[row.key] = call
             try {
                 withContext(Dispatchers.IO) {
                     call.execute().use { response ->
-                        if (!response.isSuccessful) {
-                            throw IOException("HTTP ${response.code} while downloading this file")
-                        }
-                        val body = response.body
-                        val total = body.contentLength()
-                        val input = body.byteStream()
-                        storage.openOutput(target).use { output ->
-                            val buffer = ByteArray(256 * 1024)
-                            var count = 0L
-                            var lastPercent = -2
-                            var lastPublishAt = 0L
-                            while (true) {
-                                val read = input.read(buffer)
-                                if (read < 0) break
-                                output.write(buffer, 0, read)
-                                count += read
-                                val percent =
-                                    if (total > 0) ((count * 100) / total).toInt() else -1
-                                val now = System.currentTimeMillis()
-                                // A database write per 64 KB was itself slowing the file
-                                // down; report when the percentage moves, or twice a second
-                                // when the server sent no length.
-                                val due = if (percent >= 0) {
-                                    percent != lastPercent
-                                } else {
-                                    now - lastPublishAt >= PROGRESS_INTERVAL_MS
-                                }
-                                if (due) {
-                                    publish(row, token, percent, 100, count, target.toString(), total)
-                                    lastPercent = percent
-                                    lastPublishAt = now
-                                }
+                        val plan = DownloadResume.plan(
+                            alreadyOnDisk = onDisk,
+                            status = response.code,
+                            contentLength = response.body.contentLength(),
+                            ranged = onDisk > 0L
+                        )
+                        when (plan) {
+                            is DownloadResume.AlreadyComplete -> {
+                                written = onDisk
+                                return@use
                             }
-                            written = count
+                            is DownloadResume.Restart -> {
+                                // A server that ignores Range sends the whole file. The
+                                // partial copy is truncated in place rather than deleted:
+                                // a picked folder's document URI stops working once deleted.
+                                onDisk = 0L
+                                if (!response.isSuccessful) {
+                                    throw IOException("HTTP ${response.code} while downloading this file")
+                                }
+                                written = transfer(response, partialUri, 0L, plan.total, row, token)
+                            }
+                            is DownloadResume.Continue -> {
+                                written = transfer(
+                                    response, partialUri, plan.offset, plan.total, row, token
+                                ) + plan.offset
+                            }
                         }
                     }
                 }
@@ -1082,8 +1080,55 @@ class DownloadManager(
             }
         }
         if (written <= 0) throw IOException("The downloaded file is empty")
+        val target = storage.finishPartial(partialUri, directory, name, "video/*")
+            ?: throw IOException("The film could not be moved into the downloads folder.")
         saveSubtitle(stream, directory, name)
         complete(row, token, target.toString(), written)
+    }
+
+    /**
+     * Copies [response]'s body into [target], appending after [offset]. Progress is reported
+     * against the whole file, so a resume starts at 60% rather than falling back to 0.
+     *
+     * @return the bytes this response contributed.
+     */
+    private suspend fun transfer(
+        response: Response,
+        target: Uri,
+        offset: Long,
+        total: Long,
+        row: DownloadEntity,
+        token: Long
+    ): Long {
+        val input = response.body.byteStream()
+        var count = offset
+        var lastPercent = if (total > 0L) ((offset * 100) / total).toInt() else -2
+        var lastPublishAt = 0L
+        val output = if (offset > 0L) storage.openAppend(target) else storage.openOutput(target)
+        output.use {
+            val buffer = ByteArray(256 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                it.write(buffer, 0, read)
+                count += read
+                val percent = if (total > 0L) ((count * 100) / total).toInt() else -1
+                val now = System.currentTimeMillis()
+                // A database write per 64 KB was itself slowing the file down; report when
+                // the percentage moves, or twice a second when the server sent no length.
+                val due = if (percent >= 0) {
+                    percent != lastPercent
+                } else {
+                    now - lastPublishAt >= PROGRESS_INTERVAL_MS
+                }
+                if (due) {
+                    publish(row, token, percent, 100, count, target.toString(), total)
+                    lastPercent = percent
+                    lastPublishAt = now
+                }
+            }
+        }
+        return count - offset
     }
 
     /** The folder new rows go into; a revoked grant fails the row instead of scattering files. */
@@ -1305,11 +1350,21 @@ class DownloadManager(
         }
     }
 
+    /** Oneshot cleanup of this row, including any resumable video fragments beside it. */
     private fun deleteFiles(row: DownloadEntity) {
         // A row's path comes from the database, which is not a trust boundary. The storage
         // layer only deletes inside app storage or a folder this app still holds a grant
         // for, so a corrupted/imported path cannot become an arbitrary file delete.
-        storage.delete(storage.parse(row.path))
+        val path = storage.parse(row.path)
+        storage.delete(path)
+        // A resumable film keeps its bytes in a sibling fragment. "Clean orphaned files"
+        // treats that fragment as an orphan because the row points at the finished name,
+        // so removing the row must remove both or the bytes are stranded.
+        val film = path ?: return
+        if (!row.kind.isVideo) return
+        val parent = storage.parent(film) ?: return
+        val name = storage.fileName(film) ?: return
+        storage.child(parent, DownloadStorage.partialName(name))?.let(storage::delete)
     }
 
     private fun extensionFor(url: String, fallback: String): String {

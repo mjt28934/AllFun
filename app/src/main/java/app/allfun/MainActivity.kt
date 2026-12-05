@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.allfun.data.download.DownloadNavigation
+import app.allfun.data.update.LibraryUpdateNavigation
 import app.allfun.ui.AllFunRoot
 
 class MainActivity : ComponentActivity() {
@@ -40,6 +41,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun readDownloadIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_UPDATES, false) == true) {
+            LibraryUpdateNavigation.open()
+            intent.removeExtra(EXTRA_OPEN_UPDATES)
+        }
         val mediaId = intent?.getStringExtra(EXTRA_MEDIA_ID)?.takeIf { it.isNotBlank() }
             ?: return
         DownloadNavigation.open(mediaId)
@@ -51,5 +56,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** Set by a finished-download notification; read here to open that title. */
         const val EXTRA_MEDIA_ID = "app.allfun.extra.MEDIA_ID"
+
+        /** Set by a new-chapters notification; read here to open the Library updates page. */
+        const val EXTRA_OPEN_UPDATES = "app.allfun.extra.OPEN_UPDATES"
     }
 }

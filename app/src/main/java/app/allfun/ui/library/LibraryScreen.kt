@@ -75,7 +75,8 @@ fun LibraryScreen(
     container: AppContainer,
     onOpenMedia: (String) -> Unit,
     onBrowse: () -> Unit,
-    onOpenActivity: () -> Unit = {}
+    onOpenActivity: () -> Unit = {},
+    onOpenUpdates: () -> Unit = {}
 ) {
     val vm = rememberViewModel { LibraryViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -103,6 +104,24 @@ fun LibraryScreen(
                 append(" · ${state.sort.label}")
             },
             actions = {
+                if (state.newChapterTitles > 0) {
+                    TopBarAction(
+                        icon = Icons.Outlined.NewReleases,
+                        contentDescription = if (state.newChapterTitles == 1) {
+                            "1 title has new chapters"
+                        } else {
+                            "${state.newChapterTitles} titles have new chapters"
+                        },
+                        onClick = onOpenUpdates,
+                        tint = AllFun.colors.accent
+                    )
+                } else {
+                    TopBarAction(
+                        icon = Icons.Outlined.NewReleases,
+                        contentDescription = "Library updates",
+                        onClick = onOpenUpdates
+                    )
+                }
                 TopBarAction(
                     icon = Icons.Outlined.History,
                     contentDescription = "Reading activity",

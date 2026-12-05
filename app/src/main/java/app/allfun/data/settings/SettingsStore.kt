@@ -161,11 +161,23 @@ data class Settings(
     val rememberSearchHistory: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val notifyUpdates: Boolean = true,
+    /**
+     * Check the shelf for new chapters in the background. On by default: a library that
+     * never tells you about new chapters is a list, not a library. Turning it off cancels
+     * the periodic job instead of leaving it to run and discard its result.
+     */
+    val autoCheckLibrary: Boolean = true,
+    val notifyLibraryUpdates: Boolean = true,
     /** Most recent global-search terms, newest first. */
     val searchHistory: List<String> = emptyList(),
     val repositories: List<RepositoryConfig> = emptyList(),
     /** Preferred provider per title: "CATEGORY|normalised title" -> source id. */
     val preferredSources: Map<String, String> = emptyMap(),
+    /**
+     * Reader overrides chosen inside one manga, keyed by media id. A title with no entry
+     * follows [readerMode], [mangaFit] and [readingDirection].
+     */
+    val readerPreferences: Map<String, ReaderPreferences.Entry> = emptyMap(),
     /** True while the user has paused the whole queue, like Komikku's pause action. */
     val downloadQueuePaused: Boolean = false,
     /** Set once the welcome tour has been completed or skipped. */
@@ -215,9 +227,12 @@ class SettingsStore(private val context: Context) {
         val rememberSearchHistory = booleanPreferencesKey("remember_search_history")
         val autoCheckUpdates = booleanPreferencesKey("auto_check_updates")
         val notifyUpdates = booleanPreferencesKey("notify_updates")
+        val autoCheckLibrary = booleanPreferencesKey("auto_check_library")
+        val notifyLibraryUpdates = booleanPreferencesKey("notify_library_updates")
         val searchHistory = stringPreferencesKey("search_history")
         val repositories = stringPreferencesKey("repositories")
         val preferredSources = stringPreferencesKey("preferred_sources")
+        val readerPreferences = stringPreferencesKey("reader_preferences")
         val downloadQueuePaused = booleanPreferencesKey("download_queue_paused")
         val onboardingDone = booleanPreferencesKey("onboarding_done")
         val launchAnimation = booleanPreferencesKey("launch_animation")
@@ -261,9 +276,12 @@ class SettingsStore(private val context: Context) {
                 rememberSearchHistory = prefs[Keys.rememberSearchHistory] ?: true,
                 autoCheckUpdates = prefs[Keys.autoCheckUpdates] ?: true,
                 notifyUpdates = prefs[Keys.notifyUpdates] ?: true,
+                autoCheckLibrary = prefs[Keys.autoCheckLibrary] ?: true,
+                notifyLibraryUpdates = prefs[Keys.notifyLibraryUpdates] ?: true,
                 searchHistory = parseSearchHistory(prefs[Keys.searchHistory]),
                 repositories = parseRepositories(prefs[Keys.repositories]),
                 preferredSources = parsePreferredSources(prefs[Keys.preferredSources]),
+                readerPreferences = ReaderPreferences.decode(prefs[Keys.readerPreferences]),
                 downloadQueuePaused = prefs[Keys.downloadQueuePaused] ?: false,
                 onboardingDone = prefs[Keys.onboardingDone] ?: false,
                 launchAnimation = prefs[Keys.launchAnimation] ?: true,
@@ -394,6 +412,14 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[Keys.notifyUpdates] = enabled }
     }
 
+    suspend fun setAutoCheckLibrary(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.autoCheckLibrary] = enabled }
+    }
+
+    suspend fun setNotifyLibraryUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.notifyLibraryUpdates] = enabled }
+    }
+
     /** Pausing the queue is persisted, so a restart does not silently resume downloads. */
     suspend fun setDownloadQueuePaused(paused: Boolean) {
         context.dataStore.edit { it[Keys.downloadQueuePaused] = paused }
@@ -470,6 +496,44 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    /**
+     * Stores how one title is read. Each call changes only the field it was given, so the
+     * reader's three chips can be used in any order without the last one wiping the rest.
+     * Passing null for a field drops that override and returns the title to the app setting.
+     */
+    suspend fun setReaderPreference(
+        mediaId: String,
+        mode: ReaderMode? = null,
+        fit: MangaFit? = null,
+        direction: ReadingDirection? = null
+    ) {
+        context.dataStore.edit { prefs ->
+            val current = ReaderPreferences.decode(prefs[Keys.readerPreferences]).toMutableMap()
+            val next = (current[mediaId] ?: ReaderPreferences.Entry()).copy(
+                mode = mode ?: current[mediaId]?.mode,
+                fit = fit ?: current[mediaId]?.fit,
+                direction = direction ?: current[mediaId]?.direction
+            )
+            if (next.isEmpty) current.remove(mediaId) else current[mediaId] = next
+            prefs[Keys.readerPreferences] = ReaderPreferences.encode(current)
+        }
+    }
+
+    /** Drops every per-title reader override, so each title follows the app settings. */
+    suspend fun clearReaderPreferences() {
+        context.dataStore.edit { it.remove(Keys.readerPreferences) }
+    }
+
+    /** Removes the overrides stored for one title, used when it leaves the library. */
+    suspend fun clearReaderPreference(mediaId: String) {
+        context.dataStore.edit { prefs ->
+            val current = ReaderPreferences.decode(prefs[Keys.readerPreferences]).toMutableMap()
+            if (current.remove(mediaId) != null) {
+                prefs[Keys.readerPreferences] = ReaderPreferences.encode(current)
+            }
+        }
+    }
+
     /** Writes every preference at once; used when restoring a backup. */
     suspend fun apply(settings: Settings) {
         context.dataStore.edit { prefs ->
@@ -503,6 +567,8 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.rememberSearchHistory] = settings.rememberSearchHistory
             prefs[Keys.autoCheckUpdates] = settings.autoCheckUpdates
             prefs[Keys.notifyUpdates] = settings.notifyUpdates
+            prefs[Keys.autoCheckLibrary] = settings.autoCheckLibrary
+            prefs[Keys.notifyLibraryUpdates] = settings.notifyLibraryUpdates
             prefs[Keys.downloadQueuePaused] = settings.downloadQueuePaused
             prefs[Keys.launchAnimation] = settings.launchAnimation
             prefs[Keys.wifiOnlyDownloads] = settings.wifiOnlyDownloads
@@ -511,6 +577,7 @@ class SettingsStore(private val context: Context) {
                 .distinctBy { repo -> "${repo.kind}:${repo.url}" }
                 .joinToString("\n") { repo -> "${repo.kind.name}|${repo.url}" }
             prefs[Keys.preferredSources] = encodePreferredSources(settings.preferredSources)
+            prefs[Keys.readerPreferences] = ReaderPreferences.encode(settings.readerPreferences)
         }
     }
 

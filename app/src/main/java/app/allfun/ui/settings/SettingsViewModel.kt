@@ -125,10 +125,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     // ---- Library ----------------------------------------------------------------------
 
     fun setLibraryView(view: LibraryView) = launchSettings { setLibraryView(view) }
-
     fun setLibraryGrid(grid: LibraryGrid) = launchSettings { setLibraryGrid(grid) }
 
     fun setLibrarySort(sort: LibrarySort) = launchSettings { setLibrarySort(sort) }
+
+    /**
+     * Toggling the check reschedules the periodic job immediately. Without this a user who
+     * turns it on would wait up to a day for the existing schedule, or worse, keep a job
+     * running after turning it off.
+     */
+    fun setAutoCheckLibrary(enabled: Boolean) = viewModelScope.launch {
+        container.settings.setAutoCheckLibrary(enabled)
+        app.allfun.data.update.LibraryUpdateScheduler.sync(container.appContext, enabled)
+    }
+
+    fun setNotifyLibraryUpdates(enabled: Boolean) =
+        launchSettings { setNotifyLibraryUpdates(enabled) }
 
     // ---- Playback ---------------------------------------------------------------------
 
