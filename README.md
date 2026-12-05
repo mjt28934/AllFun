@@ -115,7 +115,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | Release (R8) runtime | All paths above re-verified on a signed release build |
 | In-app updates | GitHub Releases API → cached release → parallel ranged download with single-stream fallback → cached APK reuse after SHA-256 verification → package + signer verification → `PackageInstaller` confirmation |
 | Previous release | [v0.17.1](https://github.com/mjt28934/AllFun/releases/tag/v0.17.1) - `AllFun-0.17.1-release.apk`, 62,459,546 bytes, SHA-256 `624999628916492fec08aed1c48706324ff4ac53ce0e1dd966704c11cfc79eb8` |
-| Current release | [v0.17.3](https://github.com/mjt28934/AllFun/releases/tag/v0.17.3) - `AllFun-0.17.3-release.apk`, size and SHA-256 published on the release page |
+| Current release | [v0.17.3](https://github.com/mjt28934/AllFun/releases/tag/v0.17.3) - `AllFun-0.17.3-release.apk`, 62,475,930 bytes, SHA-256 `d666dfa715d642cfb42b3f011a5a41661d5ce0e653e47beb97a44b38acf7920e` |
 | Version | `0.17.3` (versionCode 1703) |
 | Min SDK | 26 (Android 8.0) |
 | Target SDK | 35 |
