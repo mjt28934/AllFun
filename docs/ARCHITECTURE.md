@@ -466,6 +466,27 @@ character class and hide almost every title.
 
 Both round-trip through settings and backups. A backup without rules keeps the device's own.
 
+## Manga reader pipeline
+
+Opening a chapter is three separate steps, and each one can fail on its own:
+
+1. **Page list.** `SourceHub.chapterPages` answers from `PageListCache` when the chapter
+   was opened recently, then from `SingleFlight` so the reader and a download of the same
+   chapter share one provider call. Only a non-empty result is stored: an empty list is a
+   real answer, and caching it would make a chapter that failed once stay broken. The
+   cache is an access-ordered map bounded to 64 chapters and expires entries after 15
+   minutes.
+2. **Images.** Coil loads each page. `MangaPage` gives every page its own retry; a bumped
+   request parameter is what makes Coil re-issue the request instead of treating the model
+   as unchanged. One host timing out therefore costs one page, not the chapter.
+3. **Next chapter.** With `readerPreloadNextChapter` on, arriving within two pages of the
+   end warms the next chapter's page list into the same cache. Entering the next chapter
+   then skips the provider round trip. Downloaded chapters are skipped, since they read
+   from disk. The rule lives in `ChapterPreload` so it is covered by a unit test.
+
+The share of the wait that matters is the provider round trip, which is why the cache and
+the prefetch exist; the images themselves are bounded by Coil's own queue.
+
 ## CBZ / ZIP comics
 
 The same shape as the EPUB path, deliberately: `ComicImporter.importUri` copies the picked
@@ -542,6 +563,8 @@ buffer percentage, peers and speed; only `onReady` hands the pseudo-URL to the p
 ## Threading
 
 - Room and OkHttp are called on `Dispatchers.IO` (repositories/importers are `suspend`).
+- A source's blocking provider calls hop to IO inside the source itself
+  (`KomikkuMediaSource.pages`), so the reader's `viewModelScope` never runs them on Main.
 - ViewModels own `viewModelScope`; process-lifetime writes use `AppContainer.appScope`.
 - Compose reads Room via `Flow` + `stateIn(WhileSubscribed(5s))`.
 

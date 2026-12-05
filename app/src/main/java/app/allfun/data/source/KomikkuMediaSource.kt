@@ -21,6 +21,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Adapts a loaded Tachiyomi/Komikku extension source to AllFun's [MediaSource] contract.
@@ -161,25 +163,32 @@ class KomikkuMediaSource(
         }
     }
 
-    override suspend fun pages(key: String, unitId: String): List<String> {
-        val mediaId = Ids.media(id, key)
-        val episode = episodeDao.bySourceUnit(mediaId, unitId)
-        val chapter = SChapter.create().apply {
-            url = unitId
-            name = episode?.title.orEmpty()
-            memo = parseMemo(episode?.memo)
+    /**
+     * The extension API is blocking, so it runs on IO and never on the caller's thread.
+     * The reader calls this from `viewModelScope`, which is the main dispatcher: without
+     * this hop, opening a chapter did the site request and the scraping on the UI thread
+     * and froze the screen until the provider answered.
+     */
+    override suspend fun pages(key: String, unitId: String): List<String> =
+        withContext(Dispatchers.IO) {
+            val mediaId = Ids.media(id, key)
+            val episode = episodeDao.bySourceUnit(mediaId, unitId)
+            val chapter = SChapter.create().apply {
+                url = unitId
+                name = episode?.title.orEmpty()
+                memo = parseMemo(episode?.memo)
+            }
+            val pages = source.getPageList(chapter)
+            val http = source as? HttpSource
+            pages.mapNotNull { page ->
+                val raw = page.imageUrl?.takeIf { it.isNotBlank() }
+                    ?: http?.getImageUrl(page)?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val resolved = absolute(raw) ?: return@mapNotNull null
+                registerHeaders(resolved)
+                resolved
+            }
         }
-        val pages = source.getPageList(chapter)
-        val http = source as? HttpSource
-        return pages.mapNotNull { page ->
-            val raw = page.imageUrl?.takeIf { it.isNotBlank() }
-                ?: http?.getImageUrl(page)?.takeIf { it.isNotBlank() }
-                ?: return@mapNotNull null
-            val resolved = absolute(raw) ?: return@mapNotNull null
-            registerHeaders(resolved)
-            resolved
-        }
-    }
 
     private fun SManga.toStub(): MediaStub {
         val cover = absolute(thumbnail_url)

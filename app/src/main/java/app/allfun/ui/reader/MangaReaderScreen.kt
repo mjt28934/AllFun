@@ -70,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -841,16 +842,14 @@ private fun VerticalPages(
             }
     ) {
         items(pages.size) { index ->
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(pages[index]).build(),
-                contentDescription = "Page ${index + 1}",
+            MangaPage(
+                url = pages[index],
+                index = index,
+                modifier = Modifier.fillMaxWidth(),
                 contentScale = when (fit) {
                     MangaFit.WIDTH -> ContentScale.FillWidth
                     MangaFit.HEIGHT, MangaFit.WHOLE_PAGE -> ContentScale.Fit
-                },
-                modifier = Modifier.fillMaxWidth(),
-                loading = { MangaPagePlaceholder(index + 1) },
-                error = { MangaPagePlaceholder(index + 1) }
+                }
             )
         }
         item(key = "chapter-end") {
@@ -1073,13 +1072,11 @@ private fun PagedPages(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current).data(pages[index]).build(),
-                    contentDescription = "Page ${index + 1}",
-                    contentScale = ContentScale.Fit,
+                MangaPage(
+                    url = pages[index],
+                    index = index,
                     modifier = Modifier.fillMaxSize(),
-                    loading = { MangaPagePlaceholder(index + 1) },
-                    error = { MangaPagePlaceholder(index + 1) }
+                    contentScale = ContentScale.Fit
                 )
             }
         }
@@ -1099,6 +1096,40 @@ private fun PagedPages(
             )
         }
     }
+}
+
+/**
+ * One manga page, with a per-page retry.
+ *
+ * Both reading modes render pages the same way, so they share this composable. The retry
+ * count is part of the request's parameters, which Coil compares when deciding whether a
+ * new model needs a new request; without it, asking for the same URL again would be
+ * treated as "no change" and the failed result would stay.
+ */
+@Composable
+private fun MangaPage(
+    url: String,
+    index: Int,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale
+) {
+    var attempt by remember(url) { mutableIntStateOf(0) }
+    SubcomposeAsyncImage(
+        model = ImageRequest.Builder(LocalContext.current)
+            .data(url)
+            // Only retries carry a parameter. The first load must keep the plain cache
+            // key, or a page would be cached under a different key than the one a later
+            // visit asks for.
+            .apply { if (attempt > 0) setParameter("retry", attempt) }
+            .build(),
+        contentDescription = "Page ${index + 1}",
+        contentScale = contentScale,
+        modifier = modifier,
+        loading = { MangaPagePlaceholder(index + 1) },
+        error = {
+            MangaPageFailed(index + 1, onRetry = { attempt++ })
+        }
+    )
 }
 
 @Composable
@@ -1121,6 +1152,54 @@ private fun MangaPagePlaceholder(page: Int) {
                 text = "Page $page",
                 style = MaterialTheme.typography.labelSmall,
                 color = AllFun.colors.textSecondary
+            )
+        }
+    }
+}
+
+/**
+ * A single failed page, with its own retry.
+ *
+ * The page list arriving does not mean every image will: one host can time out while the
+ * rest of the chapter is fine. Komikku treats a page as its own unit for exactly this
+ * reason. The retry re-issues the image request with a bumped parameter, which is what
+ * Coil compares to decide whether to reload.
+ */
+@Composable
+private fun MangaPageFailed(page: Int, onRetry: () -> Unit) {
+    // One tap target for the whole failed page; a nested button would only add a second
+    // way to do the same thing.
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(2f / 3f)
+            .background(AllFun.colors.surface2)
+            .clickable(
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClick = onRetry
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = "Page $page did not load",
+                style = MaterialTheme.typography.labelMedium,
+                color = AllFun.colors.textSecondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Tap to retry",
+                style = MaterialTheme.typography.labelLarge,
+                color = AllFun.colors.textPrimary,
+                modifier = Modifier
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                    .border(
+                        1.dp,
+                        AllFun.colors.hairline,
+                        androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+                    )
+                    .padding(horizontal = 18.dp, vertical = 9.dp)
             )
         }
     }

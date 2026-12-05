@@ -734,6 +734,13 @@ private fun SettingsPageContent(
                             checked = settings.readerKeepScreenOn,
                             onChange = vm::setReaderKeepScreenOn
                         )
+                        SwitchRow(
+                            title = "Preload the next chapter",
+                            subtitle = "Fetches the next page list in the background so it " +
+                                "opens without a wait",
+                            checked = settings.readerPreloadNextChapter,
+                            onChange = vm::setReaderPreloadNextChapter
+                        )
                     }
                     ChapterSkipSection(settings.chapterSkipRules, vm)
                     SettingsSection("Novels") {

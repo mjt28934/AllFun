@@ -107,6 +107,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setReaderKeepScreenOn(enabled: Boolean) = launchSettings { setReaderKeepScreenOn(enabled) }
 
+    fun setReaderPreloadNextChapter(enabled: Boolean) =
+        launchSettings { setReaderPreloadNextChapter(enabled) }
+
     // ---- Reading ----------------------------------------------------------------------
 
     fun setReaderMode(mode: ReaderMode) = launchSettings { setReaderMode(mode) }

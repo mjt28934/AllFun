@@ -342,6 +342,38 @@ class SourceHub(
     private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val singleFlight = SingleFlight()
 
+    /** Chapter page lists, shared by the reader and downloads. */
+    private val pageLists = PageListCache()
+
+    /**
+     * A chapter's page URLs, from the source that owns it.
+     *
+     * The reader and a download can ask for the same chapter at the same time (the reader
+     * preloads the next chapter while the downloader starts it), and a provider asked twice
+     * for one page list often answers the second call with a failure. [singleFlight] makes
+     * them one request, and [pageLists] keeps the answer so reopening a chapter does not
+     * repeat the request at all.
+     *
+     * Returns null when the source itself is gone, and an empty list when the source exists
+     * but produced nothing. Callers word those differently, and an empty answer is not
+     * cached.
+     */
+    suspend fun chapterPages(sourceId: String, key: String, unitId: String): List<String>? {
+        val cacheKey = pageCacheKey(sourceId, key, unitId)
+        pageLists.get(cacheKey)?.let { return it }
+        return singleFlight.run(fetchScope, cacheKey) {
+            val source = sourceFor(sourceId) ?: return@run null
+            // A failure propagates to every waiter and is never cached; only a real
+            // answer is remembered.
+            val pages = source.pages(key, unitId)
+            pageLists.put(cacheKey, pages)
+            pages
+        }
+    }
+
+    private fun pageCacheKey(sourceId: String, key: String, unitId: String): String =
+        "$sourceId|$key|$unitId"
+
     /**
      * Loads a title's metadata and units from the source that owns it, fanning out across
      * every installed Stremio addon that declares the `meta` resource.
@@ -385,6 +417,11 @@ class SourceHub(
     /** Forgets a cached detail page, e.g. after the user removes the addon that served it. */
     fun forgetDetails(sourceId: String) {
         detailsCache.keys.removeAll { it.startsWith("$sourceId|") }
+    }
+
+    /** Forgets a source's remembered chapter page lists. */
+    fun forgetPages(sourceId: String) {
+        pageLists.invalidateSource(sourceId)
     }
 
     private suspend fun stremioDetails(
@@ -610,6 +647,7 @@ class SourceHub(
         val entity = sourceDao.byId(sourceId) ?: return
         sourceDao.delete(sourceId)
         forgetDetails(sourceId)
+        forgetPages(sourceId)
         val config = runCatching {
             Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject
         }.getOrNull() ?: return

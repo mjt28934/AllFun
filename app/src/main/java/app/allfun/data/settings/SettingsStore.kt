@@ -143,6 +143,8 @@ data class Settings(
     val reduceMotion: Boolean = false,
     /** Keep the screen awake while a chapter or novel is open. */
     val readerKeepScreenOn: Boolean = true,
+    /** Warm the next chapter's page list while reading, so it opens without a wait. */
+    val readerPreloadNextChapter: Boolean = true,
     val resumePlayback: Boolean = true,
     val subtitlesEnabled: Boolean = true,
     /**
@@ -222,6 +224,7 @@ class SettingsStore(private val context: Context) {
         val readingDirection = stringPreferencesKey("reading_direction")
         val reduceMotion = booleanPreferencesKey("reduce_motion")
         val readerKeepScreenOn = booleanPreferencesKey("reader_keep_screen_on")
+        val readerPreloadNextChapter = booleanPreferencesKey("reader_preload_next_chapter")
         val resumePlayback = booleanPreferencesKey("resume_playback")
         val subtitlesEnabled = booleanPreferencesKey("subtitles_enabled")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
@@ -273,6 +276,7 @@ class SettingsStore(private val context: Context) {
                 readingDirection = prefs[Keys.readingDirection].toEnum(ReadingDirection.LTR),
                 reduceMotion = prefs[Keys.reduceMotion] ?: false,
                 readerKeepScreenOn = prefs[Keys.readerKeepScreenOn] ?: true,
+                readerPreloadNextChapter = prefs[Keys.readerPreloadNextChapter] ?: true,
                 resumePlayback = prefs[Keys.resumePlayback] ?: true,
                 subtitlesEnabled = prefs[Keys.subtitlesEnabled] ?: true,
                 subtitleLanguage = prefs[Keys.subtitleLanguage].orEmpty(),
@@ -378,6 +382,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setReaderKeepScreenOn(enabled: Boolean) {
         context.dataStore.edit { it[Keys.readerKeepScreenOn] = enabled }
+    }
+
+    suspend fun setReaderPreloadNextChapter(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.readerPreloadNextChapter] = enabled }
     }
 
     suspend fun setResumePlayback(enabled: Boolean) {

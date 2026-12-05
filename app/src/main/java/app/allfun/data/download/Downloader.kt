@@ -78,7 +78,8 @@ internal class Downloader(
             ?: throw IOException("Install the extension that provides this title to download it.")
         sink.onStarted(row, token)
         when (row.kind) {
-            MediaKind.MANGA -> downloadManga(row, media.sourceKey, episode, source, token, sink)
+            MediaKind.MANGA ->
+                downloadManga(row, media.sourceId, media.sourceKey, episode, source, token, sink)
             MediaKind.NOVEL -> downloadNovel(row, media.sourceKey, episode, source, token, sink)
             MediaKind.MOVIE, MediaKind.SERIES ->
                 downloadVideo(row, media.sourceKey, episode, source, token, sink)
@@ -87,13 +88,18 @@ internal class Downloader(
 
     private suspend fun downloadManga(
         row: DownloadEntity,
+        sourceId: String,
         sourceKey: String,
         episode: EpisodeEntity,
         source: MediaSource,
         token: Long,
         sink: DownloadSink
     ) {
-        val pages = source.pages(sourceKey, episode.sourceUnitId ?: episode.id)
+        // The same cached path the reader uses: a chapter prefetched while reading, or
+        // already opened, is not asked for a second time just because it is being saved.
+        val unitId = episode.sourceUnitId ?: episode.id
+        val pages = sourceHub.chapterPages(sourceId, sourceKey, unitId)
+            ?: throw IOException("Install the extension that provides this title to download it.")
         if (pages.isEmpty()) throw IOException("This provider returned no pages for that chapter.")
         val base = currentBase()
         val segments = DownloadLayout.unitSegments(row)

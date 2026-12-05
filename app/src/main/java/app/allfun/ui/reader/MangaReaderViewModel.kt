@@ -43,6 +43,9 @@ class MangaReaderViewModel(
     private var media: MediaEntity? = null
     private var saveJob: Job? = null
 
+    /** Chapters whose page list this screen has already tried to warm. */
+    private val prefetched = mutableSetOf<String>()
+
     init {
         load()
         viewModelScope.launch {
@@ -104,17 +107,20 @@ class MangaReaderViewModel(
                     persist(page, local.size)
                     return@launch
                 }
-                val source = container.sourceHub.sourceFor(item.sourceId)
-                    ?: error("That source is no longer available")
-                val pages = source.pages(
+                // The cached path, not `source.pages` directly: reopening a chapter, or
+                // opening one a download already fetched, reuses the page list instead of
+                // asking the provider again.
+                val pages = container.sourceHub.chapterPages(
+                    item.sourceId,
                     item.sourceKey,
                     chapter.sourceUnitId ?: chapter.id
-                )
+                ) ?: error("That source is no longer available")
                 if (!isCurrent(chapter)) return@launch
                 if (pages.isEmpty()) error("This source returned no pages for that chapter")
                 val page = markOr(startPage, pages.size)
                 _state.update { it.copy(pages = pages, page = page, loading = false) }
                 persist(page, pages.size)
+                prefetchNext(index)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 if (!isCurrent(chapter)) return@launch
@@ -123,6 +129,45 @@ class MangaReaderViewModel(
                 }
             }
         }
+    }
+
+    /**
+     * Warms the next chapter's page list while this one is still being read.
+     *
+     * The wait before a chapter appears is almost all provider round-trip. Komikku
+     * preloads the adjacent chapter for exactly that reason; here the list is put into
+     * the shared cache, so "Next chapter" finds it already resolved. Only the list is
+     * fetched - the images still load from Coil when the pages are actually shown.
+     *
+     * Failures are ignored: a prefetch is a guess, and the real open reports its own
+     * error. Downloaded chapters are skipped because they never touch the network.
+     */
+    private fun prefetchNext(index: Int) {
+        val item = media ?: return
+        val next = _state.value.episodes.getOrNull(index + 1) ?: return
+        if (!prefetched.add(next.id)) return
+        viewModelScope.launch {
+            if (!container.settings.current().readerPreloadNextChapter) return@launch
+            runCatching {
+                val local = container.downloads.localPages(mediaId, next.id)
+                if (local.isNotEmpty()) return@runCatching
+                container.sourceHub.chapterPages(
+                    item.sourceId,
+                    item.sourceKey,
+                    next.sourceUnitId ?: next.id
+                )
+            }
+        }
+    }
+
+    /**
+     * Reads happen in one direction, so arriving near the end of a chapter is the moment
+     * the next one is likely to be opened. The prefetch is guarded by [prefetched], so
+     * this can fire on every page without repeating work.
+     */
+    private fun prefetchIfNearEnd(page: Int, total: Int) {
+        if (!ChapterPreload.shouldPrefetch(page, total)) return
+        prefetchNext(_state.value.episodeIndex)
     }
 
     /**
@@ -159,6 +204,7 @@ class MangaReaderViewModel(
             delay(350)
             persist(target, current.pages.size)
         }
+        prefetchIfNearEnd(target, current.pages.size)
     }
 
     fun nextChapter() {
