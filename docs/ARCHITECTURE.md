@@ -296,10 +296,19 @@ resource and accepts the id, in parallel with a 20 s cap, and merges the answers
   single stream and never fan out to IMDb-keyed addons.
 - Duplicates collapse on the infohash (`xt=urn:btih:`), not on the URL, because addons
   advertise the same torrent through different trackers and display names.
-- Direct HTTP results come first — they start instantly. Torrents follow, ordered by quality
-  rank (1080p, 720p, 2160p, 480p, then unknown) and then by advertised seed count. 1080p
-  leads because it buffers on a phone far faster than a 4K remux; every resolution stays in
-  the picker.
+- The list is ordered by `ConnectionAwareRanking`, which reads the current link once per
+  fetch (`NetworkState.connectionClass()`: metered, Wi-Fi link speed, or unknown):
+  - **Fast unmetered** - highest resolution first, and a well-seeded torrent beats a direct
+    file of the same resolution, because the pipe can buffer it and the viewer asked for the
+    fastest torrent rather than the smallest file.
+  - **Moderate** and **slow/metered** - a direct file first, since a swarm may never assemble
+    over a thin or metered link, then 1080p/720p (moderate) or 480p/720p (slow). 4K is last
+    on either, as the release most likely to stall or cost the most data.
+  - **Unknown** - the old default (720p, 1080p, 480p, 4K), so a device that cannot report its
+    connection sees no change.
+  - Ties within one resolution go to the most seeds and then the smaller file. A resolution
+    the viewer chose in the player still wins everything, and the same rule drives the
+    auto-start index, so the release that plays is the first entry the picker shows.
 - At most 60 options are returned, so a dead tracker still has alternatives without an
   endless picker.
 

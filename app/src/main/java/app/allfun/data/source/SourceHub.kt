@@ -14,6 +14,8 @@ import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.Http
+import app.allfun.data.net.ConnectionClass
+import app.allfun.data.net.NetworkState
 import app.allfun.data.security.SecretStore
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import app.allfun.data.net.arr
@@ -52,14 +54,16 @@ import java.util.concurrent.ConcurrentHashMap
  * is a URL + credentials. Nothing executable is downloaded.
  */
 class SourceHub(
-    context: Context,
+    private val context: Context,
     private val http: Http,
     private val mediaDao: MediaDao,
     private val episodeDao: EpisodeDao,
     private val sourceDao: SourceDao,
     private val extensions: ExtensionManager,
     private val novelHost: NovelPluginHost,
-    private val secrets: SecretStore
+    private val secrets: SecretStore,
+    /** Classifies the current link so stream ordering can follow it. */
+    private val network: NetworkState = NetworkState(context.applicationContext)
 ) {
     private val appContext = context.applicationContext
 
@@ -250,19 +254,19 @@ class SourceHub(
         val perAddon = collectStreams(addons, key, unitId, payload)
 
         val unique = perAddon.flatten().distinctBy(::streamIdentity)
-        // A provider the viewer picked on the detail page is tried first, in both the
-        // direct and torrent groups; every other addon stays available as a fallback.
+        // Ordering follows the connection: a fast unmetered link leads with the highest
+        // resolution and prefers a well-seeded swarm, while mobile data leads with small
+        // releases and a direct file first, because a swarm may never assemble over
+        // tethering. See ConnectionAwareRanking. One order for the whole list, so the
+        // release the player starts on is the first one the picker shows; only the addon
+        // the viewer picked on the detail page stays grouped ahead of the rest.
+        val connection = connectionClass()
+        val ranked = unique.sortedWith(ConnectionAwareRanking.comparator(connection))
         val preferredName = preferredSourceId
             ?.let { id -> sourceDao.byId(id)?.name }
-        val direct = unique.filter { it.torrent == null }
-            .sortedByDescending { it.addonName == preferredName }
-        val torrents = unique.filter { it.torrent != null }
-            .sortedWith(
-                compareByDescending<StreamInfo> { it.addonName == preferredName }
-                    .thenByDescending { StremioTorrents.qualityRank(it) }
-                    .thenByDescending { it.torrent?.seeds ?: 0 }
-            )
-        return (direct + torrents).take(MAX_STREAMS)
+        return ranked.partition { it.addonName == preferredName }
+            .let { (preferred, rest) -> preferred + rest }
+            .take(MAX_STREAMS)
     }
 
     /**
@@ -373,6 +377,10 @@ class SourceHub(
 
     private fun pageCacheKey(sourceId: String, key: String, unitId: String): String =
         "$sourceId|$key|$unitId"
+
+    /** The current link's class, with a safe fallback if the platform cannot answer. */
+    private fun connectionClass(): ConnectionClass =
+        runCatching { network.connectionClass() }.getOrDefault(ConnectionClass.UNKNOWN)
 
     /**
      * Loads a title's metadata and units from the source that owns it, fanning out across

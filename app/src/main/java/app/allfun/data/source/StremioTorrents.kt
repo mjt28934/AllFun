@@ -1,6 +1,7 @@
 package app.allfun.data.source
 
 import java.net.URLEncoder
+import app.allfun.data.net.ConnectionClass
 
 /**
  * Pure helpers for the torrent half of the Stremio stream protocol.
@@ -127,9 +128,23 @@ internal object StremioTorrents {
             .sortedBy(::qualityPriority)
 
     /**
+     * The release to start without asking. Kept as a thin alias so card and screen callers
+     * do not need to know about connection classes; [ConnectionAwareRanking.bestIndex] is
+     * the one implementation, shared with the picker's ordering.
+     */
+    fun bestIndexFor(
+        streams: List<app.allfun.data.model.StreamInfo>,
+        connection: ConnectionClass,
+        viewerQuality: String? = null
+    ): Int = ConnectionAwareRanking.bestIndex(streams, connection, viewerQuality)
+
+    /**
      * The release AllFun should start without asking. [preferredQuality] defaults to
      * 720p, which starts quickly on a phone; within that resolution a direct file wins
      * because it needs no swarm, then the best-seeded release, then the smallest file.
+     *
+     * This is the connection-unaware pick, kept for [selectQuality] where the viewer has
+     * named a resolution and the link no longer matters.
      */
     fun bestStreamIndex(
         streams: List<app.allfun.data.model.StreamInfo>,
@@ -216,6 +231,8 @@ internal object StremioTorrents {
 
     /** Default resolution: what a phone can start quickly without a huge initial buffer. */
     const val DEFAULT_QUALITY = "720p"
+
+    /** The release a download keeps; unchanged by connection, since it is not streamed. */
 
     private val SIZE = Regex(
         """(\d+(?:[.,]\d+)?)\s*(tb|gb|mb|kb)\b""",

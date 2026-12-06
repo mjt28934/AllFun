@@ -18,6 +18,7 @@ import app.allfun.data.importer.BookImporter
 import app.allfun.data.importer.ComicImporter
 import app.allfun.data.net.Http
 import app.allfun.data.net.NetworkPolicy
+import app.allfun.data.net.NetworkState
 import app.allfun.data.repo.LibraryRepository
 import app.allfun.data.repo.ProgressRepository
 import app.allfun.data.repo.SourceMigration
@@ -66,6 +67,8 @@ class AppContainer(context: Context) {
     /** Default-deny HTTP policy shared by every OkHttp client the app derives. */
     val networkPolicy = NetworkPolicy(app)
     val http = Http(policy = networkPolicy)
+    /** Classifies the current link: stream ordering and the download queue both use it. */
+    val network = NetworkState(app)
     val settings = SettingsStore(app)
     /** Jellyfin tokens are sealed with an Android Keystore key before hitting Room. */
     val secrets = SecretStore.android(app)
@@ -151,7 +154,8 @@ class AppContainer(context: Context) {
             sourceDao = database.sourceDao(),
             extensions = extensions,
             novelHost = novelHost,
-            secrets = secrets
+            secrets = secrets,
+            network = network
         )
         content = ContentRepository(
             sourceHub = sourceHub,

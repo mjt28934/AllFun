@@ -4,6 +4,31 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 
+/**
+ * What the connection is like, in the one detail stream selection needs: how much
+ * bandwidth is plausibly available and whether it costs the user data.
+ *
+ * This is deliberately a coarse classification rather than a measurement. Measuring
+ * throughput means spending data and time before playback starts, and the torrent engine
+ * would only report on the one swarm already chosen. Wi-Fi vs mobile plus the link speed
+ * Android already knows is free and instant, and it is enough to choose between a
+ * 720p release and a 4K remux. When the guess is wrong the player's stream picker is one
+ * tap away, and [Unknown] makes the ranking fall back to the old behaviour.
+ */
+enum class ConnectionClass {
+    /** Wi-Fi, Ethernet and similar unmetered links that report a fast link speed. */
+    FAST,
+
+    /** Wi-Fi that reports a slow or unknown link speed. Playable, but buffering is costly. */
+    MODERATE,
+
+    /** Metered mobile data, or Wi-Fi Android reports below a megabit. */
+    SLOW,
+
+    /** No answer yet, or a network with no capabilities. Ranking uses the default. */
+    UNKNOWN
+}
+
 /** The one connection fact the download queue needs: may it spend the user's data? */
 class NetworkState(private val context: Context) {
 
@@ -14,4 +39,50 @@ class NetworkState(private val context: Context) {
         return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
+
+    /**
+     * The current link, for choosing a release size.
+     *
+     * A metered connection is [ConnectionClass.SLOW] regardless of speed: the user is
+     * paying per byte, so a phone tethering on 5G should still get the smaller release.
+     * An unmetered link is classified by the download bandwidth Android reports, which is
+     * the link rate rather than real throughput, so the thresholds are generous and only
+     * separate "clearly slow" from "clearly fast".
+     */
+    fun connectionClass(): ConnectionClass {
+        val manager = context.getSystemService(ConnectivityManager::class.java)
+            ?: return ConnectionClass.UNKNOWN
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork)
+            ?: return ConnectionClass.UNKNOWN
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            return ConnectionClass.UNKNOWN
+        }
+        if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) {
+            return ConnectionClass.SLOW
+        }
+        return connectionClassFor(metered = false, linkKbps = capabilities.linkDownstreamBandwidthKbps)
+    }
 }
+
+/**
+ * The classification rule, separated from the platform calls so it can be unit-tested.
+ *
+ * A metered link is slow for our purpose regardless of its speed: the user pays per byte,
+ * so a phone tethering on 5G should still be offered the smaller release. Among unmetered
+ * links, 0 means "Android could not measure it" (some Wi-Fi drivers and VPNs), which is
+ * treated as moderate rather than slow - guessing slow would wrongly cap quality on a
+ * perfectly good link.
+ */
+internal fun connectionClassFor(metered: Boolean, linkKbps: Int): ConnectionClass = when {
+    metered -> ConnectionClass.SLOW
+    linkKbps <= 0 -> ConnectionClass.MODERATE
+    linkKbps < SLOW_LINK_KBPS -> ConnectionClass.SLOW
+    linkKbps < FAST_LINK_KBPS -> ConnectionClass.MODERATE
+    else -> ConnectionClass.FAST
+}
+
+/** Below ~1.5 Mbit/s almost nothing streams comfortably. */
+private const val SLOW_LINK_KBPS = 1_500
+
+/** ~10 Mbit/s and up is a normal home Wi-Fi link. */
+private const val FAST_LINK_KBPS = 10_000

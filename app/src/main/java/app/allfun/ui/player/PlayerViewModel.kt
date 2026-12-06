@@ -8,6 +8,7 @@ import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.SubtitleTrack
+import app.allfun.data.net.ConnectionClass
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
 import app.allfun.data.source.StremioSource
@@ -45,6 +46,11 @@ class PlayerViewModel(
         val selectedStreamIndex: Int = -1,
         /** Resolution the viewer picked; new episodes start at the same quality. */
         val preferredQuality: String = StremioTorrents.DEFAULT_QUALITY,
+        /**
+         * True once the viewer has chosen a resolution themselves. Until then the
+         * default follows the connection and is not treated as their choice.
+         */
+        val qualityPinnedByViewer: Boolean = false,
         /** Artwork and metadata shown while a stream is being prepared. */
         val backdropUrl: String? = null,
         val year: Int? = null,
@@ -188,11 +194,18 @@ class PlayerViewModel(
                     )
                 }
                 // Start playing immediately instead of asking the viewer to pick from a
-                // long list. 720p is the default because it buffers quickly; the player's
-                // quality row switches to another resolution (and remembers it).
-                val index = StremioTorrents.bestStreamIndex(
+                // long list. The default follows the connection: a fast link takes the
+                // biggest well-seeded release, mobile data takes a small one and a direct
+                // file first, because a swarm may never assemble over tethering. The
+                // player's quality row still switches resolution (and remembers it), and
+                // an explicit choice wins over the guess.
+                val connection = runCatching {
+                    container.network.connectionClass()
+                }.getOrDefault(ConnectionClass.UNKNOWN)
+                val index = StremioTorrents.bestIndexFor(
                     streams,
-                    _state.value.preferredQuality
+                    connection,
+                    _state.value.preferredQuality.takeIf { _state.value.qualityPinnedByViewer }
                 )
                 play(streams, index)
             } catch (t: Throwable) {
@@ -234,7 +247,7 @@ class PlayerViewModel(
         val current = _state.value
         val index = StremioTorrents.bestStreamIndex(current.streams, quality)
         if (index < 0) return
-        _state.update { it.copy(preferredQuality = quality) }
+        _state.update { it.copy(preferredQuality = quality, qualityPinnedByViewer = true) }
         // Tapping the quality that is already playing must not restart the stream.
         if (index == current.selectedStreamIndex &&
             (current.stream != null || current.loading)
