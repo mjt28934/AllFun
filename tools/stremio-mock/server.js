@@ -229,6 +229,25 @@ const server = http.createServer((req, res) => {
     const id = (parts[2] || '').replace(/\.json$/, '');
     const known = MOVIES.some((m) => m.id === id) || id.startsWith(SERIES.id);
     if (!known) return sendJson(res, 200, { streams: [] });
+
+    // A deliberately huge, rate-limited film so a download's percentage moves slowly
+    // enough to read and to stop part-way. Default size is 200 MB at 300 KB/s, which puts
+    // 2% at roughly 5.7 s and 1% at ~2.9 s.
+    const large = url.searchParams.get('large');
+    if (large) {
+      const mb = Number(large) || 200;
+      return sendJson(res, 200, {
+        streams: [
+          {
+            name: 'Mock',
+            title: `${mb} MB throttled stream`,
+            url: `http://10.0.2.2:${PORT}/big/film.mp4?mb=${mb}&kbps=300`,
+            behaviorHints: { notWebReady: false },
+          },
+        ],
+      });
+    }
+
     return sendJson(res, 200, {
       streams: [
         {
@@ -264,6 +283,54 @@ const server = http.createServer((req, res) => {
         },
       ],
     });
+  }
+
+  // A synthetic, rate-limited file: real bytes are never written to disk, the length is
+  // declared up front and the body is paced so the client sees genuine progress over time.
+  if (url.pathname.startsWith('/big/')) {
+    const total = (Number(url.searchParams.get('mb')) || 200) * 1024 * 1024;
+    const kbps = Number(url.searchParams.get('kbps')) || 700;
+    const bytesPerSecond = kbps * 1024;
+    const range = req.headers.range;
+    let start = 0;
+    let end = total - 1;
+    if (range) {
+      const match = /bytes=(\d*)-(\d*)/.exec(range);
+      start = match && match[1] ? Number(match[1]) : 0;
+      end = match && match[2] ? Math.min(Number(match[2]), total - 1) : total - 1;
+    }
+    const headers = {
+      'Content-Type': 'video/mp4',
+      'Accept-Ranges': 'bytes',
+      'Content-Length': end - start + 1,
+    };
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${total}`;
+    res.writeHead(range ? 206 : 200, headers);
+    if (req.method === 'HEAD') return res.end();
+
+    const chunk = Buffer.alloc(64 * 1024, 0);
+    const interval = Math.max(1, Math.round((64 * 1024 * 1000) / bytesPerSecond));
+    let position = start;
+    let stopped = false;
+    const stop = () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+    // One write per tick, scheduled only after the previous write finished, so a slow
+    // client cannot be overtaken by a second timer and the average rate stays honest.
+    const pump = () => {
+      if (stopped || res.writableEnded || res.destroyed) return stop();
+      if (position > end) return res.end();
+      const size = Math.min(chunk.length, end - position + 1);
+      position += size;
+      res.write(size === chunk.length ? chunk : chunk.subarray(0, size));
+      timer = setTimeout(pump, interval);
+    };
+    let timer = setTimeout(pump, interval);
+    req.on('close', stop);
+    res.on('close', stop);
+    console.log(`big: serving ${start}-${end} of ${total} at ~${kbps} KB/s`);
+    return;
   }
 
   if (url.pathname.startsWith('/media/')) {
