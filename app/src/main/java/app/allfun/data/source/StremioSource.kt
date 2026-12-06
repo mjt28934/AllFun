@@ -448,11 +448,9 @@ class StremioSource(
         }
 
         if (collected.isEmpty()) return emptyList()
-        val sorted = collected.sortedWith(
-            compareByDescending<StreamInfo> { it.torrent == null }
-                .thenByDescending { StremioTorrents.qualityRank(it) }
-                .thenByDescending { it.torrent?.seeds ?: 0 }
-        )
+        // Ordering is deliberately left to SourceHub.streamsFor: it knows the viewer's
+        // preferred addon and the connection class, so ranking here would be thrown away.
+        val sorted = collected
         // An addon may declare subtitles per title instead of per stream. Fetch that list
         // once and give it to the streams that carry none, keeping every language.
         if (sorted.any { it.subtitles.isEmpty() }) {
