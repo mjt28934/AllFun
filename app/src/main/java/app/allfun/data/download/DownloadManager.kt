@@ -495,20 +495,14 @@ class DownloadManager(
         deleteFilesAsync(finished)
     }
 
-    /** All owned download bytes on disk, including partial files and staged torrent pieces. */
-    suspend fun usedBytes(): Long {
-        val saved = root.takeIf { it.exists() }
-            ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-        // App-storage rows are `file://` and already counted by the walk above; only a
-        // picked folder (`content://`) lives outside it. Counting every URI row here made
-        // private downloads appear twice in Settings.
-        val shared = dao.all()
-            .filter { it.path?.startsWith("content://") == true }
-            .sumOf { maxOf(it.totalBytes, it.downloadedBytes) }
-        return saved + shared + torrentDownloads.stagedBytes()
-    }
-
-    /** Per-title usage plus orphan/partial detection, reconciled against the queue rows. */
+    /**
+     * Per-title usage plus orphan/partial detection, reconciled against the queue rows.
+     *
+     * [StorageReport.totalBytes] is every owned download byte, not just the app-storage
+     * folder: picked-folder rows and staged torrent pieces are added here. Settings shows
+     * the same number as "Downloads and partial files", and it used to get there with a
+     * second full walk of the downloads folder, which this avoids.
+     */
     suspend fun storageReport(): StorageReport {
         val rows = dao.all()
         // Orphan detection only walks app storage; a user's own folder is never pruned.
@@ -540,7 +534,13 @@ class DownloadManager(
                 )
             }
             .sortedByDescending { it.bytes }
-        return report.copy(entries = merged)
+        val sharedBytes = shared.sumOf { it.bytes }
+        return report.copy(
+            entries = merged,
+            // Staged torrent pieces live outside the downloads folder, so the root walk
+            // cannot see them.
+            totalBytes = report.totalBytes + sharedBytes + torrentDownloads.stagedBytes()
+        )
     }
 
     /**

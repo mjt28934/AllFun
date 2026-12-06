@@ -113,9 +113,11 @@ index URLs; user repositories are just more `RepositoryConfig` rows.
 
 An install is a download, a validation and only then a write:
 
-1. Manga: fetch the APK (96 MB cap) into cache, compare its signature with the repository's
-   `signingKey`, then `ExtensionManager` copies it to `filesDir/extensions`, makes it
-   read-only and registers its sources.
+1. Manga: stream the APK (96 MB cap) straight into a cache file, compare its signature with
+   the repository's `signingKey`, then `ExtensionManager` copies it to `filesDir/extensions`,
+   makes it read-only and registers its sources. The download is written to disk as it
+   arrives rather than buffered in a `ByteArray`: a large APK under the 192 MB heap limit
+   could previously fail the install by exhausting memory before the size check mattered.
 2. Novel: fetch the script (4 MB cap), install it, and load it through `NovelPluginHost`.
    A plugin that cannot load fails the install.
 3. Temporary downloads are deleted in `finally`; a failure leaves the previous install in
@@ -172,9 +174,13 @@ enabled `sources` rows into what those screens show:
 6. **Failure isolation.** A provider that throws, times out, or returns nothing contributes a
    `ProviderStatus` entry and no items. The category still renders everything else, and the
    UI can say which provider failed and why.
-7. **Caching and pagination.** Feeds and searches have short TTLs in memory keyed by
-   category+source+page (and query). "Load more" asks each provider for the next page and
-   merges the same way, so pagination stays round-robin and duplicate-free.
+7. **Caching and pagination.** Feeds, searches and detail pages are cached in memory behind
+   one `TimedLruCache`: an access-ordered map with a TTL and a hard entry cap, so browsing a
+   large catalogue cannot pin every chapter list for the process lifetime. A source that
+   answers as the feed fills in is merged incrementally — each provider is threaded into its
+   round-robin slot once — so installing an extension with dozens of sources does not
+   re-merge the whole feed once per answer. "Load more" asks each provider for the next page
+   and merges the same way, so pagination stays round-robin and duplicate-free.
 8. **Unified search.** Every enabled source of the matching kind is searched once; results
    are grouped back into the three categories, deduped, and each card shows its provider.
    The screen can filter to one category or one provider, and a single failed provider only
@@ -275,7 +281,9 @@ system will suppress.
 A **stream-only addon** (no `catalogs`, but a `stream` resource) is a valid Stremio addon:
 Torrentio and similar answer for ids supplied by another addon. It is accepted at install
 time, excluded from category feeds and source counts by `SourceHub.isStreamProviderOnly`, and
-queried whenever a title is played.
+queried whenever a title is played. That test parses the stored manifest, and it runs for
+every source on every feed build and search, so the answer is memoized against the config
+JSON: a rewritten source row produces a different string and therefore a fresh answer.
 
 Metadata is resolved the same way as streams, by resource rather than by origin.
 `SourceHub.detailsWithUnits` asks the origin addon only when its manifest declares `meta`
@@ -488,6 +496,17 @@ Opening a chapter is three separate steps, and each one can fail on its own:
 2. **Images.** Coil loads each page. `MangaPage` gives every page its own retry; a bumped
    request parameter is what makes Coil re-issue the request instead of treating the model
    as unchanged. One host timing out therefore costs one page, not the chapter.
+
+   A page list is only URLs, so nothing is known about a page before it decodes. Reserving
+   a fixed comic-shaped box made every webtoon strip — around 1:18 — jump thousands of
+   pixels when it loaded, shifting the whole list under the reader. `PageAspect` therefore
+   learns from the pages already decoded: the request listener reports each decoded size,
+   and the chapter keeps the *smallest* width/height ratio seen, so a one-off landscape
+   banner cannot drag a webtoon back to a comic shape. The estimate is clamped (2:1 to
+   1:48) because `Modifier.aspectRatio` throws on a non-positive ratio, and it is state per
+   chapter, so one title's shape never leaks into the next. The request memoizes its
+   listener through a small holder: Coil compares the listener when deciding whether the
+   model changed, and a lambda rebuilt per frame would re-issue every image.
 3. **Next chapter.** With `readerPreloadNextChapter` on, arriving within two pages of the
    end warms the next chapter's page list into the same cache. Entering the next chapter
    then skips the provider round trip. Downloaded chapters are skipped, since they read

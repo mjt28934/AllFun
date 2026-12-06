@@ -125,6 +125,7 @@ import app.allfun.ui.components.accent
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.formatDuration
 import app.allfun.ui.formatNumber
+import app.allfun.ui.pagesLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
@@ -990,7 +991,7 @@ private fun chapterSubtitle(chapter: EpisodeEntity, status: DownloadStatus?): St
     DownloadStatus.CANCELED -> "Download cancelled"
     null -> when {
         chapter.pageCount != null && chapter.pageCount > 0 ->
-            "$chapter.pageCount ${if (chapter.pageCount == 1) "page" else "pages"}"
+            pagesLabel(chapter.pageCount)
         chapter.durationMs != null && chapter.durationMs > 0 ->
             formatDuration(chapter.durationMs).ifBlank { "Ready to read" }
         chapter.number > 0 ->
@@ -1164,7 +1165,7 @@ private fun ChapterActionSheet(
 ) {
     AllFunSheet(title = chapterLabel(chapter, kind), onDismiss = onDismiss) {
         val detail = listOfNotNull(
-            chapter.pageCount?.let { "$it pages" },
+            chapter.pageCount?.let { pagesLabel(it) }?.takeIf { it.isNotBlank() },
             progress?.fraction?.takeIf { it > 0f }?.let { "${(it * 100).toInt()}% read" },
             download?.status?.let { downloadStatusLabel(it) }
         ).joinToString(" \u00B7 ")

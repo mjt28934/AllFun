@@ -34,6 +34,17 @@ fun countLabel(count: Int, unit: String): String {
 fun newChapterLabel(count: Int): String =
     if (count > 99) "+99" else "+$count"
 
+/**
+ * "1 page", "14 pages". Providers that report no size send null, so a missing count stays
+ * an empty string: the chapter row then describes the chapter by its duration or number
+ * instead of printing "null pages".
+ *
+ * Shared by the chapter row and its action sheet, which used to word the same count two
+ * different ways.
+ */
+fun pagesLabel(count: Int?): String =
+    if (count == null || count <= 0) "" else countLabel(count, "page")
+
 fun formatNumber(value: Double): String =
     if (value % 1.0 == 0.0) value.toInt().toString() else String.format(Locale.US, "%.1f", value)
 

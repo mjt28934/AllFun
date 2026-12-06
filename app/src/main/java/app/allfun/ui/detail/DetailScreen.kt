@@ -98,6 +98,7 @@ import app.allfun.ui.countLabel
 import app.allfun.ui.formatDuration
 import app.allfun.ui.formatBytes
 import app.allfun.ui.formatNumber
+import app.allfun.ui.pagesLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
@@ -946,8 +947,7 @@ private fun EpisodeRow(
                 null -> when {
                     kind.isVideo && episode.durationMs != null ->
                         formatDuration(episode.durationMs)
-                    episode.pageCount != null -> "${episode.pageCount} pages"
-                    else -> ""
+                    else -> pagesLabel(episode.pageCount)
                 }
             }
             if (subtitle.isNotBlank()) {

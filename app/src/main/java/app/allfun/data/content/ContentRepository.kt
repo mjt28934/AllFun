@@ -1,5 +1,6 @@
 package app.allfun.data.content
 
+import app.allfun.data.TimedLruCache
 import app.allfun.data.db.SourceDao
 import app.allfun.data.db.SourceEntity
 import app.allfun.data.model.Catalog
@@ -23,7 +24,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -44,11 +44,9 @@ class ContentRepository(
     private val settings: SettingsStore
 ) {
 
-    private data class Timed<T>(val value: T, val at: Long)
-
-    private val feedCache = ConcurrentHashMap<ContentCategory, Timed<CategoryFeed>>()
-    private val searchCache = ConcurrentHashMap<String, Timed<SearchResponse>>()
-    private val detailsCache = ConcurrentHashMap<String, Timed<MediaDetails>>()
+    private val feedCache = TimedLruCache<ContentCategory, CategoryFeed>(FEED_TTL_MS, MAX_FEED_ENTRIES)
+    private val searchCache = TimedLruCache<String, SearchResponse>(SEARCH_TTL_MS, MAX_SEARCH_ENTRIES)
+    private val detailsCache = TimedLruCache<String, MediaDetails>(DETAILS_TTL_MS, MAX_DETAILS_ENTRIES)
 
     private val partialFeeds = MutableStateFlow<Map<ContentCategory, CategoryFeed>>(emptyMap())
 
@@ -86,10 +84,10 @@ class ContentRepository(
         category: ContentCategory,
         force: Boolean = false
     ): CategoryFeed {
-        val cached = feedCache[category]
-        if (!force && cached != null && fresh(cached.at, FEED_TTL_MS)) return cached.value
+        val cached = feedCache.get(category)
+        if (!force && cached != null) return cached
         val feed = buildFeed(category)
-        feedCache[category] = Timed(feed, System.currentTimeMillis())
+        feedCache.put(category, feed)
         return feed
     }
 
@@ -104,6 +102,10 @@ class ContentRepository(
 
         val limiter = Semaphore(MAX_PARALLEL_SOURCES)
         val results = CopyOnWriteArrayList<SourceResult>()
+        // Each arriving source is merged into one growing structure instead of re-merging
+        // every earlier result again. With one pinned-source extension exposing dozens of
+        // sources, the old code rebuilt the whole lane map once per answer.
+        val accumulator = FeedAccumulator()
         // An unreachable provider must not hold the category hostage. Whatever answered
         // inside the budget is shown; the rest is reported as a timed-out provider.
         withTimeoutOrNull(FEED_BUDGET_MS) {
@@ -113,8 +115,13 @@ class ContentRepository(
                         async {
                             val result = limiter.withPermit { fetchSource(entity, category) }
                             results += result
-                            partialFeeds.update { current ->
-                                current + (category to assemble(category, results.toList(), infos))
+                            // Publishing under the same lock the merge takes keeps partial
+                            // feeds in arrival order: an earlier snapshot can never be
+                            // written over a later one and briefly hide items.
+                            synchronized(accumulator) {
+                                accumulator.add(result)
+                                val partial = accumulator.snapshot(category, infos)
+                                partialFeeds.update { current -> current + (category to partial) }
                             }
                         }
                     }.awaitAll()
@@ -136,61 +143,102 @@ class ContentRepository(
                     emptyMap()
                 )
             }
-        val feed = assemble(category, results.toList() + missing, infos)
+        val feed = synchronized(accumulator) {
+            missing.forEach { accumulator.add(it) }
+            accumulator.snapshot(category, infos)
+        }
         partialFeeds.update { it + (category to feed) }
         return feed
     }
 
-    private fun assemble(
-        category: ContentCategory,
-        fetched: List<SourceResult>,
-        infos: List<ContentSourceInfo>
-    ): CategoryFeed {
-        val ordered = fetched.sortedWith(
-            compareByDescending<SourceResult> { it.status.available }
-                .thenBy { it.status.sourceName.lowercase() }
-        )
+    /**
+     * Merges source answers into lanes as they arrive.
+     *
+     * Providers are shown round-robin, so one extension's catalogue cannot fill the top of
+     * a shelf; each arriving source is threaded into every lane at a round-robin position.
+     * That keeps the visible order stable while a feed fills in, and the final feed is the
+     * last snapshot plus the timed-out placeholders, so rows do not reshuffle when loading
+     * ends. The position is exact until more sources join, which is why an item that is
+     * already placed is merged in place rather than moved.
+     *
+     * Building a feed for the screen still costs one pass over the merged items; what this
+     * saves is the old per-answer re-merge, which re-sorted every provider so far and
+     * re-ran `distinctBy` over every title's sources each time an answer landed. With one
+     * pinned-source extension exposing dozens of sources, that repeated work grew with the
+     * square of the answer count.
+     */
+    private inner class FeedAccumulator {
+        private val order = ArrayList<SourceResult>()
+        private val keys = LinkedHashMap<ContentLane, ArrayList<String>>()
+        private val merged = LinkedHashMap<ContentLane, LinkedHashMap<String, ContentItem>>()
 
-        val laneMap = LinkedHashMap<ContentLane, LinkedHashMap<String, ContentItem>>()
-        ContentLane.entries.forEach { lane -> laneMap[lane] = LinkedHashMap() }
+        init {
+            ContentLane.entries.forEach { lane ->
+                keys[lane] = ArrayList()
+                merged[lane] = LinkedHashMap()
+            }
+        }
 
-        // Round-robin across providers so the first shelf is not one source's catalogue.
-        val maxItems = ordered.maxOfOrNull { result ->
-            result.lanes.values.maxOfOrNull { it.size } ?: 0
-        } ?: 0
-        for (index in 0 until maxItems) {
-            for (result in ordered) {
-                for (lane in ContentLane.entries) {
-                    val item = result.lanes[lane]?.getOrNull(index) ?: continue
-                    mergeInto(laneMap.getValue(lane), item)
+        fun add(result: SourceResult) {
+            // Available providers first, then by name: the same order the shelves settled
+            // on before, so a provider that timed out does not float above a working one.
+            val slot = order.indexOfFirst {
+                when {
+                    it.status.available != result.status.available -> !it.status.available
+                    else -> it.status.sourceName.lowercase() > result.status.sourceName.lowercase()
+                }
+            }.let { if (it < 0) order.size else it }
+            order.add(slot, result)
+            val providers = order.size
+
+            ContentLane.entries.forEach { lane ->
+                val laneKeys = keys.getValue(lane)
+                val laneItems = merged.getValue(lane)
+                result.lanes[lane]?.forEachIndexed { index, item ->
+                    val key = itemKey(item)
+                    val existing = laneItems[key]
+                    if (existing != null) {
+                        // A title another provider already showed: merge both providers
+                        // into it in place, never moving it.
+                        laneItems[key] = existing.copy(sources = mergeSources(existing, item))
+                    } else {
+                        val position = (providers * index + slot).coerceAtMost(laneKeys.size)
+                        laneKeys.add(position, key)
+                        laneItems[key] = item
+                    }
                 }
             }
         }
 
-        val shelves = ContentLane.entries.mapNotNull { lane ->
-            val items = laneMap.getValue(lane).values.toList()
-            if (items.isEmpty()) null
-            else ContentShelf(
-                id = "${category.name}:${lane.name}",
-                title = shelfTitle(category, lane),
-                items = items
+        fun snapshot(category: ContentCategory, infos: List<ContentSourceInfo>): CategoryFeed {
+            val shelves = ContentLane.entries.mapNotNull { lane ->
+                val laneKeys = keys.getValue(lane)
+                val laneItems = merged.getValue(lane)
+                val items = laneKeys.mapNotNull { laneItems[it] }
+                if (items.isEmpty()) null
+                else ContentShelf(
+                    id = "${category.name}:${lane.name}",
+                    title = shelfTitle(category, lane),
+                    items = items
+                )
+            }
+
+            val all = LinkedHashMap<String, ContentItem>()
+            shelves.forEach { shelf -> shelf.items.forEach { mergeInto(all, it) } }
+
+            val fetched = order.toList()
+            val canPage = fetched.any { result ->
+                result.status.available && result.lanes.values.any { it.isNotEmpty() }
+            }
+            return CategoryFeed(
+                category = category,
+                shelves = shelves,
+                items = all.values.toList(),
+                statuses = fetched.map { it.status },
+                sources = infos,
+                canLoadMore = canPage
             )
         }
-
-        val all = LinkedHashMap<String, ContentItem>()
-        shelves.forEach { shelf -> shelf.items.forEach { mergeInto(all, it) } }
-
-        val canPage = ordered.any { result ->
-            result.status.available && result.lanes.values.any { it.isNotEmpty() }
-        }
-        return CategoryFeed(
-            category = category,
-            shelves = shelves,
-            items = all.values.toList(),
-            statuses = fetched.map { it.status },
-            sources = infos,
-            canLoadMore = canPage
-        )
     }
 
     private suspend fun fetchSource(
@@ -377,8 +425,8 @@ class ContentRepository(
         if (trimmed.isBlank()) return SearchResponse(trimmed, emptyMap(), emptyList())
 
         val cacheKey = "${category?.name ?: "ALL"}|${titleKey(trimmed)}"
-        val cached = searchCache[cacheKey]
-        if (cached != null && fresh(cached.at, SEARCH_TTL_MS)) return cached.value
+        val cached = searchCache.get(cacheKey)
+        if (cached != null) return cached
 
         val categories = category?.let { listOf(it) } ?: ContentCategory.entries
 
@@ -395,7 +443,7 @@ class ContentRepository(
         perCategory.forEach { result -> grouped[result.category] = result.items }
 
         val response = SearchResponse(trimmed, grouped, perCategory.flatMap { it.statuses })
-        searchCache[cacheKey] = Timed(response, System.currentTimeMillis())
+        searchCache.put(cacheKey, response)
         return response
     }
 
@@ -515,13 +563,13 @@ class ContentRepository(
     /** Details for one provider key, cached briefly so filters/selectors can reuse them. */
     suspend fun detailsFor(ref: ContentSourceRef): Result<MediaDetails> {
         val cacheKey = refId(ref)
-        val cached = detailsCache[cacheKey]
-        if (cached != null && fresh(cached.at, DETAILS_TTL_MS)) return Result.success(cached.value)
+        val cached = detailsCache.get(cacheKey)
+        if (cached != null) return Result.success(cached)
         return runCatching {
             sourceHub.detailsWithUnits(ref.sourceId, ref.key)?.details
                 ?: error("No installed add-on provides details for this title.")
         }.onSuccess { details ->
-            detailsCache[cacheKey] = Timed(details, System.currentTimeMillis())
+            detailsCache.put(cacheKey, details)
         }
     }
 
@@ -534,7 +582,7 @@ class ContentRepository(
             sourceHub.detailsWithUnits(ref.sourceId, ref.key)
                 ?: error("No installed add-on provides details for this title.")
         }.onSuccess { bundle ->
-            detailsCache[refId(ref)] = Timed(bundle.details, System.currentTimeMillis())
+            detailsCache.put(refId(ref), bundle.details)
         }
 
     /**
@@ -807,19 +855,22 @@ class ContentRepository(
         }
 
     private fun mergeInto(target: LinkedHashMap<String, ContentItem>, item: ContentItem) {
-        val key = titleKey(item.title).ifBlank { item.primary.sourceId + "|" + item.primary.key }
+        val key = itemKey(item)
         val existing = target[key]
         if (existing == null) {
             target[key] = item
             return
         }
-        val sources = (existing.sources + item.sources)
-            .distinctBy { ref -> ref.sourceId to ref.key }
-        target[key] = existing.copy(sources = sources)
+        target[key] = existing.copy(sources = mergeSources(existing, item))
     }
 
-    private fun fresh(at: Long, ttl: Long): Boolean =
-        System.currentTimeMillis() - at <= ttl
+    /** The identity a title is merged by: its normalised name, or its provider handle. */
+    private fun itemKey(item: ContentItem): String =
+        titleKey(item.title).ifBlank { item.primary.sourceId + "|" + item.primary.key }
+
+    /** Every provider that returned this title, in first-seen order. */
+    private fun mergeSources(existing: ContentItem, item: ContentItem): List<ContentSourceRef> =
+        (existing.sources + item.sources).distinctBy { ref -> ref.sourceId to ref.key }
 
     /**
      * Interleaves sources by provider name so one extension exposing dozens of variants
@@ -863,5 +914,17 @@ class ContentRepository(
         const val MAX_PARALLEL_DETAILS = 4
         const val MAX_CATALOGS_PER_SOURCE = 4
         const val ENRICH_LIMIT = 80
+
+        /** One entry per destination; three here is already more than can be shown. */
+        val MAX_FEED_ENTRIES = ContentCategory.entries.size
+
+        /** Distinct queries remembered across a session. Each is a small result list. */
+        const val MAX_SEARCH_ENTRIES = 24
+
+        /**
+         * Full chapter lists. Bounded well below the search cache because each entry is a
+         * whole title's units; this is what used to grow without limit.
+         */
+        const val MAX_DETAILS_ENTRIES = 32
     }
 }

@@ -181,20 +181,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun refreshStorage() {
         viewModelScope.launch {
+            // One pass over the download store: the report already carries the byte total
+            // that used to be asked for separately with a second full folder walk, so
+            // opening Settings no longer walks the saved chapters twice.
+            val report = withContext(Dispatchers.IO) { container.downloads.storageReport() }
             _storage.value = withContext(Dispatchers.IO) {
                 StorageStats(
                     cacheBytes = sizeOf(container.cacheDir),
                     extensionBytes = sizeOf(File(container.filesDir, "extensions")),
-                    downloadBytes = container.downloads.usedBytes(),
+                    downloadBytes = report.totalBytes,
                     // Room keeps allfun.db beside files/, not inside it, so asking for
                     // files/databases always reported 0 B. Ask for the real path.
                     databaseBytes = container.appContext.getDatabasePath("allfun.db")
                         .parentFile?.let(::sizeOf) ?: 0L
                 )
             }
-            _storageReport.value = withContext(Dispatchers.IO) {
-                container.downloads.storageReport()
-            }
+            _storageReport.value = report
         }
     }
 

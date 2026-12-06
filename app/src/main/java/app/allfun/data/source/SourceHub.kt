@@ -3,6 +3,7 @@ package app.allfun.data.source
 import android.content.Context
 import android.net.Uri
 import app.allfun.BuildConfig
+import app.allfun.data.TimedLruCache
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.MediaDao
 import app.allfun.data.db.SourceDao
@@ -45,7 +46,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Creates live [MediaSource] instances from stored rows and installs new sources.
@@ -197,13 +197,17 @@ class SourceHub(
      */
     fun isStreamProviderOnly(entity: SourceEntity): Boolean {
         if (entity.type != SourceType.VIDEO) return false
-        val config = runCatching {
-            Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject
-        }.getOrNull() ?: return false
-        if (config.str("kind") != "stremio") return false
-        val manifest = config.obj("manifest") ?: return false
-        return manifest.arr("catalogs").isNullOrEmpty() &&
-            StremioManifest.supports(manifest, "stream")
+        val configJson = entity.configJson ?: "{}"
+        streamOnlyByConfig.get(configJson)?.let { return it }
+        val answer = runCatching {
+            val config = Json.parseToJsonElement(configJson).jsonObject
+            if (config.str("kind") != "stremio") return@runCatching false
+            val manifest = config.obj("manifest") ?: return@runCatching false
+            manifest.arr("catalogs").isNullOrEmpty() &&
+                StremioManifest.supports(manifest, "stream")
+        }.getOrDefault(false)
+        streamOnlyByConfig.put(configJson, answer)
+        return answer
     }
 
     /**
@@ -336,8 +340,10 @@ class SourceHub(
     /** A detail page and its chapter/episode list, resolved in one lookup. */
     data class DetailsBundle(val details: MediaDetails, val units: List<UnitStub>)
 
-    private data class CachedDetails(val value: DetailsBundle, val at: Long)
-    private val detailsCache = ConcurrentHashMap<String, CachedDetails>()
+    // The same bounded cache the content layer uses. Each entry is a whole chapter list,
+    // so an unbounded map here pinned every title browsed until the process died.
+    private val detailsCache =
+        TimedLruCache<String, DetailsBundle>(DETAILS_TTL_MS, MAX_CACHED_DETAILS)
 
     /**
      * Fetches outlive the screen that started them: the category screen navigates away
@@ -348,6 +354,18 @@ class SourceHub(
 
     /** Chapter page lists, shared by the reader and downloads. */
     private val pageLists = PageListCache()
+
+    /**
+     * Whether a source is a stream-only addon, remembered per config blob.
+     *
+     * [isStreamProviderOnly] parses the whole stored Stremio manifest, and it is asked for
+     * every source on every feed build, search and `onResume`. A manifest only changes when
+     * the source row is rewritten, so the answer is keyed by the config JSON itself rather
+     * than by id: a reinstall that changes the catalogs produces a new string and therefore
+     * a fresh answer, while re-reading the same row costs a map lookup.
+     */
+    private val streamOnlyByConfig =
+        TimedLruCache<String, Boolean>(Long.MAX_VALUE, MAX_MANIFEST_ENTRIES)
 
     /**
      * A chapter's page URLs, from the source that owns it.
@@ -394,9 +412,7 @@ class SourceHub(
      */
     suspend fun detailsWithUnits(sourceId: String, key: String): DetailsBundle? {
         val cacheKey = "$sourceId|$key"
-        detailsCache[cacheKey]
-            ?.takeIf { System.currentTimeMillis() - it.at <= DETAILS_TTL_MS }
-            ?.let { return it.value }
+        detailsCache.get(cacheKey)?.let { return it }
 
         // Two screens open the same title at once, and an extension rejects a second
         // getMangaUpdate for the same manga while the first is running. Sharing the
@@ -417,14 +433,14 @@ class SourceHub(
                 // Keep the cached row; the screen shows what it already has.
                 null
             } ?: return@run null
-            detailsCache[cacheKey] = CachedDetails(bundle, System.currentTimeMillis())
+            detailsCache.put(cacheKey, bundle)
             bundle
         }
     }
 
     /** Forgets a cached detail page, e.g. after the user removes the addon that served it. */
     fun forgetDetails(sourceId: String) {
-        detailsCache.keys.removeAll { it.startsWith("$sourceId|") }
+        detailsCache.removeIf { it.startsWith("$sourceId|") }
     }
 
     /** Forgets a source's remembered chapter page lists. */
@@ -708,5 +724,15 @@ class SourceHub(
 
         /** Enough alternatives to escape a dead tracker without an endless picker. */
         const val MAX_STREAMS = 60
+
+        /**
+         * Detail pages kept in memory. Each one carries the title's whole chapter list, so
+         * this is deliberately smaller than the page-list cache: 32 titles is far more than
+         * a reader moves between in one session, and past that the LRU drops the oldest.
+         */
+        const val MAX_CACHED_DETAILS = 32
+
+        /** Parsed manifests kept for stream-only detection; one per installed addon. */
+        const val MAX_MANIFEST_ENTRIES = 256
     }
 }

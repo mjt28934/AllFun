@@ -30,10 +30,12 @@ data class DownloadGroup(
     val title: String,
     val rows: List<DownloadEntity>
 ) {
-    val active: List<DownloadEntity> get() = rows.filter { it.status.isActive }
-    val completed: List<DownloadEntity> get() = rows.filter { it.status == DownloadStatus.COMPLETED }
-    val failed: List<DownloadEntity> get() = rows.filter {
-        it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
+    val active: List<DownloadEntity> by lazy { rows.filter { it.status.isActive } }
+    val completed: List<DownloadEntity> by lazy {
+        rows.filter { it.status == DownloadStatus.COMPLETED }
+    }
+    val failed: List<DownloadEntity> by lazy {
+        rows.filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }
     }
 
     /**
@@ -41,26 +43,27 @@ data class DownloadGroup(
      * download has nothing readable behind it yet, so including it would overstate what the
      * user could delete and free.
      */
-    val completedBytes: Long
-        get() = completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
+    val completedBytes: Long by lazy {
+        completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
+    }
 
     /**
      * Transfer progress for the header. Only rows that really reported progress count, so
      * a title with one finished chapter and one fresh queue entry does not read as 0%, and
      * a server that sent no length leaves the number out instead of inventing one.
      */
-    val progress: Int?
-        get() {
-            val active = active
-            if (active.isEmpty()) {
-                return if (rows.isNotEmpty() && completed.size == rows.size) 100 else null
-            }
+    val progress: Int? by lazy {
+        val active = active
+        if (active.isEmpty()) {
+            if (rows.isNotEmpty() && completed.size == rows.size) 100 else null
+        } else {
             val measured = active.filter { it.progress in 1..100 }
-            return measured.takeIf { it.isNotEmpty() }
+            measured.takeIf { it.isNotEmpty() }
                 ?.map { it.progress }
                 ?.average()
                 ?.toInt()
         }
+    }
 }
 
 data class DownloadsUiState(
@@ -69,21 +72,25 @@ data class DownloadsUiState(
     val paused: Boolean = false
 ) {
     /** The live queue in its explicit, persisted order. */
-    val active: List<DownloadEntity>
-        get() = rows.filter { it.status.isActive }
+    val active: List<DownloadEntity> by lazy {
+        rows.filter { it.status.isActive }
             .sortedWith(compareBy({ it.queueOrder }, { it.createdAt }))
+    }
 
-    val completed: List<DownloadEntity>
-        get() = rows.filter { it.status == DownloadStatus.COMPLETED }
+    val completed: List<DownloadEntity> by lazy {
+        rows.filter { it.status == DownloadStatus.COMPLETED }
             .sortedByDescending { it.completedAt ?: it.createdAt }
+    }
 
-    val failed: List<DownloadEntity>
-        get() = rows.filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }
+    val failed: List<DownloadEntity> by lazy {
+        rows.filter { it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED }
             .sortedByDescending { it.createdAt }
+    }
 
     /** Bytes recorded for completed downloads; these are the files really on disk. */
-    val completedBytes: Long
-        get() = completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
+    val completedBytes: Long by lazy {
+        completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
+    }
 
     /** The number shown in the queue title. */
     val activeCount: Int get() = rows.count { it.status.isActive }
@@ -94,27 +101,26 @@ data class DownloadsUiState(
     /** Paused rows only; items waiting for Wi-Fi cannot be resumed by a button. */
     val pausedCount: Int get() = rows.count { it.isPaused }
 
-    val groups: List<DownloadGroup>
-        get() {
-            val grouped = rows.groupBy { it.mediaId }
-                .map { (mediaId, items) ->
-                    DownloadGroup(
-                        mediaId = mediaId,
-                        title = items.first().mediaTitle,
-                        rows = items.sortedWith(
-                            compareBy<DownloadEntity> { statusRank(it.status) }
-                                .thenBy { it.queueOrder }
-                                .thenBy { it.createdAt }
-                        )
+    val groups: List<DownloadGroup> by lazy {
+        val grouped = rows.groupBy { it.mediaId }
+            .map { (mediaId, items) ->
+                DownloadGroup(
+                    mediaId = mediaId,
+                    title = items.first().mediaTitle,
+                    rows = items.sortedWith(
+                        compareBy<DownloadEntity> { statusRank(it.status) }
+                            .thenBy { it.queueOrder }
+                            .thenBy { it.createdAt }
                     )
-                }
-            // Groups follow the position of their first queued item, like Komikku's headers.
-            return grouped.sortedWith(
-                compareBy<DownloadGroup> {
-                    it.active.minOfOrNull { row -> row.queueOrder } ?: Long.MAX_VALUE
-                }.thenByDescending { group -> group.rows.maxOf { it.createdAt } }
-            )
-        }
+                )
+            }
+        // Groups follow the position of their first queued item, like Komikku's headers.
+        grouped.sortedWith(
+            compareBy<DownloadGroup> {
+                it.active.minOfOrNull { row -> row.queueOrder } ?: Long.MAX_VALUE
+            }.thenByDescending { group -> group.rows.maxOf { it.createdAt } }
+        )
+    }
 
     private fun statusRank(status: DownloadStatus): Int = when (status) {
         DownloadStatus.QUEUED, DownloadStatus.WAITING, DownloadStatus.RUNNING -> 0

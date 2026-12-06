@@ -98,8 +98,13 @@ fun MediaKind.markColor(): Color = when (this) {
 }
 
 /**
- * Cover with a real cache key and a short cross-fade. The fallback is drawn by the same
- * composable, so a missing image never leaves a blank hole.
+ * Cover with a short cross-fade. The fallback is drawn by the same composable, so a
+ * missing image never leaves a blank hole.
+ *
+ * The cache keys are left to Coil on purpose. Pinning them to the URL (which this used to
+ * do) skips the size component Coil folds into a memory key, so the 136 dp shelf card and
+ * the full-width hero would share one entry: whichever decoded first won, and the other
+ * size then had to decode again because the bitmap did not fit.
  */
 @Composable
 fun CoverImage(
@@ -114,8 +119,6 @@ fun CoverImage(
             model = ImageRequest.Builder(LocalContext.current)
                 .data(url)
                 .crossfade(180)
-                .memoryCacheKey(url)
-                .diskCacheKey(url)
                 .build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,

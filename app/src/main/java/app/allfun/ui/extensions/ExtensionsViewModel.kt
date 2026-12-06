@@ -607,15 +607,24 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
     private suspend fun performInstall(entry: RepoExtension) {
         when (entry.kind) {
             RepositoryKind.MANGA -> {
-                val bytes = container.http.getBytes(entry.downloadUrl, maxBytes = 96L * 1024 * 1024)
-                if (bytes.size < 64) error("The repository returned an empty extension file")
                 val signingKey = _state.value.repos
                     .firstOrNull { it.config.url == entry.repoUrl }
                     ?.contents
                     ?.signingKey
                 val temp = File.createTempFile("allfun-extension-", ".apk", container.cacheDir)
                 try {
-                    temp.outputStream().use { it.write(bytes) }
+                    // Streamed to disk rather than buffered: a large APK used to be read into
+                    // one ByteArray and written out again, which could exhaust the heap before
+                    // the install even started. The file is only handed to the installer once
+                    // the transfer has finished.
+                    container.http.download(
+                        url = entry.downloadUrl,
+                        target = temp,
+                        maxBytes = 96L * 1024 * 1024
+                    )
+                    if (temp.length() < 64) {
+                        error("The repository returned an empty extension file")
+                    }
                     container.sourceHub
                         .addExtension(
                             file = temp,

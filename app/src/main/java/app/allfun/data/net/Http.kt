@@ -15,6 +15,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
@@ -129,43 +130,60 @@ class Http(
     }
 
     /**
-     * Downloads a binary payload with a hard size ceiling. Repository APKs and plugin
-     * scripts are untrusted input; an accidental multi-gigabyte response must not fill
-     * the device before validation runs.
+     * Downloads a binary payload straight to [target], with a hard size ceiling.
+     *
+     * Repository APKs are untrusted input; an accidental multi-gigabyte response must not
+     * fill the device before validation runs. Writing through to disk instead of returning
+     * a `ByteArray` is what keeps that ceiling honest: an install used to buffer the whole
+     * file in memory first, and a 96 MB APK under the 192 MB heap limit could fail the
+     * install by running the process out of memory before the size check ever mattered.
+     *
+     * On any failure [target] is deleted, so a caller never validates a half-written file.
      */
-    suspend fun getBytes(
+    suspend fun download(
         url: String,
+        target: File,
         headers: Map<String, String> = emptyMap(),
         maxBytes: Long = 64L * 1024 * 1024
-    ): ByteArray = withContext(Dispatchers.IO) {
+    ): File = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code} for ${request.url}")
-            }
-            val body = response.body ?: throw IOException("Empty response")
-            val declared = body.contentLength()
-            if (declared > maxBytes) {
-                throw IOException("The file is larger than the ${maxBytes / (1024 * 1024)} MB limit")
-            }
-            val output = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(16 * 1024)
-            body.byteStream().use { input ->
-                var total = 0L
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > maxBytes) {
-                        throw IOException("The file is larger than the ${maxBytes / (1024 * 1024)} MB limit")
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("HTTP ${response.code} for ${request.url}")
+                }
+                val body = response.body ?: throw IOException("Empty response")
+                val declared = body.contentLength()
+                if (declared > maxBytes) {
+                    throw IOException("The file is larger than the ${maxBytes / (1024 * 1024)} MB limit")
+                }
+                val buffer = ByteArray(16 * 1024)
+                target.outputStream().buffered().use { output ->
+                    body.byteStream().use { input ->
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            total += read
+                            // A chunked response declares no length, so the ceiling has to be
+                            // enforced on the bytes that actually arrive.
+                            if (total > maxBytes) {
+                                throw IOException(
+                                    "The file is larger than the ${maxBytes / (1024 * 1024)} MB limit"
+                                )
+                            }
+                            output.write(buffer, 0, read)
+                        }
                     }
-                    output.write(buffer, 0, read)
                 }
             }
-            output.toByteArray()
+            target
+        } catch (throwable: Throwable) {
+            target.delete()
+            throw throwable
         }
     }
 

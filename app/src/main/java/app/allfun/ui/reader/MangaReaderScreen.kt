@@ -1,5 +1,7 @@
 package app.allfun.ui.reader
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -808,6 +810,9 @@ private fun VerticalPages(
 ) {
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = startPage)
     var lastScrollEnd by remember { mutableLongStateOf(0L) }
+    // Learned from the pages that have decoded in this chapter; see PageAspect. Kept per
+    // chapter so a webtoon estimate never leaks into a paged comic and back.
+    var aspect by remember(pages) { mutableFloatStateOf(0f) }
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -849,6 +854,10 @@ private fun VerticalPages(
                 contentScale = when (fit) {
                     MangaFit.WIDTH -> ContentScale.FillWidth
                     MangaFit.HEIGHT, MangaFit.WHOLE_PAGE -> ContentScale.Fit
+                },
+                aspect = aspect,
+                learnAspect = { width, height ->
+                    aspect = PageAspect.learn(aspect, width, height)
                 }
             )
         }
@@ -1105,39 +1114,90 @@ private fun PagedPages(
  * count is part of the request's parameters, which Coil compares when deciding whether a
  * new model needs a new request; without it, asking for the same URL again would be
  * treated as "no change" and the failed result would stay.
+ *
+ * [learnAspect] is called with the size of every page that decodes, so the chapter's
+ * placeholder estimate improves as the reader scrolls (see [PageAspect]). It is optional
+ * because the paged reader hands the page a full-screen box and never depends on the
+ * placeholder for its layout.
  */
 @Composable
 private fun MangaPage(
     url: String,
     index: Int,
     modifier: Modifier = Modifier,
-    contentScale: ContentScale
+    contentScale: ContentScale,
+    aspect: Float = PageAspect.DEFAULT,
+    learnAspect: ((Int, Int) -> Unit)? = null
 ) {
     var attempt by remember(url) { mutableIntStateOf(0) }
-    SubcomposeAsyncImage(
-        model = ImageRequest.Builder(LocalContext.current)
+    // Coil compares `listener` when deciding whether the model changed, and a lambda
+    // rebuilt on every recomposition is never equal to the last one. A stable holder
+    // object carries the current callback, so learning a page's size cannot make the
+    // reader re-issue every image on the next frame.
+    val learner = remember { AspectLearner() }
+    learner.onSize = learnAspect
+    val context = LocalContext.current
+    // Remembered so a retry (the only thing that may change the request) rebuilds it, while
+    // a new frame just reuses the same request.
+    val request = remember(url, attempt) {
+        ImageRequest.Builder(context)
             .data(url)
             // Only retries carry a parameter. The first load must keep the plain cache
             // key, or a page would be cached under a different key than the one a later
             // visit asks for.
             .apply { if (attempt > 0) setParameter("retry", attempt) }
-            .build(),
+            // Listener callbacks can arrive off the main thread; the caller only ever
+            // writes Compose state, so hand the size over on the main one. The paged reader
+            // never passes a learner, so it does not pay for the listener at all.
+            .apply {
+                if (learner.onSize != null) {
+                    listener(
+                        onSuccess = { _, result ->
+                            val width = result.drawable.intrinsicWidth
+                            val height = result.drawable.intrinsicHeight
+                            learner.main.post { learner.onSize?.invoke(width, height) }
+                        }
+                    )
+                }
+            }
+            .build()
+    }
+    SubcomposeAsyncImage(
+        model = request,
         contentDescription = "Page ${index + 1}",
         contentScale = contentScale,
         modifier = modifier,
-        loading = { MangaPagePlaceholder(index + 1) },
+        loading = { MangaPagePlaceholder(index + 1, aspectReserved = aspect) },
         error = {
-            MangaPageFailed(index + 1, onRetry = { attempt++ })
+            MangaPageFailed(index + 1, aspectReserved = aspect, onRetry = { attempt++ })
         }
     )
 }
 
+/**
+ * Holds the current [MangaPage] size callback so the image request's listener can stay the
+ * same object across recompositions (see [MangaPage]).
+ *
+ * The handler is per page and created on first use: the class is only ever built inside a
+ * composable, whereas a top-level handler would run `Looper.getMainLooper` when the file's
+ * class initialises, which unit tests on the plain JVM cannot do.
+ */
+private class AspectLearner {
+    var onSize: ((Int, Int) -> Unit)? = null
+    val main: Handler by lazy { Handler(Looper.getMainLooper()) }
+}
+
+/**
+ * The page that has not decoded yet. It reserves the chapter's learned aspect so a webtoon
+ * strip takes roughly the space it will occupy once loaded, instead of collapsing to a
+ * landscape box and then pushing every later page down.
+ */
 @Composable
-private fun MangaPagePlaceholder(page: Int) {
+private fun MangaPagePlaceholder(page: Int, aspectReserved: Float = PageAspect.DEFAULT) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
+            .aspectRatio(PageAspect.resolve(aspectReserved))
             .background(AllFun.colors.surface2),
         contentAlignment = Alignment.Center
     ) {
@@ -1166,13 +1226,17 @@ private fun MangaPagePlaceholder(page: Int) {
  * Coil compares to decide whether to reload.
  */
 @Composable
-private fun MangaPageFailed(page: Int, onRetry: () -> Unit) {
+private fun MangaPageFailed(
+    page: Int,
+    aspectReserved: Float = PageAspect.DEFAULT,
+    onRetry: () -> Unit
+) {
     // One tap target for the whole failed page; a nested button would only add a second
     // way to do the same thing.
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .aspectRatio(2f / 3f)
+            .aspectRatio(PageAspect.resolve(aspectReserved))
             .background(AllFun.colors.surface2)
             .clickable(
                 role = androidx.compose.ui.semantics.Role.Button,

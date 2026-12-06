@@ -26,4 +26,18 @@ class FormatTest {
         assertEquals("1 episode", countLabel(1, "Episode"))
         assertEquals("0 chapters", countLabel(0, "Chapter"))
     }
+
+    @Test
+    fun pagesLabelMatchesTheChapterRowAndSheet() {
+        assertEquals("1 page", pagesLabel(1))
+        assertEquals("14 pages", pagesLabel(14))
+    }
+
+    @Test
+    fun pagesLabelSaysNothingWhenTheProviderSentNoSize() {
+        assertEquals("", pagesLabel(null))
+        assertEquals("", pagesLabel(0))
+        // A provider that sends -1 for "unknown" must not print "-1 pages".
+        assertEquals("", pagesLabel(-3))
+    }
 }
