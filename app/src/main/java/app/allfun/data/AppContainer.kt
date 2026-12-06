@@ -93,7 +93,12 @@ class AppContainer(context: Context) {
     /** Reads the manga/novel repository indexes the Extensions screen discovers. */
     val extensionRepo = ExtensionRepository(http)
 
-    val library = LibraryRepository(database.mediaDao(), database.episodeDao())
+    val library = LibraryRepository(
+        database.mediaDao(),
+        database.episodeDao(),
+        database.progressDao(),
+        database.downloadDao()
+    )
     val progress = ProgressRepository(database.progressDao())
     val sources = SourceRepository(database.sourceDao())
     val bookImporter = BookImporter(app, database)

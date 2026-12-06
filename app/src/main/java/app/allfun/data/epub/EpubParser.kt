@@ -66,7 +66,16 @@ object EpubParser {
         val rootFile = containerDoc.getElementsByTagName("rootfile").item(0) as? Element
             ?: error("Not an EPUB: no rootfile in container.xml")
         val opfRel = rootFile.getAttribute("full-path")
-        val opf = File(targetDir, opfRel)
+        val root = targetDir.canonicalPath + File.separator
+        val opf = File(targetDir, opfRel).let { candidate ->
+            val canonical = candidate.canonicalFile
+            // `full-path` is untrusted XML. Without this check a crafted `../../x.opf` reads
+            // a file outside the extracted book before the exists() test fails.
+            if (!canonical.path.startsWith(root)) {
+                error("Not an EPUB: package document path escapes the book")
+            }
+            canonical
+        }
         if (!opf.exists()) error("Not an EPUB: package document $opfRel is missing")
 
         val opfDir = opf.parentFile

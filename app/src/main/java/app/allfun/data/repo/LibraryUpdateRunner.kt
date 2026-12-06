@@ -53,7 +53,13 @@ class LibraryUpdateRunner(
         // Movies and books have no chapter feed to poll: one plays a stream, the other is a
         // local file. Asking their source for units every few hours achieves nothing.
         if (!media.kind.isReading) return null
-        val source = container.sourceHub.sourceFor(media.sourceId) ?: return null
+        val source = container.sourceHub.sourceFor(media.sourceId) ?: run {
+            // A removed or broken extension must not pin this title to the front of every
+            // future batch. Marking it checked lets the rotation move on; if the source
+            // comes back, the title is checked again on its next turn.
+            container.library.markChecked(media.id, now)
+            return null
+        }
         val ref = ContentSourceRef(
             sourceId = media.sourceId,
             sourceName = source.name,
@@ -61,14 +67,19 @@ class LibraryUpdateRunner(
             type = source.type
         )
         val bundle = try {
-            container.content.detailsWithUnits(ref).getOrNull()
+            container.content.detailsWithUnits(ref, force = true).getOrNull()
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Throwable) {
             // Offline, a dead provider, or an extension that refuses a second update for the
-            // same manga. The title keeps its count until a later run succeeds.
+            // same manga. The title keeps its count until a later run succeeds, and moving
+            // it to the back keeps one broken provider from starving the rest of the shelf.
+            container.library.markChecked(media.id, now)
             return null
-        } ?: return null
+        } ?: run {
+            container.library.markChecked(media.id, now)
+            return null
+        }
         val added = container.library.recordUpdate(media.id, bundle.units, now)
         if (added == 0) return null
         return container.library.media(media.id)

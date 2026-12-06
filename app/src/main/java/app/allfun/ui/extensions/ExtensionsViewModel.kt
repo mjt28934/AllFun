@@ -457,6 +457,7 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } else {
                 refreshInstalled()
+                container.content.invalidateSourceCaches()
                 _messages.send("Installed ${entity.name}")
                 _state.update {
                     it.copy(
@@ -492,6 +493,7 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
                 )
             } else {
                 refreshInstalled()
+                container.content.invalidateSourceCaches()
                 _messages.send("Installed ${entity.name}")
             }
             _state.update {
@@ -553,6 +555,7 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
             }
             try {
                 performInstall(entry)
+                container.content.invalidateSourceCaches()
                 _messages.send((if (isUpdate) "Updated " else "Installed ") + entry.name)
                 refreshInstalled()
             } catch (throwable: Throwable) {
@@ -653,6 +656,7 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
         if (item.sourceIds.isEmpty()) return
         viewModelScope.launch {
             item.sourceIds.forEach { container.sources.setEnabled(it, enabled) }
+            container.content.invalidateSourceCaches()
             _messages.send(
                 if (enabled) {
                     "Enabled ${item.name}"
@@ -670,6 +674,7 @@ class ExtensionsViewModel(private val container: AppContainer) : ViewModel() {
             try {
                 item.sourceIds.forEach { container.sourceHub.remove(it) }
                 item.apkName?.let { container.extensions.remove(it) }
+                container.content.invalidateSourceCaches()
                 _messages.send(
                     "Removed ${item.name}. Library entries stay, but need this extension to load."
                 )

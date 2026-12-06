@@ -103,7 +103,14 @@ class DownloadStorage(private val context: Context) {
     /** Creates every missing directory in [segments] under the base's `AllFun` folder. */
     fun createDir(base: DownloadBase, segments: List<String>): Uri? = when (base) {
         is DownloadBase.Private -> {
-            val dir = File(base.root, segments.joinToString(File.separator)).apply { mkdirs() }
+            val root = runCatching { base.root.canonicalFile }.getOrNull() ?: return null
+            val dir = runCatching {
+                File(root, segments.joinToString(File.separator)).canonicalFile
+            }.getOrNull() ?: return null
+            // Defense in depth: a provider name must never escape the downloads root even if
+            // a future caller forgets to sanitise a segment.
+            if (dir != root && !dir.path.startsWith(root.path + File.separator)) return null
+            dir.mkdirs()
             Uri.fromFile(dir)
         }
         is DownloadBase.Shared -> createSharedDir(base, segments)
@@ -119,13 +126,21 @@ class DownloadStorage(private val context: Context) {
             path = "$path|$name"
             val cached = directoryCache[path]
             if (cached != null) {
-                current = doc(cached) ?: return null
-                continue
+                // The user can delete a downloaded chapter from another app or from the
+                // Downloads screen. A cached URI is only reusable while the folder still
+                // exists; otherwise a re-download of the same chapter fails until restart.
+                val document = doc(cached)
+                if (document?.exists() == true && document.isDirectory) {
+                    current = document
+                    continue
+                }
+                directoryCache.remove(path)
             }
             val child = current.findFile(name)
                 ?.takeIf { it.isDirectory }
                 ?: current.createDirectory(name)
                 ?: return null
+            if (directoryCache.size >= MAX_CACHED_DIRECTORIES) directoryCache.clear()
             directoryCache[path] = child.uri
             current = child
         }
@@ -167,12 +182,21 @@ class DownloadStorage(private val context: Context) {
                 // so `parentFile` is null there. The folder is still derivable from the
                 // document id that the tree URI already carries.
                 val parent = doc(uri)?.parentFile ?: parentOf(uri)
-                parent?.listFiles()?.map { child ->
-                    Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
-                }.orEmpty()
+                parent?.let(::listingFilesIn).orEmpty()
             }
         }
     }.getOrDefault(emptyList())
+
+    /** [listing] for a folder already resolved to a [DocumentFile]. */
+    private fun listingFilesIn(parent: DocumentFile): List<Sibling> = contentListing(parent.uri)
+
+    /** One query for the file rows of a `content://` folder, or the per-child fallback. */
+    private fun contentListing(dir: Uri): List<Sibling> =
+        queryChildren(dir)?.filterNot { it.isDirectory }?.map { it.toSibling() }
+            ?: doc(dir)?.listFiles()
+                ?.filter { it.isFile && it.name != null }?.map { child ->
+                    Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
+                }.orEmpty()
 
     /**
      * Everything directly inside the folder [dir], with names, sizes and URIs.
@@ -181,17 +205,84 @@ class DownloadStorage(private val context: Context) {
      * costs a content query per page: checking, then sizing, then finding it again. One
      * listing answers all of them at once, which is what makes a saved chapter open at
      * once instead of after a visible pause.
+     *
+     * That only held for names before. `DocumentFile.length()` is a separate query per
+     * child, so a 200-page chapter still cost about 200 of them and the pause came back
+     * the moment the caller wanted sizes. The provider is asked once for a cursor that
+     * carries `DISPLAY_NAME`, `SIZE` and `DOCUMENT_ID` together, and a provider that
+     * refuses that projection falls back to the per-child read instead of an empty list.
      */
     fun listing(dir: Uri): List<Sibling> = runCatching {
         when (dir.scheme) {
             "file" -> dir.path?.let(::File)?.listFiles()?.filter { it.isFile }?.map { file ->
                 Sibling(file.name, file.length(), Uri.fromFile(file).toString())
             }.orEmpty()
-            else -> doc(dir)?.listFiles()?.filter { it.isFile && it.name != null }?.map { child ->
-                Sibling(child.name.orEmpty(), child.length(), child.uri.toString())
-            }.orEmpty()
+            else -> contentListing(dir)
         }
     }.getOrDefault(emptyList())
+
+    /** One row of a folder listing, before the callers decide which kinds they want. */
+    private class ChildRow(
+        val name: String,
+        val size: Long,
+        val uri: String,
+        val isDirectory: Boolean
+    ) {
+        fun toSibling(): Sibling = Sibling(name, size, uri)
+    }
+
+    /**
+     * One round trip for a whole folder, or null when the provider will not answer
+     * `DISPLAY_NAME`/`SIZE`/`DOCUMENT_ID` and the caller should fall back.
+     *
+     * Directories are included so a size walk can see them; [listing] keeps only files,
+     * because a folder inside a chapter folder is not a page, a subtitle or the manifest.
+     */
+    private fun queryChildren(dir: Uri): List<ChildRow>? {
+        val childrenUri = runCatching {
+            DocumentsContract.buildChildDocumentsUriUsingTree(
+                dir,
+                DocumentsContract.getDocumentId(dir)
+            )
+        }.getOrNull() ?: return null
+        // Explicit try/finally rather than `?.use`: the cursor is the one resource here
+        // that a provider can fail to hand back, and closing it on every path (including
+        // the two early returns below) is easier to check than a safe-call chain.
+        val cursor = runCatching {
+            resolver.query(childrenUri, CHILD_PROJECTION, null, null, null)
+        }.getOrNull() ?: return null
+        // A provider that fails halfway through the rows is treated the same as one that
+        // refuses the projection: the caller falls back to per-child reads.
+        return runCatching {
+            try {
+                val nameAt = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val sizeAt = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val idAt = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val mimeAt = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                if (nameAt < 0 || idAt < 0) return@runCatching null
+                val rows = ArrayList<ChildRow>(cursor.count)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getString(idAt) ?: continue
+                    rows += ChildRow(
+                        name = cursor.getString(nameAt).orEmpty(),
+                        // A size the provider does not keep is reported as -1; a page with
+                        // no known size is 0 bytes as far as a caller is concerned.
+                        size = if (sizeAt >= 0 && !cursor.isNull(sizeAt)) {
+                            cursor.getLong(sizeAt).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        },
+                        uri = DocumentsContract.buildDocumentUriUsingTree(dir, id).toString(),
+                        isDirectory = mimeAt >= 0 &&
+                            cursor.getString(mimeAt) == DocumentsContract.Document.MIME_TYPE_DIR
+                    )
+                }
+                rows
+            } finally {
+                cursor.close()
+            }
+        }.getOrNull()
+    }
 
     /**
      * The folder that contains [uri], or null when it is the tree root or not a folder.
@@ -321,8 +412,23 @@ class DownloadStorage(private val context: Context) {
         return target
     }
 
-    fun readText(uri: Uri): String? = runCatching {
-        resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+    fun readText(uri: Uri, limit: Long = MAX_TEXT_BYTES): String? = runCatching {
+        // Hoisted for the same reason as [queryChildren]: a `?.use` leaves the null branch
+        // invisible, so a missed close looks identical to a handled one.
+        val input = resolver.openInputStream(uri) ?: return@runCatching null
+        input.use {
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > limit) throw IOException("That file is too large to read")
+                output.write(buffer, 0, read)
+            }
+            output.toByteArray().toString(Charsets.UTF_8)
+        }
     }.getOrNull()
 
     /**
@@ -417,14 +523,7 @@ class DownloadStorage(private val context: Context) {
     fun size(uri: Uri?): Long {
         if (uri == null) return 0L
         return when (uri.scheme) {
-            "content" -> {
-                val document = doc(uri)
-                if (document?.isDirectory == true) {
-                    document.listFiles().sumOf { if (it.isDirectory) size(it.uri) else it.length() }
-                } else {
-                    document?.length() ?: 0L
-                }
-            }
+            "content" -> sizeOfDocument(uri)
             else -> {
                 val file = uri.path?.let(::File) ?: return 0L
                 if (file.isDirectory) {
@@ -436,7 +535,43 @@ class DownloadStorage(private val context: Context) {
         }
     }
 
-    fun nonEmpty(uri: Uri?): Boolean = exists(uri) && size(uri) > 0L
+    /**
+     * Sums a document tree from the listings, not from [DocumentFile].
+     *
+     * The old version called `listFiles()` and then recursed through `size(child.uri)`,
+     * which re-wrapped every child and asked the provider about it again one at a time.
+     * A saved chapter is one flat folder of pages, so the common case needs exactly one
+     * query and no recursion at all; a nested folder costs one listing per level instead
+     * of one query per entry. Symlink-like loops cannot happen in a tree, but a depth cap
+     * keeps a pathological provider from recursing forever.
+     */
+    private fun sizeOfDocument(uri: Uri, depth: Int = 0): Long {
+        val document = doc(uri) ?: return 0L
+        if (!document.isDirectory) return document.length().coerceAtLeast(0L)
+        if (depth >= MAX_TREE_DEPTH) return 0L
+        // A listing gives every child's size in the same query, so only real subfolders
+        // need another round trip.
+        val children = queryChildren(uri) ?: document.listFiles().map { child ->
+            ChildRow(
+                name = child.name.orEmpty(),
+                size = child.length(),
+                uri = child.uri.toString(),
+                isDirectory = child.isDirectory
+            )
+        }
+        var total = 0L
+        for (child in children) {
+            if (!child.isDirectory) {
+                total += child.size
+            } else {
+                val childUri = parse(child.uri) ?: continue
+                total += sizeOfDocument(childUri, depth + 1)
+            }
+        }
+        return total
+    }
+
+    fun nonEmpty(uri: Uri?): Boolean = hasContent(uri)
 
     /** Whether [uri] is a folder. Used to refuse deleting a title's shelf as one download. */
     fun isDirectory(uri: Uri?): Boolean {
@@ -460,7 +595,10 @@ class DownloadStorage(private val context: Context) {
             "content" -> {
                 val document = doc(uri) ?: return false
                 if (!document.isDirectory) return document.length() > 0L
-                document.listFiles().any { it.isFile && it.length() > 0L }
+                // The folder listing already carries every child's size, so "is anything
+                // in here" costs one query instead of one per page.
+                queryChildren(uri)?.any { !it.isDirectory && it.size > 0L }
+                    ?: document.listFiles().any { it.isFile && it.length() > 0L }
             }
             else -> {
                 val file = uri.path?.let(::File) ?: return false
@@ -485,6 +623,11 @@ class DownloadStorage(private val context: Context) {
                 }
                 else -> uri.path?.let { File(it).deleteRecursively() }
             }
+        }
+        // A deleted folder must not stay in the directory cache: the next download of the
+        // same chapter would otherwise reuse a document that no longer exists.
+        directoryCache.entries.removeIf { (_, cached) ->
+            cached == uri || cached.toString().startsWith(uri.toString())
         }
     }
 
@@ -572,6 +715,14 @@ class DownloadStorage(private val context: Context) {
     companion object {
         private const val PART_SUFFIX = ".part"
 
+        /** Columns that answer a folder listing in one query instead of one per child. */
+        private val CHILD_PROJECTION = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+
         /**
          * Suffix for a resumable single-file download. Distinct from [PART_SUFFIX] so the
          * storage report does not treat a paused film as garbage and delete it.
@@ -583,6 +734,18 @@ class DownloadStorage(private val context: Context) {
         /** Marker that keeps a downloads folder out of the device gallery. */
         const val NO_MEDIA_FILE = ".nomedia"
 
+        /** Upper bound for a text document read through [readText] (pages.json, a chapter). */
+        const val MAX_TEXT_BYTES = 32L * 1024 * 1024
+
+        /** Directory URIs remembered per process; cleared wholesale when it grows too large. */
+        private const val MAX_CACHED_DIRECTORIES = 512
+
+        /**
+         * Depth cap for [sizeOfDocument]. A picked tree is a tree, so this only stops a
+         * broken provider that lists itself as its own child.
+         */
+        private const val MAX_TREE_DEPTH = 16
+
         /** The SAF provider whose document ids map back to real external-storage paths. */
         private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
@@ -592,11 +755,15 @@ class DownloadStorage(private val context: Context) {
             MediaKind.MOVIE, MediaKind.SERIES -> "Movies"
         }
 
-        fun safeName(name: String): String =
-            name.replace(Regex("""[\\/:*?"<>|]"""), "_")
+        fun safeName(name: String): String {
+            val cleaned = name.replace(Regex("""[\\/:*?"<>|]"""), "_")
                 .trim()
                 .take(60)
-                .ifBlank { "item" }
+            // `.` and `..` are valid single path segments but mean "this folder" and "parent
+            // folder"; a provider title or chapter named `..` would otherwise write outside
+            // the downloads root. They are the only dot-only names that can escape.
+            return cleaned.takeUnless { it.isEmpty() || it == "." || it == ".." } ?: "item"
+        }
 
         /**
          * The document id of the folder that contains [id], given the tree's root id.

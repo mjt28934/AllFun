@@ -17,6 +17,43 @@ package app.allfun.data.settings
  */
 public object ReaderPreferences {
 
+    /**
+     * One field of a title's reader preference, in a write.
+     *
+     * A nullable parameter cannot express this: `null` has to mean either "leave the
+     * stored value alone" (which is what the reader's three chips need, since each one
+     * only knows its own field) or "drop the override". It used to mean the former while
+     * the doc claimed the latter, so a field could be set on a title and never unset
+     * except by clearing every field at once.
+     */
+    public sealed interface Edit<out T> {
+        /** Leave whatever is stored for this field untouched. */
+        public data object Keep : Edit<Nothing>
+
+        /** Store [value] for this field. */
+        public data class Set<T>(public val value: T) : Edit<T>
+
+        /** Drop the override, so this field follows the app settings again. */
+        public data object Clear : Edit<Nothing>
+
+        /**
+         * The value to store, given what is stored now.
+         *
+         * On the interface rather than an extension so `Edit.Clear` borrows its type
+         * argument from the field it is passed to: an extension on `Edit<T>` cannot
+         * resolve `T` from `Edit<Nothing>`, and every clear is written as `Clear`.
+         *
+         * [R] is separate from the interface's own parameter for the same reason; the
+         * cast is sound because a caller pairs a write with the field it came from.
+         */
+        @Suppress("UNCHECKED_CAST")
+        public fun <R> resolved(current: R?): R? = when (this) {
+            is Keep -> current
+            is Clear -> null
+            is Set -> value as R
+        }
+    }
+
     data class Entry(
         val mode: ReaderMode? = null,
         val fit: MangaFit? = null,

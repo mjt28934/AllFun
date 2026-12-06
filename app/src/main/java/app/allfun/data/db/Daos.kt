@@ -78,7 +78,10 @@ interface MediaDao {
      * last checked, so a capped run rotates through the whole library instead of asking the
      * same first fifty every time.
      */
-    @Query("SELECT * FROM media WHERE inLibrary = 1 ORDER BY lastCheckedAt, addedAt")
+    @Query(
+        "SELECT * FROM media WHERE inLibrary = 1 AND kind IN ('MANGA', 'NOVEL') " +
+            "ORDER BY lastCheckedAt, addedAt"
+    )
     suspend fun libraryForUpdate(): List<MediaEntity>
 
     @Query("UPDATE media SET newChapterCount = :count WHERE id = :id")
@@ -218,6 +221,9 @@ interface EpisodeDao {
 
     @Query("DELETE FROM episodes WHERE mediaId = :mediaId")
     suspend fun deleteForMedia(mediaId: String)
+
+    @Query("DELETE FROM episodes WHERE mediaId = :mediaId AND id IN (:ids)")
+    suspend fun deleteByIds(mediaId: String, ids: List<String>)
 
     @Query("SELECT * FROM episodes")
     suspend fun all(): List<EpisodeEntity>
@@ -395,6 +401,9 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE key = :key")
     suspend fun delete(key: String)
 
+    @Query("DELETE FROM downloads WHERE key IN (:keys)")
+    suspend fun deleteKeys(keys: List<String>)
+
     /**
      * Re-points a saved chapter at the chapter row it became after a source migration.
      *
@@ -426,10 +435,17 @@ interface DownloadDao {
     )
     suspend fun markWaitingForWifi()
 
-    /** Returns rows parked for Wi-Fi to the queue once a usable network is back. */
+    /** Parks queued rows while the device has no usable connection. */
+    @Query(
+        "UPDATE downloads SET status = 'WAITING', note = :note " +
+            "WHERE status = 'QUEUED' AND (note IS NULL OR note != 'Paused')"
+    )
+    suspend fun markWaitingForNetwork(note: String)
+
+    /** Returns rows parked for Wi-Fi or connectivity to the queue once a network is back. */
     @Query(
         "UPDATE downloads SET status = 'QUEUED', note = NULL " +
-            "WHERE status = 'WAITING' AND note = 'Waiting for Wi-Fi'"
+            "WHERE status = 'WAITING' AND note IN ('Waiting for Wi-Fi', 'Waiting for network')"
     )
     suspend fun requeueWifiRows()
 

@@ -40,7 +40,7 @@ data class ChapterSkipRules(
         // 0.0 means "no number" for specials, so a rule set listing 0 must not swallow every
         // one-shot in the library. Only an explicitly numbered chapter can match.
         if (number != 0.0 && numbers.contains(number)) return true
-        return titlePatterns.any { matches(it, episode.title) }
+        return matchers.any { it.matches(episode.title) }
     }
 
     /** Applies the rules while keeping the caller's order. */
@@ -55,20 +55,27 @@ data class ChapterSkipRules(
      * the slashes `[scan]` would be a character class and match almost every title. A regex
      * that fails to compile falls back to the substring, slashes and all, so a half-typed
      * pattern never hides the whole chapter list or throws.
+     *
+     * Patterns are compiled once per rules instance instead of once per chapter; a long
+     * series used to recompile every regex for every title in the list.
      */
-    private fun matches(pattern: String, title: String): Boolean {
-        if (pattern.isBlank()) return false
-        val body = pattern.trim()
-        val regex = if (body.length > 2 && body.startsWith('/') && body.endsWith('/')) {
-            runCatching { Regex(body.substring(1, body.length - 1), RegexOption.IGNORE_CASE) }
-                .getOrNull()
-        } else {
-            null
-        }
-        return if (regex != null) {
-            regex.containsMatchIn(title)
-        } else {
-            title.contains(body, ignoreCase = true)
+    private class TitleMatcher(val regex: Regex?, val text: String) {
+        fun matches(title: String): Boolean =
+            regex?.containsMatchIn(title) ?: title.contains(text, ignoreCase = true)
+    }
+
+    private val matchers: List<TitleMatcher> by lazy {
+        titlePatterns.mapNotNull { pattern ->
+            val body = pattern.trim()
+            if (body.isEmpty()) return@mapNotNull null
+            val regex = if (body.length > 2 && body.startsWith('/') && body.endsWith('/')) {
+                runCatching {
+                    Regex(body.substring(1, body.length - 1), RegexOption.IGNORE_CASE)
+                }.getOrNull()
+            } else {
+                null
+            }
+            TitleMatcher(regex, body)
         }
     }
 

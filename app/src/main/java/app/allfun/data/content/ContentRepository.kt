@@ -21,9 +21,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -50,6 +53,12 @@ class ContentRepository(
 
     private val partialFeeds = MutableStateFlow<Map<ContentCategory, CategoryFeed>>(emptyMap())
 
+    /** One build per category at a time, so an older feed cannot overwrite a newer one. */
+    private val feedLocks = ConcurrentHashMap<ContentCategory, Mutex>()
+
+    /** One search per query at a time, so two screens do not fetch every provider twice. */
+    private val searchLocks = ConcurrentHashMap<String, Mutex>()
+
     /**
      * A category feed that is still being assembled. Installing one extension can expose
      * dozens of Tachiyomi sources, so a feed must render as responses arrive instead of
@@ -60,7 +69,9 @@ class ContentRepository(
 
     private data class SourceResult(
         val status: ProviderStatus,
-        val lanes: Map<ContentLane, List<ContentItem>>
+        val lanes: Map<ContentLane, List<ContentItem>>,
+        /** True when this provider says its first catalogue has another page. */
+        val hasMore: Boolean = false
     )
 
     private enum class ContentLane { POPULAR, TRENDING, LATEST, RECENT, OTHER }
@@ -84,11 +95,20 @@ class ContentRepository(
         category: ContentCategory,
         force: Boolean = false
     ): CategoryFeed {
-        val cached = feedCache.get(category)
-        if (!force && cached != null) return cached
-        val feed = buildFeed(category)
-        feedCache.put(category, feed)
-        return feed
+        val lock = feedLocks.computeIfAbsent(category) { Mutex() }
+        return lock.withLock {
+            val cached = feedCache.get(category)
+            if (!force && cached != null) return@withLock cached
+            val feed = buildFeed(category)
+            feedCache.put(category, feed)
+            feed
+        }
+    }
+
+    /** Drops cached feeds and searches after a source is installed, removed or toggled. */
+    fun invalidateSourceCaches() {
+        feedCache.clear()
+        searchCache.clear()
     }
 
     private suspend fun buildFeed(category: ContentCategory): CategoryFeed {
@@ -227,9 +247,11 @@ class ContentRepository(
             shelves.forEach { shelf -> shelf.items.forEach { mergeInto(all, it) } }
 
             val fetched = order.toList()
-            val canPage = fetched.any { result ->
-                result.status.available && result.lanes.values.any { it.isNotEmpty() }
-            }
+            // The button follows the providers that actually page, so a single-page
+            // catalogue no longer offers a "load more" that can only repeat itself. A
+            // source that has not been taught to page reports `hasMore` for any non-empty
+            // page, which is exactly the old behaviour, so nothing loses the button.
+            val canPage = fetched.any { it.hasMore }
             return CategoryFeed(
                 category = category,
                 shelves = shelves,
@@ -277,8 +299,8 @@ class ContentRepository(
 
         // Imported books/videos have no catalogue: their local rows are the catalogue.
         if (catalogs.isEmpty()) {
-            val items = runCatching {
-                timed { source.browse(null, 0) }
+            val localPage = runCatching {
+                timed { source.browsePage(null, 0) }
             }.getOrElse { error ->
                 return SourceResult(
                     ProviderStatus(
@@ -292,6 +314,7 @@ class ContentRepository(
                     emptyMap()
                 )
             }
+            val items = localPage.items
             val laneItems = items.map { stub -> stubToItem(entity, category, null, stub) }
             val lanes = if (laneItems.isEmpty()) emptyMap() else mapOf(ContentLane.OTHER to laneItems)
             return SourceResult(
@@ -305,7 +328,8 @@ class ContentRepository(
                     // until the user imports something. That is an empty shelf, not a fault.
                     message = null
                 ),
-                lanes
+                lanes,
+                hasMore = localPage.hasMore
             )
         }
 
@@ -314,18 +338,22 @@ class ContentRepository(
         var lastError: String? = null
         val lanes = LinkedHashMap<ContentLane, MutableList<ContentItem>>()
         var count = 0
-        for (catalog in selected) {
+        // Only the catalogue load-more actually asks for is worth reporting: loadMore
+        // requests the same one this picks, so another lane's answer would be wrong.
+        var hasMore = false
+        for ((index, catalog) in selected.withIndex()) {
             val result = runCatching {
-                timed { source.browse(catalog.id, 0) }
+                timed { source.browsePage(catalog.id, 0) }
             }
-            result.onSuccess { stubs ->
+            result.onSuccess { page ->
                 successes++
                 val lane = laneFor(category, catalog)
                 val bucket = lanes.getOrPut(lane) { mutableListOf() }
-                stubs.forEach { stub ->
+                page.items.forEach { stub ->
                     bucket += stubToItem(entity, category, catalog, stub)
                 }
-                count += stubs.size
+                if (index == 0) hasMore = page.hasMore
+                count += page.items.size
             }.onFailure { error ->
                 if (error is kotlinx.coroutines.CancellationException) throw error
                 lastError = error.userMessage("this catalogue")
@@ -350,7 +378,8 @@ class ContentRepository(
                     else -> null
                 }
             ),
-            lanes.mapValues { (_, value) -> value.toList() }
+            lanes.mapValues { (_, value) -> value.toList() },
+            hasMore = hasMore
         )
     }
 
@@ -363,6 +392,9 @@ class ContentRepository(
         val entities = enabledSources(category)
         val statuses = java.util.Collections.synchronizedList(mutableListOf<ProviderStatus>())
         val items = LinkedHashMap<String, ContentItem>()
+        // A provider's own answer for this page, so the button is not kept alive by a
+        // provider that ignores the page number and repeats rows forever.
+        val morePerProvider = java.util.Collections.synchronizedMap(mutableMapOf<String, Boolean>())
 
         withContext(Dispatchers.IO) {
             coroutineScope {
@@ -378,22 +410,31 @@ class ContentRepository(
                         val source = runCatching { sourceHub.instance(entity) }.getOrNull()
                             ?: return@async
                         if (!source.supportsCatalogs) return@async
-                        val catalog = runCatching { source.catalogs() }
-                            .getOrDefault(emptyList())
+                        val catalog = runCatching { timed { source.catalogs() } }
+                            .getOrElse { error ->
+                                if (error is kotlinx.coroutines.CancellationException) throw error
+                                statuses += ProviderStatus(
+                                    entity.id, entity.name, entity.type, false,
+                                    message = error.userMessage("this source"),
+                                    diagnostics = error.toString()
+                                )
+                                return@async
+                            }
                             .sortedBy(::catalogPriority)
                             .firstOrNull() ?: return@async
                         val result = runCatching {
-                            timed { source.browse(catalog.id, page) }
+                            timed { source.browsePage(catalog.id, page) }
                         }
-                        result.onSuccess { stubs ->
-                            stubs.forEach { stub ->
+                        result.onSuccess { catalogPage ->
+                            catalogPage.items.forEach { stub ->
                                 mergeInto(
                                     items,
                                     stubToItem(entity, category, catalog, stub)
                                 )
                             }
+                            morePerProvider[entity.id] = catalogPage.hasMore
                             statuses += ProviderStatus(
-                                entity.id, entity.name, entity.type, true, stubs.size
+                                entity.id, entity.name, entity.type, true, catalogPage.items.size
                             )
                         }.onFailure { error ->
                             if (error is kotlinx.coroutines.CancellationException) throw error
@@ -411,8 +452,13 @@ class ContentRepository(
         return ContentPage(
             items = items.values.toList(),
             statuses = statuses,
-            hasMore = items.isNotEmpty()
-        )
+            // "More" is the providers' answer, not "any row arrived": a provider that
+            // ignores the page number returns the same full page forever, and the old
+            // rule kept the button live while re-fetching rows the list already had. A
+            // provider that failed simply does not vote; the screen hides the button once
+            // a page adds nothing, so a whole page of failures is an honest stop rather
+            // than an endless retry.
+            hasMore = morePerProvider.values.any { it }        )
     }
 
     /**
@@ -425,26 +471,29 @@ class ContentRepository(
         if (trimmed.isBlank()) return SearchResponse(trimmed, emptyMap(), emptyList())
 
         val cacheKey = "${category?.name ?: "ALL"}|${titleKey(trimmed)}"
-        val cached = searchCache.get(cacheKey)
-        if (cached != null) return cached
+        val lock = searchLocks.computeIfAbsent(cacheKey) { Mutex() }
+        return lock.withLock {
+            val cached = searchCache.get(cacheKey)
+            if (cached != null) return@withLock cached
 
-        val categories = category?.let { listOf(it) } ?: ContentCategory.entries
+            val categories = category?.let { listOf(it) } ?: ContentCategory.entries
 
-        // Categories used to be searched one after another, each with its own budget, so a
-        // dead provider in Movies could hold Books back for the whole 30 s and a global
-        // search could take ninety. They now run together; the slowest sets the deadline.
-        val perCategory = coroutineScope {
-            categories.map { target ->
-                async(Dispatchers.IO) { searchCategory(target, trimmed) }
-            }.awaitAll()
+            // Categories used to be searched one after another, each with its own budget, so a
+            // dead provider in Movies could hold Books back for the whole 30 s and a global
+            // search could take ninety. They now run together; the slowest sets the deadline.
+            val perCategory = coroutineScope {
+                categories.map { target ->
+                    async(Dispatchers.IO) { searchCategory(target, trimmed) }
+                }.awaitAll()
+            }
+
+            val grouped = LinkedHashMap<ContentCategory, List<ContentItem>>()
+            perCategory.forEach { result -> grouped[result.category] = result.items }
+
+            val response = SearchResponse(trimmed, grouped, perCategory.flatMap { it.statuses })
+            searchCache.put(cacheKey, response)
+            response
         }
-
-        val grouped = LinkedHashMap<ContentCategory, List<ContentItem>>()
-        perCategory.forEach { result -> grouped[result.category] = result.items }
-
-        val response = SearchResponse(trimmed, grouped, perCategory.flatMap { it.statuses })
-        searchCache.put(cacheKey, response)
-        return response
     }
 
     /** One category's search: every compatible source, merged and deduplicated. */
@@ -565,7 +614,7 @@ class ContentRepository(
         val cacheKey = refId(ref)
         val cached = detailsCache.get(cacheKey)
         if (cached != null) return Result.success(cached)
-        return runCatching {
+        return runCatchingCancellable {
             sourceHub.detailsWithUnits(ref.sourceId, ref.key)?.details
                 ?: error("No installed add-on provides details for this title.")
         }.onSuccess { details ->
@@ -577,9 +626,12 @@ class ContentRepository(
      * Details plus the chapter/episode list. Opening a title uses this so the metadata
      * fan-out runs once instead of fetching the same `meta` response twice.
      */
-    suspend fun detailsWithUnits(ref: ContentSourceRef): Result<SourceHub.DetailsBundle> =
-        runCatching {
-            sourceHub.detailsWithUnits(ref.sourceId, ref.key)
+    suspend fun detailsWithUnits(
+        ref: ContentSourceRef,
+        force: Boolean = false
+    ): Result<SourceHub.DetailsBundle> =
+        runCatchingCancellable {
+            sourceHub.detailsWithUnits(ref.sourceId, ref.key, force)
                 ?: error("No installed add-on provides details for this title.")
         }.onSuccess { bundle ->
             detailsCache.put(refId(ref), bundle.details)
@@ -898,6 +950,16 @@ class ContentRepository(
     private suspend fun <T> timed(block: suspend () -> T): T =
         withTimeoutOrNull(REQUEST_TIMEOUT_MS) { block() }
             ?: throw SourceTimeoutException()
+
+    /** Like [runCatching], but a cancelled caller stays cancelled. */
+    private inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
 
     private class SourceTimeoutException : Exception(
         "The source took longer than ${REQUEST_TIMEOUT_MS / 1000} seconds to answer."

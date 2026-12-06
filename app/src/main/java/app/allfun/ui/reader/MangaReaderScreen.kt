@@ -110,6 +110,7 @@ import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.net.UserError
 import app.allfun.data.settings.MangaFit
 import app.allfun.data.settings.ReaderMode
+import app.allfun.data.settings.ReaderPreferences
 import app.allfun.data.settings.ReadingDirection
 import app.allfun.data.settings.Settings
 import app.allfun.ui.components.AllFunButton
@@ -329,15 +330,36 @@ fun MangaReaderScreen(
             direction = readingDirection,
             followsApp = titleSettings == null,
             // Changing anything here is a decision about this title, so it is saved for this
-            // title. The app-wide defaults stay whatever Settings says they are.
+            // title. The app-wide defaults stay whatever Settings says they are. Tapping the
+            // option that is already showing when this title has overridden it drops just
+            // that one override, so a per-title setting can be undone without losing the
+            // other two.
             onSetMode = { mode ->
-                scope.launch { container.settings.setReaderPreference(mediaId, mode = mode) }
+                scope.launch {
+                    container.settings.setReaderPreference(
+                        mediaId,
+                        mode = if (titleSettings?.mode == mode) ReaderPreferences.Edit.Clear
+                        else ReaderPreferences.Edit.Set(mode)
+                    )
+                }
             },
             onSetFit = { fit ->
-                scope.launch { container.settings.setReaderPreference(mediaId, fit = fit) }
+                scope.launch {
+                    container.settings.setReaderPreference(
+                        mediaId,
+                        fit = if (titleSettings?.fit == fit) ReaderPreferences.Edit.Clear
+                        else ReaderPreferences.Edit.Set(fit)
+                    )
+                }
             },
             onSetDirection = { dir ->
-                scope.launch { container.settings.setReaderPreference(mediaId, direction = dir) }
+                scope.launch {
+                    container.settings.setReaderPreference(
+                        mediaId,
+                        direction = if (titleSettings?.direction == dir) ReaderPreferences.Edit.Clear
+                        else ReaderPreferences.Edit.Set(dir)
+                    )
+                }
             },
             onUseAppSettings = {
                 scope.launch { container.settings.clearReaderPreference(mediaId) }
@@ -585,6 +607,17 @@ private fun MangaReaderSettingsSheet(
             style = MaterialTheme.typography.bodySmall,
             color = AllFun.colors.textSecondary
         )
+        if (!followsApp) {
+            Spacer(Modifier.height(6.dp))
+            // The chips cannot show "this one is overridden and this one is not", so the
+            // way to undo a single override has to be said in words.
+            Text(
+                text = "Tapping the option this title already uses turns it back into an " +
+                    "app setting.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AllFun.colors.textSecondary
+            )
+        }
         Spacer(Modifier.height(16.dp))
         Overline("Reading mode")
         FlowRow(

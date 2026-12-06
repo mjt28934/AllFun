@@ -1,6 +1,7 @@
 package app.allfun.data.source
 
 import app.allfun.data.db.SourceEntity
+import app.allfun.data.model.CatalogPage
 import app.allfun.data.model.MediaDetails
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
@@ -44,6 +45,9 @@ class JellyfinSource(
 
     data class JellyfinConfig(val base: String, val token: String, val userId: String)
 
+    /** Items requested per catalogue page. Jellyfin's own clients use a similar size. */
+    private val pageSize: Int = 60
+
     private fun headers() = mapOf("X-Emby-Token" to (config?.token ?: ""))
 
     private fun api(path: String): String = (config?.base ?: "") + path
@@ -58,15 +62,25 @@ class JellyfinSource(
         return url
     }
 
-    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
-        val start = page * 60
+    // Browse and browsePage differ only in whether the total count is read, so the
+    // request and the mapping live in one place and the pair cannot drift apart.
+    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> =
+        browsePage(catalog, page).items
+
+    /**
+     * Jellyfin answers with the total number of items, so the end of the library is
+     * known instead of guessed. A server that omits the count falls back to the page
+     * size, which is the same rule the other providers use.
+     */
+    override suspend fun browsePage(catalog: String?, page: Int): CatalogPage {
+        val start = page * pageSize
         val url = api(
             "/Items?Recursive=true&IncludeItemTypes=Movie,Series&SortBy=SortName" +
-                "&Fields=ProductionYear,ImageTags,Overview&StartIndex=$start&Limit=60" +
+                "&Fields=ProductionYear,ImageTags,Overview&StartIndex=$start&Limit=$pageSize" +
                 "&userId=${config?.userId.orEmpty()}"
         )
         val root = http.getJson(url, headers()).jsonObject
-        return root.arr("Items")?.mapNotNull { element ->
+        val items = root.arr("Items")?.mapNotNull { element ->
             val item = element.jsonObject
             val itemId = item.str("Id") ?: return@mapNotNull null
             MediaStub(
@@ -77,6 +91,12 @@ class JellyfinSource(
                 description = item.str("Overview")
             )
         } ?: emptyList()
+        val total = root.int("TotalRecordCount")
+        return if (total != null) {
+            CatalogPage(items, hasMore = start + items.size < total)
+        } else {
+            CatalogPage.of(items, pageSize)
+        }
     }
 
     override suspend fun search(query: String, page: Int): List<MediaStub> {

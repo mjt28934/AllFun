@@ -204,3 +204,36 @@ data class StreamInfo(
 )
 
 data class Catalog(val id: String, val name: String)
+
+/**
+ * One page of a provider's catalogue, with the provider's own answer about whether
+ * another page follows.
+ *
+ * A page of results alone cannot say that. A source that returns twenty of twenty
+ * chapters on its last page looks exactly like one that returns twenty of forty, and a
+ * source that ignores the requested page returns the same rows forever. [hasMore] carries
+ * whatever the provider actually knows: Tachiyomi extensions report `hasNextPage`, a
+ * Jellyfin library reports its total count, and a Stremio catalogue only pages when it
+ * advertises `skip`.
+ *
+ * A provider with no way to tell sets it to [items] being non-empty, which is no worse
+ * than the old rule but says so honestly at the one place that knows.
+ */
+data class CatalogPage(
+    val items: List<MediaStub>,
+    val hasMore: Boolean
+) {
+    companion object {
+        val Empty = CatalogPage(emptyList(), false)
+
+        /**
+         * The rule for a provider that pages with a fixed size and reports nothing.
+         *
+         * A full page means there is probably another one; a short page is the end. A
+         * provider that returns a few extra rows on a full page reports one page too many,
+         * which costs an empty request rather than a missing chapter.
+         */
+        fun of(items: List<MediaStub>, pageSize: Int): CatalogPage =
+            CatalogPage(items, hasMore = pageSize > 0 && items.size >= pageSize)
+    }
+}

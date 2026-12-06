@@ -31,9 +31,12 @@ class SecretStore(private val cipher: SecretCipher) {
         if (plain.isBlank()) return ""
         if (isSealed(plain)) return plain
         return runCatching { PREFIX + cipher.encrypt(plain) }
-            .getOrElse {
-                warn("Could not encrypt a credential; keeping it in memory only", it)
-                plain
+            .getOrElse { error ->
+                // Returning the plaintext here used to write the token into the source row
+                // while the log claimed it was memory-only. Failing the save is the honest
+                // and safer answer: the user can retry instead of leaking the credential.
+                warn("Could not encrypt a credential; refusing to store it unencrypted", error)
+                throw IllegalStateException("Could not encrypt the credential", error)
             }
     }
 

@@ -1,6 +1,7 @@
 package app.allfun.data.source
 
 import app.allfun.data.model.Catalog
+import app.allfun.data.model.CatalogPage
 import app.allfun.data.model.MediaDetails
 import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
@@ -30,6 +31,19 @@ abstract class MediaSource {
     open fun catalogs(): List<Catalog> = listOf(Catalog("popular", "Popular"))
 
     open suspend fun browse(catalog: String?, page: Int): List<MediaStub> = emptyList()
+
+    /**
+     * One catalogue page and whether another follows.
+     *
+     * [browse] is the contract everything already implements; this adds only the one fact
+     * it cannot carry. The default asks [browse] and reports "more" for any non-empty
+     * page, so a source that has not been taught to page keeps working exactly as before.
+     * Providers that know better override this instead.
+     */
+    open suspend fun browsePage(catalog: String?, page: Int): CatalogPage {
+        val items = browse(catalog, page)
+        return CatalogPage(items, hasMore = items.isNotEmpty())
+    }
 
     open suspend fun search(query: String, page: Int): List<MediaStub> = emptyList()
 

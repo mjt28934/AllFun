@@ -5,6 +5,7 @@ import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.MediaDao
 import app.allfun.data.db.SourceEntity
 import app.allfun.data.model.Catalog
+import app.allfun.data.model.CatalogPage
 import app.allfun.data.model.MediaDetails
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
@@ -49,13 +50,21 @@ class KomikkuMediaSource(
         return catalogs
     }
 
-    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
+    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> =
+        browsePage(catalog, page).items
+
+    /**
+     * Tachiyomi extensions already decide whether another page exists, and the plain
+     * [browse] call used to throw that answer away: the catalogue then had to guess "more"
+     * from the row count, which is wrong for every extension whose last page is also full.
+     */
+    override suspend fun browsePage(catalog: String?, page: Int): CatalogPage {
         val result = if (catalog == "latest") {
             source.getLatestUpdates(tachiyomiPage(page))
         } else {
             source.getPopularManga(tachiyomiPage(page))
         }
-        return result.mangas.map { it.toStub() }
+        return CatalogPage(result.mangas.map { it.toStub() }, result.hasNextPage)
     }
 
     override suspend fun search(query: String, page: Int): List<MediaStub> {

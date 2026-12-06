@@ -383,6 +383,7 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
         viewModelScope.launch {
             try {
                 val added = container.sourceHub.addExtension(uri).getOrThrow()
+                container.content.invalidateSourceCaches()
                 _messages.send(
                     if (added.size == 1) "Installed ${added.first().name}"
                     else "Installed ${added.size} manga sources"
@@ -398,6 +399,7 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
         viewModelScope.launch {
             try {
                 val added = container.sourceHub.addLnReader(uri).getOrThrow()
+                container.content.invalidateSourceCaches()
                 _messages.send("Installed ${added.name}")
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -446,7 +448,10 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
     fun addStremio(url: String, allowCleartext: Boolean = false) {
         viewModelScope.launch {
             container.sourceHub.addStremio(url, allowCleartext)
-                .onSuccess { _messages.send("Added ${it.name}") }
+                .onSuccess {
+                    container.content.invalidateSourceCaches()
+                    _messages.send("Added ${it.name}")
+                }
                 .onFailure { _messages.send("Could not add addon: ${it.userMessage("the addon")}") }
         }
     }
@@ -459,7 +464,10 @@ private class QuickAddViewModel(private val container: AppContainer) : ViewModel
     ) {
         viewModelScope.launch {
             container.sourceHub.addJellyfin(url, username, password, allowCleartext)
-                .onSuccess { _messages.send("Connected to ${it.name}") }
+                .onSuccess {
+                    container.content.invalidateSourceCaches()
+                    _messages.send("Connected to ${it.name}")
+                }
                 .onFailure { _messages.send("Jellyfin: ${it.userMessage("the server")}") }
         }
     }

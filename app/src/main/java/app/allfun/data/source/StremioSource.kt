@@ -2,6 +2,7 @@ package app.allfun.data.source
 
 import app.allfun.data.db.SourceEntity
 import app.allfun.data.model.Catalog
+import app.allfun.data.model.CatalogPage
 import app.allfun.data.model.MediaDetails
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
@@ -190,11 +191,22 @@ class StremioSource(
     override fun catalogs(): List<Catalog> =
         addonCatalogs.filter { it.usable }.map { Catalog(it.key, it.name) }
 
-    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> {
+    override suspend fun browse(catalog: String?, page: Int): List<MediaStub> =
+        browsePage(catalog, page).items
+
+    /**
+     * A Stremio catalogue is only paged when the addon advertises `skip`; without it the
+     * addon ignores the page and returns the same first page forever. Asking for the
+     * next page then would repeat rows until the UI's ceiling stopped it, so the end is
+     * reported as soon as the addon cannot page. A full page from a paging addon means
+     * there is probably another one.
+     */
+    override suspend fun browsePage(catalog: String?, page: Int): CatalogPage {
         val selected = catalog ?: catalogs().firstOrNull()?.id ?: "movie/top"
         val descriptor = addonCatalogs.firstOrNull { it.key == selected }
         val type = descriptor?.type ?: selected.substringBefore('/', "movie")
         val catalogId = descriptor?.id ?: selected.substringAfter('/', "top")
+        val canPage = descriptor?.supportsSkip == true
 
         val extras = buildList {
             // A catalog that requires a genre has no meaningful "all" request; send the
@@ -206,11 +218,12 @@ class StremioSource(
             }
             // Stremio's skip is an item offset, not a page number. Catalogs default to
             // 100 items per page, so page N starts at N * 100.
-            if (descriptor?.supportsSkip == true && page > 0) add("skip=${page * PAGE_SIZE}")
+            if (canPage && page > 0) add("skip=${page * PAGE_SIZE}")
         }
         val suffix = if (extras.isEmpty()) "" else "/" + extras.joinToString("&")
         val root = http.getJson("$base/catalog/$type/$catalogId$suffix.json").jsonObject
-        return metas(root, type)
+        val items = metas(root, type)
+        return CatalogPage(items, hasMore = canPage && items.size >= PAGE_SIZE)
     }
 
     override suspend fun search(query: String, page: Int): List<MediaStub> {

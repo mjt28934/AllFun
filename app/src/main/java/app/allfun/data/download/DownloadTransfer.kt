@@ -15,6 +15,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Call
@@ -93,6 +95,10 @@ internal class DownloadTransfer(
         val done = AtomicInteger(0)
         val bytes = AtomicLong(0L)
         val publishEvery = (urls.size / 20).coerceAtLeast(1)
+        // Workers finish out of order. Serialising the callback and refusing an older
+        // "finished" count keeps the stored percentage from jumping backwards.
+        val progressLock = Mutex()
+        var lastReported = 0
         coroutineScope {
             val window = minOf(MAX_PARALLEL_PAGES_PER_CHAPTER * 2, urls.size)
             // Workers share one cursor, so it must be safe across threads: each page index
@@ -121,7 +127,12 @@ internal class DownloadTransfer(
                         val finished = done.incrementAndGet()
                         val total = bytes.addAndGet(pageBytes)
                         if (finished == urls.size || finished % publishEvery == 0) {
-                            onProgress((finished * 100) / urls.size, finished, total)
+                            progressLock.withLock {
+                                if (finished > lastReported) {
+                                    lastReported = finished
+                                    onProgress((finished * 100) / urls.size, finished, total)
+                                }
+                            }
                         }
                     }
                 }
@@ -167,9 +178,13 @@ internal class DownloadTransfer(
                     response.use {
                         try {
                             if (!it.isSuccessful) {
-                                throw IOException("HTTP ${it.code} while downloading a page")
+                                throw PageHttpException(it.code)
                             }
-                            val bytes = it.body.bytes()
+                            val body = it.body
+                            if (body.contentLength() > MAX_PAGE_BYTES) {
+                                throw IOException("That page is larger than the 32 MB limit")
+                            }
+                            val bytes = readBounded(body.byteStream())
                             if (continuation.isActive) continuation.resume(bytes)
                         } catch (t: Throwable) {
                             if (continuation.isActive) continuation.resumeWithException(t)
@@ -179,6 +194,28 @@ internal class DownloadTransfer(
             })
         }
     }
+
+    /**
+     * Reads a response body with a ceiling. `body.bytes()` trusts the server's length and can
+     * exhaust the heap on a huge or malformed page; a manga page is at most a few megabytes.
+     */
+    private fun readBounded(input: java.io.InputStream): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_PAGE_BYTES) throw IOException("That page is larger than the 32 MB limit")
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
+    }
+
+    /** An HTTP answer that retrying will not change (a 404, a 403, a deleted page). */
+    private class PageHttpException(val code: Int) :
+        IOException("HTTP $code while downloading a page")
 
     /**
      * Copies [response]'s body into [target], appending after [offset]. Progress is reported
@@ -318,6 +355,15 @@ internal class DownloadTransfer(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
+                // A missing or forbidden page is permanent; retrying it only delays the
+                // chapter's real failure by 14 seconds.
+                if (error is PageHttpException &&
+                    error.code in 400..499 &&
+                    error.code != 408 &&
+                    error.code != 429
+                ) {
+                    throw error
+                }
                 if (attempt >= MAX_RETRIES) throw error
                 delay((2L shl attempt) * 1_000L)
                 attempt++
@@ -337,6 +383,9 @@ internal class DownloadTransfer(
 
         /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
         private const val MAX_RETRIES = 3
+
+        /** A page image is normally well under a megabyte; this only stops a runaway body. */
+        private const val MAX_PAGE_BYTES = 32L * 1024 * 1024
 
         private const val TAG = "DownloadTransfer"
     }

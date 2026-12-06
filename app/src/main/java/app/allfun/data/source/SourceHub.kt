@@ -177,7 +177,49 @@ class SourceHub(
             entity
         }
         if (entities.isEmpty()) error("That extension contains no manga sources")
+        // An update can drop a source the previous version exposed. Leaving that row behind
+        // makes it a permanently broken provider in Browse; the library entries stay, so a
+        // title whose source vanished still shows the migration path.
+        pruneRemovedSources(info.apk.name, entities.mapTo(mutableSetOf()) { it.id })
         return entities
+    }
+
+    private suspend fun pruneRemovedSources(apk: String, keep: Set<String>) {
+        sourceDao.all().forEach { entity ->
+            if (entity.id in keep) return@forEach
+            if (configKind(entity) != "komikku") return@forEach
+            val config = runCatching {
+                Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject
+            }.getOrNull() ?: return@forEach
+            if (config.str("apk") != apk) return@forEach
+            sourceDao.delete(entity.id)
+            forgetDetails(entity.id)
+            forgetPages(entity.id)
+        }
+    }
+
+    private fun configKind(entity: SourceEntity): String? = runCatching {
+        Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject.str("kind")
+    }.getOrNull()
+
+    /**
+     * A stable id for a URL-keyed addon or server.
+     *
+     * 32 bits is not enough to call two URLs distinct when one of them keys a saved
+     * login: a birthday collision stops being improbable once a few thousand addons
+     * exist, and the failure is silent - the second install overwrites the first source's
+     * row. SHA-256 is used from the start now.
+     *
+     * Existing rows keep the id they already have. The lookup below matches on base URL
+     * and kind, so re-adding a server the user already has returns its old id and an
+     * upgrade renames nothing; only a genuinely new source gets the longer form.
+     */
+    private suspend fun stableSourceId(prefix: String, base: String, kind: String): String {
+        val existing = sourceDao.all().firstOrNull { entity ->
+            entity.baseUrl == base && configKind(entity) == kind
+        }
+        if (existing != null) return existing.id
+        return prefix + sourceIdDigest(base)
     }
 
     suspend fun sourceFor(sourceId: String): MediaSource? = when (sourceId) {
@@ -410,9 +452,13 @@ class SourceHub(
      * addon supplies the real detail page in that case, exactly as Stremio itself does.
      * Returns null only when no installed addon can answer; callers keep the cached row.
      */
-    suspend fun detailsWithUnits(sourceId: String, key: String): DetailsBundle? {
+    suspend fun detailsWithUnits(
+        sourceId: String,
+        key: String,
+        force: Boolean = false
+    ): DetailsBundle? {
         val cacheKey = "$sourceId|$key"
-        detailsCache.get(cacheKey)?.let { return it }
+        if (!force) detailsCache.get(cacheKey)?.let { return it }
 
         // Two screens open the same title at once, and an extension rejects a second
         // getMangaUpdate for the same manga while the first is running. Sharing the
@@ -516,9 +562,24 @@ class SourceHub(
      */
     suspend fun addLnReader(uri: Uri): Result<SourceEntity> = runCatching {
         val source = appContext.contentResolver.openInputStream(uri)?.use { stream ->
-            stream.bufferedReader().readText()
+            readTextLimited(stream, MAX_PLUGIN_BYTES)
         } ?: error("Could not read that plugin file")
         installLnReader(source, repoUrl = null, version = null)
+    }
+
+    /** Reads a picked text file without letting a huge one exhaust the heap. */
+    private fun readTextLimited(input: java.io.InputStream, limit: Long): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > limit) error("That plugin is larger than the 2 MB limit")
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray().toString(Charsets.UTF_8)
     }
 
     /**
@@ -607,7 +668,7 @@ class SourceHub(
         }.toString()
 
         val entity = SourceEntity(
-            id = "stremio:" + Integer.toHexString(base.hashCode()),
+            id = stableSourceId("stremio:", base, "stremio"),
             type = SourceType.VIDEO,
             name = name,
             baseUrl = base,
@@ -655,7 +716,7 @@ class SourceHub(
         }.toString()
 
         val entity = SourceEntity(
-            id = "jellyfin:" + Integer.toHexString(base.hashCode()),
+            id = stableSourceId("jellyfin:", base, "jellyfin"),
             type = SourceType.VIDEO,
             name = serverName,
             baseUrl = base,
@@ -677,11 +738,19 @@ class SourceHub(
         }.getOrNull() ?: return
         if (config.str("kind") == "komikku") {
             val apk = config.str("apk") ?: return
-            val stillUsed = sourceDao.all().any { it.configJson?.contains("\"apk\":\"$apk\"") == true }
+            val stillUsed = sourceDao.all().any { entity ->
+                configKind(entity) == "komikku" && runCatching {
+                    Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject.str("apk")
+                }.getOrNull() == apk
+            }
             if (!stillUsed) extensions.remove(apk)
         } else if (config.str("kind") == "lnreader") {
             val plugin = config.str("plugin") ?: return
-            val stillUsed = sourceDao.all().any { it.configJson?.contains("\"plugin\":\"$plugin\"") == true }
+            val stillUsed = sourceDao.all().any { entity ->
+                configKind(entity) == "lnreader" && runCatching {
+                    Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject.str("plugin")
+                }.getOrNull() == plugin
+            }
             if (!stillUsed) File(File(appContext.filesDir, "lnreader"), plugin).delete()
         }
     }
@@ -734,5 +803,26 @@ class SourceHub(
 
         /** Parsed manifests kept for stream-only detection; one per installed addon. */
         const val MAX_MANIFEST_ENTRIES = 256
+
+        /** A picked LNReader plugin is a small script; anything larger is not one. */
+        const val MAX_PLUGIN_BYTES = 2L * 1024 * 1024
     }
+}
+
+/**
+ * Sixteen bytes of SHA-256 rendered as hex: 128 bits, and short enough to read in a log.
+ *
+ * This is the id of a URL-keyed addon or server. `String.hashCode()` gave 32 bits, which
+ * is not enough to call two URLs distinct once one of them keys a saved Jellyfin login: a
+ * collision silently replaces the other source's row. Existing rows keep the id they
+ * already have, because [SourceHub] looks a server up by base URL first, so an upgrade
+ * renames nothing.
+ *
+ * Top-level and internal rather than a companion member so a unit test can pin the
+ * behaviour from plain JVM code without widening the visibility of every other constant.
+ */
+internal fun sourceIdDigest(value: String, bytes: Int = 16): String {
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+    return digest.take(bytes).joinToString("") { "%02x".format(it) }
 }

@@ -34,4 +34,23 @@ class DownloadStorageTest {
         assertEquals(60, safe.length)
         assertFalse(safe.contains('/'))
     }
+
+    @Test
+    fun dotAndDotDotCannotEscapeTheDownloadsRoot() {
+        // A provider title or chapter named `..` used to survive safeName, and
+        // `File(root, "Manga/../..")` resolves above the downloads root.
+        assertEquals("item", DownloadStorage.safeName("."))
+        assertEquals("item", DownloadStorage.safeName(".."))
+        assertEquals("item", DownloadStorage.safeName(" .. "))
+        // Three dots is an ordinary name and cannot leave the folder, so it is kept.
+        assertEquals("...", DownloadStorage.safeName(" ... "))
+    }
+
+    @Test
+    fun aNameThatReducesToOneDotIsRejected() {
+        // Only dot-only names are path segments. A title such as ".hack" is a real name and
+        // must keep its dot, because that is what the user sees in the folder.
+        assertEquals(".hack", DownloadStorage.safeName(".hack"))
+        assertEquals("..and more", DownloadStorage.safeName("..and more"))
+    }
 }

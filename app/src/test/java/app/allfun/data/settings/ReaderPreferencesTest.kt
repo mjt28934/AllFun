@@ -122,4 +122,51 @@ class ReaderPreferencesTest {
 
         assertEquals(current, ReaderPreferences.restored(current, emptyMap()))
     }
+
+    @Test
+    fun aWriteToOneFieldLeavesTheOthersAlone() {
+        // The reader's three chips each know only their own field, so a fit change must not
+        // wipe the mode that was chosen earlier.
+        val kept = ReaderPreferences.Edit.Keep.resolved(ReaderMode.PAGED)
+        val set = ReaderPreferences.Edit.Set(MangaFit.HEIGHT).resolved(MangaFit.WIDTH)
+
+        assertEquals(ReaderMode.PAGED, kept)
+        assertEquals(MangaFit.HEIGHT, set)
+    }
+
+    @Test
+    fun aClearDropsOnlyThatField() {
+        val current = ReaderPreferences.Entry(
+            mode = ReaderMode.PAGED,
+            fit = MangaFit.WIDTH,
+            direction = ReadingDirection.RTL
+        )
+
+        val next = ReaderPreferences.Entry(
+            mode = ReaderPreferences.Edit.Clear.resolved(current.mode),
+            fit = ReaderPreferences.Edit.Keep.resolved(current.fit),
+            direction = ReaderPreferences.Edit.Keep.resolved(current.direction)
+        )
+
+        // This is the behaviour that did not exist: before, null meant "unchanged", so the
+        // only way to unset a mode was to clear the title's fit and direction as well.
+        assertEquals(ReaderPreferences.Entry(fit = MangaFit.WIDTH, direction = ReadingDirection.RTL), next)
+    }
+
+    @Test
+    fun clearingTheLastFieldRemovesTheTitleEntirely() {
+        val current = ReaderPreferences.Entry(mode = ReaderMode.PAGED)
+
+        val next = ReaderPreferences.Entry(mode = ReaderPreferences.Edit.Clear.resolved(current.mode))
+
+        assertTrue(next.isEmpty)
+        assertEquals("", ReaderPreferences.encode(mapOf("m1" to next)))
+    }
+
+    @Test
+    fun aClearOnATitleWithNoOverrideIsHarmless() {
+        val resolved = ReaderPreferences.Edit.Clear.resolved<ReaderMode>(null)
+
+        assertEquals(null, resolved)
+    }
 }

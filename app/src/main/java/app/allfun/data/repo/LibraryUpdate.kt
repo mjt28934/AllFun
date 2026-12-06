@@ -44,9 +44,9 @@ object LibraryUpdate {
         if (stored.isEmpty()) return Result(fetched, looksRenumbered = false)
 
         val known = stored.mapNotNullTo(mutableSetOf()) { ChapterIdentity.key(it) }
+        val storedUnitIds = stored.mapNotNullTo(mutableSetOf()) { it.sourceUnitId }
         val fresh = fetched.filter { unit ->
-            val matchesStoredId = stored.any { it.sourceUnitId == unit.id }
-            if (matchesStoredId) return@filter false
+            if (unit.id in storedUnitIds) return@filter false
             // A chapter with no key (no number, no usable title) cannot be compared, so it is
             // not counted as new. Reporting it would add the same phantom chapter on every
             // check because nothing could ever recognise it later.

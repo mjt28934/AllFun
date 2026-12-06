@@ -105,8 +105,13 @@ class BookImporter(
         return "https://allfun.local/books/${Uri.encode(mediaId)}/${Uri.encode(href, "/")}"
     }
 
-    fun chapterHtml(mediaId: String, href: String): String =
-        chapterFile(mediaId, href).readText(Charsets.UTF_8)
+    fun chapterHtml(mediaId: String, href: String): String {
+        val file = chapterFile(mediaId, href)
+        if (file.length() > MAX_CHAPTER_BYTES) {
+            error("That chapter is larger than the 32 MB reading limit")
+        }
+        return file.readText(Charsets.UTF_8)
+    }
 
     /**
      * Serves one file for the open book. The id is checked against the same strict
@@ -128,6 +133,7 @@ class BookImporter(
 
     private companion object {
         const val MAX_COMPRESSED_BYTES = 256L * 1024 * 1024
+        const val MAX_CHAPTER_BYTES = 32L * 1024 * 1024
     }
 
     private fun sanitizeChapters(mediaId: String, hrefs: List<String>) {
@@ -135,6 +141,9 @@ class BookImporter(
         hrefs.forEach { href ->
             val file = BookPaths.resolve(root, href)
                 ?: error("This EPUB contains an invalid chapter path")
+            if (file.length() > MAX_CHAPTER_BYTES) {
+                error("This EPUB contains a chapter larger than the 32 MB limit")
+            }
             val document = Jsoup.parse(file, "UTF-8", file.toURI().toString(), Parser.xmlParser())
             document.select("script, iframe, frame, object, embed, form, base").remove()
             document.allElements.forEach { element ->

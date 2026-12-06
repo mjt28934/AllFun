@@ -517,22 +517,24 @@ class SettingsStore(private val context: Context) {
     }
 
     /**
-     * Stores how one title is read. Each call changes only the field it was given, so the
-     * reader's three chips can be used in any order without the last one wiping the rest.
-     * Passing null for a field drops that override and returns the title to the app setting.
+     * Stores how one title is read. Each call changes only the fields it was given, so the
+     * reader's three chips can be used in any order without the last one wiping the rest;
+     * [ReaderPreferences.Edit.Clear] is how one field goes back to the app setting on its
+     * own. [clearReaderPreference] returns the whole title to the app settings.
      */
     suspend fun setReaderPreference(
         mediaId: String,
-        mode: ReaderMode? = null,
-        fit: MangaFit? = null,
-        direction: ReadingDirection? = null
+        mode: ReaderPreferences.Edit<ReaderMode> = ReaderPreferences.Edit.Keep,
+        fit: ReaderPreferences.Edit<MangaFit> = ReaderPreferences.Edit.Keep,
+        direction: ReaderPreferences.Edit<ReadingDirection> = ReaderPreferences.Edit.Keep
     ) {
         context.dataStore.edit { prefs ->
             val current = ReaderPreferences.decode(prefs[Keys.readerPreferences]).toMutableMap()
-            val next = (current[mediaId] ?: ReaderPreferences.Entry()).copy(
-                mode = mode ?: current[mediaId]?.mode,
-                fit = fit ?: current[mediaId]?.fit,
-                direction = direction ?: current[mediaId]?.direction
+            val before = current[mediaId] ?: ReaderPreferences.Entry()
+            val next = ReaderPreferences.Entry(
+                mode = mode.resolved(before.mode),
+                fit = fit.resolved(before.fit),
+                direction = direction.resolved(before.direction)
             )
             if (next.isEmpty) current.remove(mediaId) else current[mediaId] = next
             prefs[Keys.readerPreferences] = ReaderPreferences.encode(current)
@@ -590,6 +592,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.readingDirection] = settings.readingDirection.name
             prefs[Keys.reduceMotion] = settings.reduceMotion
             prefs[Keys.readerKeepScreenOn] = settings.readerKeepScreenOn
+            prefs[Keys.readerPreloadNextChapter] = settings.readerPreloadNextChapter
             prefs[Keys.resumePlayback] = settings.resumePlayback
             prefs[Keys.subtitlesEnabled] = settings.subtitlesEnabled
             prefs[Keys.subtitleLanguage] = settings.subtitleLanguage

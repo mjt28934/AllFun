@@ -1,10 +1,12 @@
 package app.allfun.data.repo
 
 import app.allfun.data.Ids
+import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaDao
 import app.allfun.data.db.MediaEntity
+import app.allfun.data.db.ProgressDao
 import app.allfun.data.model.MediaDetails
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.MediaStub
@@ -17,7 +19,9 @@ import kotlinx.coroutines.flow.Flow
  */
 class LibraryRepository(
     private val mediaDao: MediaDao,
-    private val episodeDao: EpisodeDao
+    private val episodeDao: EpisodeDao,
+    private val progressDao: ProgressDao? = null,
+    private val downloadDao: DownloadDao? = null
 ) {
     fun observeLibrary(): Flow<List<MediaEntity>> = mediaDao.observeLibrary()
 
@@ -110,7 +114,8 @@ class LibraryRepository(
             genres = details.genres.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: existing?.genres.orEmpty(),
             cast = details.cast.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: existing?.cast.orEmpty(),
             totalUnits = playableUnits.size
-                .coerceAtLeast(details.totalUnits ?: existing?.totalUnits ?: 0),
+                .takeIf { it > 0 }
+                ?: (details.totalUnits ?: existing?.totalUnits ?: 0),
             unitLabel = details.unitLabel ?: kind.unit,
             inLibrary = existing?.inLibrary ?: false,
             favorite = existing?.favorite ?: false,
@@ -171,11 +176,20 @@ class LibraryRepository(
      */
     suspend fun replaceEpisodes(mediaId: String, units: List<UnitStub>) {
         if (units.isEmpty()) return
+        val existing = episodeDao.forMedia(mediaId)
         // Refreshes replace rows, so carry the read marker over or every update would
         // make the whole chapter list unread again.
-        val readIds = episodeDao.forMedia(mediaId)
+        val readIds = existing
             .filter { it.read }
             .mapTo(mutableSetOf()) { it.id }
+        val keep = units.mapTo(mutableSetOf()) { unit -> Ids.episode(mediaId, unit.id) }
+        // A chapter the provider no longer lists can still be the reader's current place or
+        // a saved download. Keeping those rows avoids orphaning progress and files; every
+        // other stale row is removed so a provider that re-ids its chapters does not leave
+        // a duplicate list behind.
+        keep += readIds
+        progressDao?.get(mediaId)?.episodeId?.let { keep += it }
+        downloadDao?.forMedia(mediaId)?.forEach { keep += it.unitId }
         episodeDao.upsertAll(
             units.map { unit ->
                 val episodeId = Ids.episode(mediaId, unit.id)
@@ -196,7 +210,14 @@ class LibraryRepository(
                 )
             }
         )
+        val stale = existing.map { it.id }.filterNot { it in keep }
+        // Chunked because a very long series can exceed SQLite's bind-variable limit.
+        stale.chunked(500).forEach { episodeDao.deleteByIds(mediaId, it) }
     }
+
+    /** Moves a title to the back of the update rotation after a skipped or failed check. */
+    suspend fun markChecked(mediaId: String, now: Long = System.currentTimeMillis()) =
+        mediaDao.setLastCheckedAt(mediaId, now)
 
     /**
      * Deletes a chapter list without touching the title or its reader data.

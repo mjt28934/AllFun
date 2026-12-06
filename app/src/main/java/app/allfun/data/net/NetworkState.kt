@@ -41,6 +41,28 @@ class NetworkState(private val context: Context) {
     }
 
     /**
+     * Whether there is a connection that can actually reach the internet.
+     *
+     * [isMetered] deliberately answers false when there is no network at all, because the
+     * stream ranker then falls back to [ConnectionClass.UNKNOWN]. The download queue needs
+     * the opposite answer: no network is not "unmetered", it is "do not start yet".
+     *
+     * `INTERNET` alone is not enough. A hotel or airport Wi-Fi advertises it while it is
+     * still showing its sign-in page, so every request is redirected to that page and a
+     * download "fails" with an HTML body instead of waiting. Android marks a network
+     * `VALIDATED` once its captive-portal probe succeeds, which is the difference between
+     * "there is a network" and "the internet answers".
+     */
+    fun isOnline(): Boolean {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return false
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return canReachInternet(
+            hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+            isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        )
+    }
+
+    /**
      * The current link, for choosing a release size.
      *
      * A metered connection is [ConnectionClass.SLOW] regardless of speed: the user is
@@ -80,6 +102,19 @@ internal fun connectionClassFor(metered: Boolean, linkKbps: Int): ConnectionClas
     linkKbps < FAST_LINK_KBPS -> ConnectionClass.MODERATE
     else -> ConnectionClass.FAST
 }
+
+/**
+ * The "may a transfer start?" rule, separated from the platform calls so it can be
+ * unit-tested.
+ *
+ * A network is usable when it claims internet access and Android has proved it answers.
+ * An unvalidated network is one still behind a sign-in page or one whose probe has not
+ * run yet: its requests go somewhere that is not the server, so a download starting on it
+ * spends its retry budget and fails. Waiting costs nothing, because a network change wakes
+ * the queue.
+ */
+internal fun canReachInternet(hasInternet: Boolean, isValidated: Boolean): Boolean =
+    hasInternet && isValidated
 
 /** Below ~1.5 Mbit/s almost nothing streams comfortably. */
 private const val SLOW_LINK_KBPS = 1_500

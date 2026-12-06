@@ -140,7 +140,7 @@ class DetailViewModel(
     }
 
     /** Pulls fresh metadata and units from the source, silently failing when offline. */
-    suspend fun refresh() {
+    suspend fun refresh(force: Boolean = false) {
         _preparing.value = true
         try {
             val media = container.library.media(mediaId) ?: return
@@ -158,7 +158,7 @@ class DetailViewModel(
             )
             // Metadata may come from another installed addon when this title's catalogue
             // addon has none (Stremio separates catalogues from metadata).
-            val bundle = container.content.detailsWithUnits(ref).getOrNull()
+            val bundle = container.content.detailsWithUnits(ref, force = force).getOrNull()
             if (bundle == null) {
                 // Nothing can answer `meta`, but a film is still playable from the id its
                 // catalogue card carried, so keep one unit instead of an empty list.
@@ -498,7 +498,7 @@ class DetailViewModel(
 
     /** Pull-to-refresh equivalent for the toolbar overflow. */
     fun refreshNow() {
-        viewModelScope.launch { refresh() }
+        viewModelScope.launch { refresh(force = true) }
     }
 
     fun clearSwitch() {

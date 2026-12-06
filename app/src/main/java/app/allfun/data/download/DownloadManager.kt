@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import app.allfun.data.db.DownloadDao
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
@@ -20,6 +21,7 @@ import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
 import app.allfun.data.torrent.TorrentDownloadEngine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -101,6 +103,12 @@ class DownloadManager(
 
     private val running = ConcurrentHashMap<String, Job>()
     private val pumpLock = Mutex()
+
+    /** Removals still deleting files, so a re-queue can wait instead of racing the cleanup. */
+    private val pendingDeletes = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /** One-shot bookkeeping that does not belong in the user's settings or a backup. */
+    private val localPrefs = appContext.getSharedPreferences("downloads", Context.MODE_PRIVATE)
 
     /** The kind of each running row, so the queue can honour a per-kind width. */
     private val runningKinds = ConcurrentHashMap<String, MediaKind>()
@@ -242,10 +250,15 @@ class DownloadManager(
         if (!settings.current().downloadQueuePaused && dao.active().any { it.note != "Paused" }) {
             startDownloadService()
         }
-        // Chapters saved before the gallery marker existed are still indexed. This runs on
-        // the same startup path as restore(), after the rows are known, and only touches
-        // folders that are actually missing the marker.
-        hideSavedDownloadsFromGallery()
+        // Chapters saved before the gallery marker existed are still indexed. This used to
+        // run on every launch, doing three content-provider queries per completed row; a
+        // one-shot flag means an upgrade sweeps once and later launches go straight to the
+        // queue. New downloads write their own marker in Downloader.
+        if (!localPrefs.getBoolean(KEY_GALLERY_MARKERS_APPLIED, false)) {
+            if (hideSavedDownloadsFromGallery()) {
+                localPrefs.edit { putBoolean(KEY_GALLERY_MARKERS_APPLIED, true) }
+            }
+        }
         pump()
     }
 
@@ -277,37 +290,43 @@ class DownloadManager(
         val wanted = unitIds.distinct()
             .mapNotNull { episodes[it] }
             .sortedByDescending { it.orderIndex }
-        var order = dao.maxQueueOrder()
-        var queued = 0
-        wanted.forEach { episode ->
-            val key = key(mediaId, episode.id)
-            val existing = dao.one(mediaId, episode.id)
-            if (existing != null && (
-                    existing.status == DownloadStatus.COMPLETED ||
-                        existing.status == DownloadStatus.RUNNING ||
-                        existing.status == DownloadStatus.QUEUED ||
-                        existing.status == DownloadStatus.WAITING
+        // A removal can still be deleting this chapter's old files. Let it finish first, or
+        // the new download could write pages that the cleanup then deletes.
+        wanted.forEach { episode -> pendingDeletes[key(mediaId, episode.id)]?.await() }
+        val queued = orderLock.withLock {
+            var order = dao.maxQueueOrder()
+            var count = 0
+            wanted.forEach { episode ->
+                val key = key(mediaId, episode.id)
+                val existing = dao.one(mediaId, episode.id)
+                if (existing != null && (
+                        existing.status == DownloadStatus.COMPLETED ||
+                            existing.status == DownloadStatus.RUNNING ||
+                            existing.status == DownloadStatus.QUEUED ||
+                            existing.status == DownloadStatus.WAITING
+                        )
+                ) {
+                    return@forEach
+                }
+                order++
+                dao.upsert(
+                    DownloadEntity(
+                        key = key,
+                        mediaId = mediaId,
+                        unitId = episode.id,
+                        kind = media.kind,
+                        mediaTitle = media.title,
+                        unitTitle = episode.title,
+                        status = DownloadStatus.QUEUED,
+                        progress = 0,
+                        note = null,
+                        unitNumber = episode.number,
+                        queueOrder = order
                     )
-            ) {
-                return@forEach
-            }
-            order++
-            dao.upsert(
-                DownloadEntity(
-                    key = key,
-                    mediaId = mediaId,
-                    unitId = episode.id,
-                    kind = media.kind,
-                    mediaTitle = media.title,
-                    unitTitle = episode.title,
-                    status = DownloadStatus.QUEUED,
-                    progress = 0,
-                    note = null,
-                    unitNumber = episode.number,
-                    queueOrder = order
                 )
-            )
-            queued++
+                count++
+            }
+            count
         }
         if (queued > 0) {
             startDownloadService()
@@ -483,7 +502,11 @@ class DownloadManager(
             it.status.isActive || it.status == DownloadStatus.FAILED ||
                 it.status == DownloadStatus.CANCELED
         }
-        rows.forEach { remove(it.key, deleteFiles = false) }
+        if (rows.isEmpty()) return
+        val keys = rows.map { it.key }
+        stopRuns(keys)
+        dao.deleteKeys(keys)
+        pump()
     }
 
     suspend fun clearFinished() {
@@ -668,6 +691,12 @@ class DownloadManager(
             val settingsNow = settings.current()
             // A paused queue is explicit: nothing starts until the user taps Resume.
             if (settingsNow.downloadQueuePaused) return@withLock
+            // No connection at all is not the same as an unmetered one. Starting here only
+            // burns the retry budget and fails the row before the network is back.
+            if (!network.isOnline()) {
+                dao.markWaitingForNetwork("Waiting for network")
+                return@withLock
+            }
             // Wi-Fi only parks the queue on a metered connection instead of spending data.
             if (settingsNow.wifiOnlyDownloads && network.isMetered()) {
                 dao.markWaitingForWifi()
@@ -742,18 +771,32 @@ class DownloadManager(
     /** Deletes a cancelled batch's files off the main thread, after its rows are gone. */
     private fun deleteFilesAsync(rows: List<DownloadEntity>) {
         if (rows.isEmpty()) return
+        val gates = rows.associate { row ->
+            val gate = CompletableDeferred<Unit>()
+            pendingDeletes[row.key] = gate
+            row.key to gate
+        }
         scope.launch(Dispatchers.IO) {
-            // The user can re-queue the same chapter before cleanup finishes. A live row
-            // (or a worker holding its token) may already be writing that folder again,
-            // so those paths are left alone instead of wiping fresh progress.
-            val live = runCatching { dao.byKeys(rows.map { it.key }) }
-                .getOrDefault(emptyList())
-                .associateBy { it.key }
-            rows.forEach { row ->
-                if (runTokens.containsKey(row.key)) return@forEach
-                if (live[row.key]?.status?.isActive == true) return@forEach
-                deleteFiles(row)
-                if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
+            try {
+                // The user can re-queue the same chapter before cleanup finishes. A live row
+                // (or a worker holding its token) may already be writing that folder again,
+                // so those paths are left alone instead of wiping fresh progress.
+                val live = runCatching { dao.byKeys(rows.map { it.key }) }
+                    .getOrDefault(emptyList())
+                    .associateBy { it.key }
+                rows.forEach { row ->
+                    if (runTokens.containsKey(row.key)) return@forEach
+                    if (live[row.key]?.status?.isActive == true) return@forEach
+                    deleteFiles(row)
+                    if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
+                }
+            } finally {
+                // Releasing the gate lets an enqueue that arrived mid-cleanup proceed with
+                // its fresh write instead of losing the files to this delete.
+                gates.forEach { (key, gate) ->
+                    pendingDeletes.remove(key, gate)
+                    gate.complete(Unit)
+                }
             }
         }
     }
@@ -805,12 +848,12 @@ class DownloadManager(
      * marked and rescanned to drop them. A rescan costs one media query per saved chapter,
      * which is cheaper than walking every page again.
      */
-    private suspend fun hideSavedDownloadsFromGallery() {
+    private suspend fun hideSavedDownloadsFromGallery(): Boolean {
         // The kind roots are written only where they already exist. Creating all three on
         // every launch would leave empty `Books` and `Movies` folders in a photo library
         // the user picked, which is a visible change nobody asked for. `currentBase` is
         // still needed first: a revoked grant must not stop the app from starting.
-        if (currentBaseOrNull() == null) return
+        if (currentBaseOrNull() == null) return false
         dao.all().filter { it.status == DownloadStatus.COMPLETED }.forEach { row ->
             val directory = storage.parse(row.path) ?: return@forEach
             // Mark the chapter folder, then the title and kind folders above it. A gallery
@@ -825,6 +868,7 @@ class DownloadManager(
             // One that already had it was never indexed, so a scanner call would be noise.
             if (created || title) storage.rescan(directory)
         }
+        return true
     }
 
     /** The current destination, or null when the grant is gone; for best-effort work. */
@@ -875,5 +919,6 @@ class DownloadManager(
 
     private companion object {
         private const val TAG = "DownloadManager"
+        private const val KEY_GALLERY_MARKERS_APPLIED = "gallery_markers_applied_v1"
     }
 }
