@@ -45,8 +45,8 @@ Verify the checksum, then open the APK. Releases are signed with one fixed certi
 each version installs over the previous one and keeps the library:
 
 ```powershell
-(Get-FileHash .\AllFun-0.18.0-release.apk -Algorithm SHA256).Hash.ToLower()
-Get-Content .\AllFun-0.18.0-release.apk.sha256
+(Get-FileHash .\AllFun-0.18.2-release.apk -Algorithm SHA256).Hash.ToLower()
+Get-Content .\AllFun-0.18.2-release.apk.sha256
 ```
 
 From inside the app, **Settings → About → App Updates** does the same work without a
@@ -61,7 +61,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | `:app:assembleDebug` | **BUILD SUCCESSFUL** |
 | `:app:assembleRelease` | **BUILD SUCCESSFUL** — signed, R8 + resource shrinking |
 | `:app:testDebugUnitTest` | **412 tests pass** - includes network policy and extension-client guarding, streaming extension installs with the size ceiling enforced on received bytes, credential sealing, EPUB path isolation, CBZ page ordering and archive filtering, page-list cache expiry, shared TTL+LRU eviction and per-source invalidation, webtoon placeholder aspect learning, pluralised page-count labels, next-chapter preload trigger pages, backup validation, storage cleanup including the exact `file://` paths rows store and the `.part-download` fragment a paused film owns, shared download folder layout and naming, picker-folder document handling and folder listings, queue filters and saved-size totals, the four-chapter manga queue width, gallery-hiding `.nomedia` markers and picked-folder path mapping, single-flight detail fetches so two screens opening one title share a request, torrent metadata cache keys and pruning, torrent scratch-directory sweep, torrent staging keyed by the row and the refusal to delete a title folder as one download, torrent file naming with a single extension, the buffering line's stall wording, launcher icon geometry, migration chain including the v9 library-update columns, quote anchoring, stream ranking, connection-aware release ordering where a fast link leads with high resolution and a well-seeded torrent, metered and slow links lead with small releases and a direct file, seeds then file size settle ties, and the auto-start release always matches the first entry the picker would show, subtitle parsing and sidecars, torrent trackers and metadata reuse, theme contrast including the destructive action colour, paged chapter-end and whole-queue pause tests, preferred-source encoding and restore, per-title reader overrides, chapter identity across sources and seasons, chapter-number recognition and skip rules, source-migration matching, scoped download selection, resume decisions per HTTP status, the new-chapter rule with its renumbering guard, the badge label, and backup appearance round-trips |
-| APK metadata | `app.allfun`, `versionCode 1800`, `versionName 0.18.0`, v2 signature, `CN=AllFun` |
+| APK metadata | `app.allfun`, `versionCode 1802`, `versionName 0.18.2`, v2 signature, `CN=AllFun` |
 | Runtime, Android 15 / API 35 (emulator) | 0.9.2 baseline: signed builds installed over the previous release on the same signer with the library, extensions and settings kept → five destinations, the Library without a scope row, Settings as a hub with working sub-screens and search, three-column search results; empty and error states; no crash |
 | 0.10.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (65 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeated the unit tests, built and verified the signed APK before publishing |
 | 0.11.0 verification | `:app:compileDebugKotlin`, `:app:testDebugUnitTest` (66 tests), `:app:lintDebug` and `:app:assembleRelease` pass locally; the release workflow repeats the unit tests and verifies the signed APK before publishing |
@@ -89,7 +89,7 @@ Built and verified locally with JDK 17 + Android SDK 35:
 | 0.17.3 verification | `:app:testDebugUnitTest` (299 tests), `:app:lintDebug`, `:app:assembleDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors; APK metadata (1703/0.17.3) and v2 signer verified; the v8-to-v9 migration ran on the emulator over real data with every row kept, a live check set `lastCheckedAt` on all three library titles, badges rendered and cleared on open, the download scope sheet reported 10/371/371, a bookmark saved with its note listed and deleted, both new-chapter toggles persisted, and a per-title reader override was written for that title only; source switching needs a second provider for the same title and film resume needs a long download, so both were covered by unit tests rather than on the device |
 | 0.17.5 verification | `:app:testDebugUnitTest` (304 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors; APK metadata (1705/0.17.5) and v2 signer verified, and the published asset re-downloaded and matched against its `.sha256`; the torrent changes are covered by unit tests for the staging key, the refusal to delete a title folder as one row, and the single-extension naming rule - the fixes themselves need a live swarm, and no emulator was used, so they are not claimed as device-verified |
 | 0.18.0 verification | `:app:testDebugUnitTest` (372 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors; APK metadata (1800/0.18.0) and v2 signer verified; the chapter-number rule, skip rules, source-migration plan, CBZ page ordering, page-list cache and preload trigger are covered by unit tests; no emulator was used, so the reader retry tap, the preload timing and a live provider migration are not claimed as device-verified |
-| Post-0.18.0 (unreleased) verification | `:app:testDebugUnitTest` (412 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors (63 warnings, all pre-existing); APK metadata (1800/0.18.0) and v2 signer verified; the streaming install's ceiling and temp-file cleanup, the shared TTL+LRU eviction, the page-aspect clamp and learning rule, and the page-count labels are covered by unit tests; no emulator was used, so the webtoon placeholder's scroll behaviour and a live 96 MB APK install are not claimed as device-verified |
+| 0.18.2 verification | `:app:testDebugUnitTest` (412 tests), `:app:lintDebug` and signed `:app:assembleRelease` pass locally with 0 lint errors (63 warnings, all pre-existing); APK metadata (1802/0.18.2) and v2 signer verified; connection-aware ranking carries unit coverage from `ConnectionAwareRankingTest` and `ConnectionClassTest`, and this release adds coverage for the streaming install's ceiling and temp-file cleanup, the shared TTL+LRU eviction, the page-aspect clamp and learning rule, and the page-count labels; no emulator was used, so the webtoon placeholder's scroll behaviour, a live 96 MB APK install and the picker's choice on a real mobile link are not claimed as device-verified |
 | Interface | Quiet Reading Room: warm dark/light palettes, four base tones (Warm, Slate, Midnight, Forest) and eleven accents, bundled Newsreader/Hanken Grotesk/IBM Plex Mono, custom navigation and controls, grouped settings, distinct empty states, compact cover grid, quiet fade-and-lift motion |
 | Movie playback fallback | A Cinemeta catalogue card with no `meta` answer still opens with one playable unit built from the card's own id, so stream addons are usable; series and books never receive a synthetic unit |
 | Download queue | Up to ten queued chapters keep starting as earlier workers finish, without cancelling and re-tapping; a completed worker re-pumps the queue itself |
@@ -543,10 +543,12 @@ Versions are semantic, and the tag is the single source of truth:
 | v0.17.1 | `0.17.1` | `1701` |
 | v0.17.3 | `0.17.3` | `1703` |
 | v0.17.5 | `0.17.5` | `1705` |
+| v0.18.0 | `0.18.0` | `1800` |
+| v0.18.2 | `0.18.2` | `1802` |
 
 `versionCode = major * 10000 + minor * 100 + patch`. The release workflow computes both
 from the tag and passes `-PappVersionName` / `-PappVersionCode` to Gradle, so the APK can
-never disagree with its release. Local builds fall back to `0.17.5` / `1705`.
+never disagree with its release. Local builds fall back to `0.18.2` / `1802`.
 
 The first published build was numbered 1.0.0; it has been renumbered and re-published as
 0.4.0, the three-category redesign is 0.5.0, the UI/motion redesign is 0.6.0, and the
