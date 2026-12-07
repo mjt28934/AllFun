@@ -26,6 +26,8 @@ class MangaReaderViewModel(
 
     data class State(
         val title: String = "",
+        /** Genres of the title, used to pick the reader; see [LongStrip]. */
+        val genres: List<String> = emptyList(),
         val episodes: List<EpisodeEntity> = emptyList(),
         val episodeIndex: Int = 0,
         val currentEpisode: EpisodeEntity? = null,
@@ -68,7 +70,13 @@ class MangaReaderViewModel(
                 val saved = container.progress.get(mediaId)
                 val wantedId = startEpisodeId ?: saved?.episodeId
                 val index = chapters.indexOfFirst { it.id == wantedId }.coerceAtLeast(0)
-                _state.update { it.copy(title = item.title, episodes = chapters) }
+                _state.update {
+                    it.copy(
+                        title = item.title,
+                        genres = item.genreList,
+                        episodes = chapters
+                    )
+                }
                 val startPage = if (saved?.episodeId == chapters[index].id) {
                     saved.position.toInt()
                 } else 0

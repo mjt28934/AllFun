@@ -18,7 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CollectionEntity::class,
         CollectionMediaEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -163,6 +163,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v10 stores an episode's season on the download row so video files can be named
+         * `S01E02`. Without it every episode of a series was named from its label alone, and
+         * two labels that matched (or a blank one) made one download overwrite the other.
+         *
+         * Rows already on disk default to season 0, which the naming rule reads as "unknown",
+         * so an existing download keeps the name it already has.
+         */
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN unitSeason INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         /** Every step in order; tests walk the whole chain from v1. */
         internal fun migrations(): List<Migration> = listOf(
             MIGRATION_1_2,
@@ -172,7 +186,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_5_6,
             MIGRATION_6_7,
             MIGRATION_7_8,
-            MIGRATION_8_9
+            MIGRATION_8_9,
+            MIGRATION_9_10
         )
 
         fun build(context: Context): AppDatabase =
@@ -185,7 +200,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
-                    MIGRATION_8_9
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 )
                 .build()
     }

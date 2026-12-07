@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,8 +144,14 @@ fun NovelReaderScreen(
     val scope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     var webView by remember { mutableStateOf<WebView?>(null) }
-    val fontSize = rememberUpdatedState(state.fontSize)
-    val lineSpacing = rememberUpdatedState(state.lineSpacing)
+    // Dragging a slider previews in the page without writing to DataStore per frame. The
+    // real value is saved when the finger lifts; until then these override what is shown.
+    var previewFontSize by remember { mutableStateOf<Int?>(null) }
+    var previewLineSpacing by remember { mutableStateOf<Float?>(null) }
+    val effectiveFontSize = previewFontSize ?: state.fontSize
+    val effectiveLineSpacing = previewLineSpacing ?: state.lineSpacing
+    val fontSize = rememberUpdatedState(effectiveFontSize)
+    val lineSpacing = rememberUpdatedState(effectiveLineSpacing)
     val theme = rememberUpdatedState(state.theme)
     val paged = rememberUpdatedState(state.paged)
     var chrome by rememberSaveable { mutableStateOf(true) }
@@ -167,6 +176,18 @@ fun NovelReaderScreen(
     }
 
     val palette = paletteFor(state.theme)
+
+    // The WebView is sized in device pixels while CSS works in dips at density 1, so the
+    // measured bar heights are divided by the density before becoming page padding.
+    val density = LocalDensity.current
+    // Bar heights measured in device pixels; the defaults match the old fixed values so
+    // the first frame before any measurement still clears the chrome.
+    var topInsetPx by remember { mutableFloatStateOf(with(density) { 58.dp.toPx() }) }
+    var bottomInsetPx by remember { mutableFloatStateOf(with(density) { 42.dp.toPx() }) }
+    // A layout measurement is not a state read, so the WebView client is given refs: it
+    // needs the height at document-finish time, which is after layout but outside compose.
+    val topInsetPxRef = rememberUpdatedState(topInsetPx)
+    val bottomInsetPxRef = rememberUpdatedState(bottomInsetPx)
 
     Box(
         modifier = Modifier
@@ -276,7 +297,9 @@ fun NovelReaderScreen(
                                 theme = theme.value,
                                 paged = paged.value,
                                 restore = vm.consumeRestore(),
-                                restoreQuote = vm.consumeRestoreQuote()
+                                restoreQuote = vm.consumeRestoreQuote(),
+                                topInsetPx = topInsetPxRef.value,
+                                bottomInsetPx = bottomInsetPxRef.value
                             )
                         }
                     }
@@ -285,7 +308,13 @@ fun NovelReaderScreen(
                             scrollHandler = { fraction -> vm.onScroll(fraction) },
                             tapHandler = { scope.launch { chrome = !chrome } },
                             scrollingHandler = { scope.launch { chrome = false } },
-                            selectionHandler = { text -> scope.launch { selectedQuote = text.take(2000) } },
+                            selectionHandler = { text ->
+                                // Only a real selection replaces the stored quote. Losing
+                                // focus to the toolbar, or a caret move, reports an empty
+                                // selection; treating that as "no quote" would throw away
+                                // the passage the reader just highlighted.
+                                if (text.isNotBlank()) selectedQuote = text.take(2000)
+                            },
                             pageHandler = { page, total -> vm.onPage(page, total) }
                         ),
                         "AllFun"
@@ -337,11 +366,24 @@ fun NovelReaderScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        LaunchedEffect(state.fontSize, state.lineSpacing, state.theme, state.paged) {
+        LaunchedEffect(effectiveFontSize, effectiveLineSpacing, state.theme, state.paged, topInsetPx, bottomInsetPx) {
             webView?.let { view ->
-                injectReaderTheme(view, state.fontSize, state.lineSpacing, state.theme, state.paged, state.fraction)
+                injectReaderTheme(
+                    view,
+                    effectiveFontSize,
+                    effectiveLineSpacing,
+                    state.theme,
+                    state.paged,
+                    state.fraction,
+                    topInsetPx = topInsetPx,
+                    bottomInsetPx = bottomInsetPx
+                )
             }
         }
+        // A hidden bar still occupies its space in the layout, so the insets are read
+        // whether or not the chrome is showing; only the animating parts are ignored.
+        // The bars are measured as they lay out, so the page pads itself clear of the real
+        // heights instead of a fixed guess.
 
         // Thin reading progress bar at the very bottom edge.
         val chromeColors = novelChrome(state.theme)
@@ -364,7 +406,14 @@ fun NovelReaderScreen(
             visible = chrome,
             enter = slideInVertically { -it } + fadeIn(),
             exit = slideOutVertically { -it } + fadeOut(),
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged {
+                    // A hidden bar is not composed at all, so its size comes back as zero.
+                    // Keeping the last real height stops the page from reflowing every time
+                    // the chrome hides, which would jump the reader's place.
+                    if (it.height > 0) topInsetPx = it.height.toFloat()
+                }
         ) {
             NovelTopBar(
                 title = state.title,
@@ -382,7 +431,11 @@ fun NovelReaderScreen(
             visible = chrome,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged {
+                    if (it.height > 0) bottomInsetPx = it.height.toFloat()
+                }
         ) {
             Surface(color = chromeColors.bg, contentColor = chromeColors.text) {
                 Column(Modifier.fillMaxWidth()) {
@@ -467,7 +520,7 @@ fun NovelReaderScreen(
                         error = state.error ?: UserError("Could not load this chapter", null),
                         chrome = errorChrome,
                         onBack = onBack,
-                        onRetry = { vm.openChapter(state.index, state.fraction) }
+                        onRetry = vm::retry
                     )
                 }
             }
@@ -486,12 +539,20 @@ fun NovelReaderScreen(
     if (showSettings) {
         NovelReaderSettingsSheet(
             theme = state.theme,
-            fontSize = state.fontSize,
-            lineSpacing = state.lineSpacing,
+            fontSize = effectiveFontSize,
+            lineSpacing = effectiveLineSpacing,
             paged = state.paged,
             onSetTheme = { value -> scope.launch { container.settings.setNovelTheme(value) } },
-            onSetFontSize = { value -> scope.launch { container.settings.setNovelFontSize(value) } },
-            onSetLineSpacing = { value -> scope.launch { container.settings.setNovelLineSpacing(value) } },
+            onPreviewFontSize = { value -> previewFontSize = value },
+            onCommitFontSize = { value ->
+                previewFontSize = null
+                scope.launch { container.settings.setNovelFontSize(value) }
+            },
+            onPreviewLineSpacing = { value -> previewLineSpacing = value },
+            onCommitLineSpacing = { value ->
+                previewLineSpacing = null
+                scope.launch { container.settings.setNovelLineSpacing(value) }
+            },
             onSetPaged = vm::setPaged,
             onDismiss = { showSettings = false }
         )
@@ -502,11 +563,9 @@ fun NovelReaderScreen(
             AllFunButton(
                 text = "Add note at this position",
                 onClick = {
-                    selectedQuote = ""
-                    webView?.evaluateJavascript(
-                        "window.AllFun && window.AllFun.onSelection(String(window.getSelection() || ''));",
-                        null
-                    )
+                    // The quote was captured while the text was selected; clearing it here
+                    // would throw away the only chance to have one, because the dialog is
+                    // about to take focus and the page selection with it.
                     markNote = ""
                     showAddMark = true
                 },
@@ -674,13 +733,17 @@ private fun NovelReaderSettingsSheet(
     lineSpacing: Float,
     paged: Boolean,
     onSetTheme: (NovelTheme) -> Unit,
-    onSetFontSize: (Int) -> Unit,
-    onSetLineSpacing: (Float) -> Unit,
+    onPreviewFontSize: (Int) -> Unit,
+    onCommitFontSize: (Int) -> Unit,
+    onPreviewLineSpacing: (Float) -> Unit,
+    onCommitLineSpacing: (Float) -> Unit,
     onSetPaged: (Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var fontValue by remember(theme, fontSize) { mutableStateOf(fontSize.toFloat()) }
-    var spacingValue by remember(theme, lineSpacing) { mutableStateOf(lineSpacing) }
+    // Seeded from the committed value only, so dragging locally never fights the DataStore
+    // round trip; the open sheet keeps its own position while the finger is down.
+    var fontValue by remember { mutableStateOf(fontSize.toFloat()) }
+    var spacingValue by remember { mutableStateOf(lineSpacing) }
 
     AllFunSheet(title = "Reader settings", onDismiss = onDismiss) {
         Overline("Layout")
@@ -716,8 +779,9 @@ private fun NovelReaderSettingsSheet(
                 value = fontValue,
                 onValueChange = {
                     fontValue = it
-                    onSetFontSize(it.roundToInt())
+                    onPreviewFontSize(it.roundToInt())
                 },
+                onValueChangeFinished = { onCommitFontSize(fontValue.roundToInt()) },
                 valueRange = 70f..180f,
                 colors = androidx.compose.material3.SliderDefaults.colors(
                     thumbColor = AllFun.colors.accent,
@@ -746,8 +810,9 @@ private fun NovelReaderSettingsSheet(
                 value = spacingValue,
                 onValueChange = {
                     spacingValue = it
-                    onSetLineSpacing(it)
+                    onPreviewLineSpacing(it)
                 },
+                onValueChangeFinished = { onCommitLineSpacing(spacingValue) },
                 valueRange = 1.2f..2.4f,
                 colors = androidx.compose.material3.SliderDefaults.colors(
                     thumbColor = AllFun.colors.accent,
@@ -934,10 +999,18 @@ private fun injectReaderTheme(
     theme: NovelTheme,
     paged: Boolean,
     restore: Float,
-    restoreQuote: String? = null
+    restoreQuote: String? = null,
+    topInsetPx: Float? = null,
+    bottomInsetPx: Float? = null
 ) {
     val palette = paletteFor(theme)
     val bodyWidth = if (paged) "none" else "42em"
+    // Measured bar heights in device pixels, converted to the CSS pixel the WebView lays
+    // the document out in. Passing null keeps the stylesheet's own defaults, which is what
+    // the first render before any measurement uses.
+    val density = view.resources.displayMetrics.density.coerceAtLeast(1f)
+    val topPadding = topInsetPx?.let { "${(it / density).toInt() + 24}px" } ?: "116px"
+    val bottomPadding = bottomInsetPx?.let { "${(it / density).toInt() + 24}px" } ?: "84px"
     val css = "html,body{background:${palette.background} !important;" +
         "color:${palette.text} !important;}" +
         "html{-webkit-text-size-adjust:100% !important;}" +
@@ -958,10 +1031,10 @@ private fun injectReaderTheme(
         "text-align:justify !important;text-justify:inter-word !important;" +
         "-webkit-hyphens:auto !important;hyphens:auto !important;" +
         "overflow-wrap:break-word !important;" +
-        // The reader's own bars float over the WebView, so the document needs top and
-        // bottom padding tall enough to clear them; the bars are shorter now that the
-        // system status bar is hidden while reading.
-        "padding:116px 24px 84px !important;max-width:$bodyWidth !important;" +
+        // The reader's own bars float over the WebView, so the document pads itself clear of
+        // them; the height is measured from the real bars rather than guessed, because a
+        // fixed value hid the first line at a large font scale and in landscape.
+        "padding:${topPadding} 24px ${bottomPadding} !important;max-width:$bodyWidth !important;" +
         "margin:0 auto !important;}" +
         "p{margin:0 0 .42em !important;color:${palette.text} !important;" +
         "text-indent:1.4em !important;text-align:justify !important;" +
@@ -1031,6 +1104,24 @@ private fun injectReaderTheme(
           }
           if (!window.allfunHooked) {
             window.allfunHooked = true;
+            // The note dialog takes focus away from the text, so asking for the selection
+            // when the button is tapped already returns nothing. The selection is therefore
+            // reported while it exists; the bridge keeps the latest one.
+            var selectionTimer = null;
+            document.addEventListener('selectionchange', function() {
+              clearTimeout(selectionTimer);
+              selectionTimer = setTimeout(function() {
+                var selected = '';
+                try { selected = String(window.getSelection() || ''); } catch (_) { selected = ''; }
+                selected = selected.trim();
+                // Only a real selection is reported. An empty one is a caret move or a lost
+                // focus, and the bridge keeps the last passage so the note dialog still has
+                // it; clearing here would discard what the reader highlighted.
+                if (selected && window.AllFun && window.AllFun.onSelection) {
+                  window.AllFun.onSelection(selected);
+                }
+              }, 240);
+            }, { passive: true });
             var scrollTimer = null;
             var snapTimer = null;
             var lastScroll = 0;

@@ -1,6 +1,7 @@
 package app.allfun.data.download
 
 import app.allfun.data.db.DownloadEntity
+import app.allfun.data.model.MediaKind
 import app.allfun.data.model.SubtitleTrack
 
 /**
@@ -65,6 +66,34 @@ internal object DownloadLayout {
     /** The file name for one page of a chapter: 1-based, zero-padded, with its extension. */
     fun pageName(index: Int, url: String): String =
         "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
+
+    /**
+     * The file name a downloaded video gets, without its extension.
+     *
+     * Episodes of one series share a folder, so the name has to be unique on its own. An
+     * addon's label is not: two seasons both call their first episode "Episode 1", and a
+     * blank label names every episode the same thing. `S01E02` goes in front of the label
+     * when the row knows its episode number, and a row that does not (a film, or one
+     * queued before the season was stored) keeps the old label-only name so an upgrade
+     * does not orphan a file that is already on disk.
+     */
+    fun videoName(row: DownloadEntity): String {
+        val label = DownloadStorage.safeName(row.unitTitle)
+        // Only a series has episode numbering to add. A film keeps its title as the name.
+        if (row.kind != MediaKind.SERIES) return label
+        if (row.unitNumber <= 0.0) return label
+        // Padded by hand rather than with String.format: a locale that uses non-Latin
+        // digits would otherwise put those digits in a file name.
+        val episode = row.unitNumber.toInt().toString().padStart(2, '0')
+        val prefix = if (row.unitSeason > 0) {
+            "S" + row.unitSeason.toString().padStart(2, '0') + "E" + episode
+        } else {
+            "E$episode"
+        }
+        // The label is kept after the number because it is what the user recognises; the
+        // number is what makes the name unique.
+        return "$prefix - $label"
+    }
 
     /**
      * The subtitle sidecars saved beside [videoName], from a listing of its folder.

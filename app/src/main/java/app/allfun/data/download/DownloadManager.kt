@@ -321,6 +321,7 @@ class DownloadManager(
                         progress = 0,
                         note = null,
                         unitNumber = episode.number,
+                        unitSeason = episode.season,
                         queueOrder = order
                     )
                 )
@@ -653,12 +654,16 @@ class DownloadManager(
             if (pages.all { it != null }) pages.map { it!! } else emptyList()
         }
 
-    suspend fun localChapter(mediaId: String, unitId: String): String? {
-        val row = dao.one(mediaId, unitId) ?: return null
-        if (row.status != DownloadStatus.COMPLETED) return null
-        val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) } ?: return null
-        return storage.readText(file)
-    }
+    suspend fun localChapter(mediaId: String, unitId: String): String? =
+        // Reading a saved chapter is a storage-provider call, not a suspending one, and the
+        // reader asks for it on the main dispatcher; a large HTML chapter would block it.
+        withContext(Dispatchers.IO) {
+            val row = dao.one(mediaId, unitId) ?: return@withContext null
+            if (row.status != DownloadStatus.COMPLETED) return@withContext null
+            val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) }
+                ?: return@withContext null
+            storage.readText(file)
+        }
 
     /**
      * A downloaded film or episode with the subtitles saved beside it.
@@ -668,15 +673,22 @@ class DownloadManager(
      * `<video>.<lang>.vtt`; reading the folder finds them without a database column, which
      * also means files copied in by hand are picked up.
      */
-    suspend fun localPlayback(mediaId: String, unitId: String): StreamInfo? {
-        val row = dao.one(mediaId, unitId) ?: return null
-        if (row.status != DownloadStatus.COMPLETED) return null
-        val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) } ?: return null
-        return StreamInfo(url = file.toString(), subtitles = sidecarsFor(file))
-    }
+    suspend fun localPlayback(mediaId: String, unitId: String): StreamInfo? =
+        // Same reason as [localChapter]: this lists the video's folder, and the player calls
+        // it from the main dispatcher before anything else can be shown.
+        withContext(Dispatchers.IO) {
+            val row = dao.one(mediaId, unitId) ?: return@withContext null
+            if (row.status != DownloadStatus.COMPLETED) return@withContext null
+            val file = storage.parse(row.path)?.takeIf { storage.nonEmpty(it) }
+                ?: return@withContext null
+            StreamInfo(url = file.toString(), subtitles = sidecarsFor(file))
+        }
 
     private fun sidecarsFor(video: Uri): List<SubtitleTrack> {
-        val name = video.lastPathSegment?.substringAfterLast('/') ?: return emptyList()
+        // `lastPathSegment` is the document id on a picked folder, not the file's name:
+        // MediaStore ids look like `video:1234` and a Drive id is opaque, so the stem built
+        // from it matched no sidecar and an offline film silently lost its subtitles.
+        val name = storage.fileName(video) ?: return emptyList()
         // `<video>.en.vtt`, `<video>.pt-BR.srt` — anything that starts with the video's own
         // stem and ends in a subtitle extension belongs to it. Listing the folder instead
         // of probing fixed names means any language code works, and it covers both an

@@ -1,5 +1,6 @@
 package app.allfun.ui.reader
 
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -8,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,9 +35,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -77,6 +81,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -93,18 +98,23 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.data.AppContainer
+import app.allfun.AllFunApp
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.ReadingMarkEntity
 import app.allfun.data.net.UserError
@@ -128,6 +138,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 
@@ -161,7 +172,19 @@ fun MangaReaderScreen(
     // A title can carry its own reading mode, page fit and page order; anything it does not
     // override falls back to the app setting, so a fresh title changes nothing by opening.
     val titleSettings = settings.readerPreferences[mediaId]
-    val readerMode = titleSettings?.mode ?: settings.readerMode
+    // Komikku's genre rule: a manhwa, manhua or webtoon opens as a long strip without
+    // being asked, but only when this title has no reading-mode override of its own. A
+    // choice made in the reader outranks a genre tag.
+    val autoLongStrip = settings.readerAutoLongStrip &&
+        LongStrip.shouldUseVertical(
+            genres = state.genres,
+            hasOwnMode = titleSettings?.mode != null
+        )
+    val readerMode = when {
+        titleSettings?.mode != null -> titleSettings.mode
+        autoLongStrip -> ReaderMode.VERTICAL
+        else -> settings.readerMode
+    }
     val mangaFit = titleSettings?.fit ?: settings.mangaFit
     val readingDirection = titleSettings?.direction ?: settings.readingDirection
 
@@ -225,6 +248,9 @@ fun MangaReaderScreen(
                         pages = state.pages,
                         startPage = state.page,
                         fit = mangaFit,
+                        sidePadding = settings.webtoonSidePadding,
+                        maxWidthDp = settings.webtoonMaxWidthDp,
+                        sliceTallPages = settings.sliceTallPages,
                         seekRequest = seekRequest,
                         onSeekHandled = { seekRequest = null },
                         onPageChanged = vm::onPageChanged,
@@ -828,6 +854,9 @@ private fun VerticalPages(
     pages: List<String>,
     startPage: Int,
     fit: MangaFit,
+    sidePadding: Int,
+    maxWidthDp: Int,
+    sliceTallPages: Boolean,
     seekRequest: Int?,
     onSeekHandled: () -> Unit,
     onPageChanged: (Int) -> Unit,
@@ -846,6 +875,35 @@ private fun VerticalPages(
     // Learned from the pages that have decoded in this chapter; see PageAspect. Kept per
     // chapter so a webtoon estimate never leaks into a paged comic and back.
     var aspect by remember(pages) { mutableFloatStateOf(0f) }
+    // The list's own width, for side padding and the wide-screen cap. Both are a fraction
+    // of what is actually on screen, so a tablet and a phone scale the same way.
+    val density = LocalDensity.current
+    // Pinch zoom for the long strip. Unlike the paged reader this is a real width change,
+    // not a layer transform: a strip is scrolled vertically, so growing each page's width
+    // (and with it its height) keeps the scroll speed honest and lets a zoomed page be
+    // read all the way down. Vertical position therefore needs no panning at all - only
+    // the sides do, because a page wider than the screen overflows horizontally.
+    var zoom by remember(pages) { mutableFloatStateOf(1f) }
+    var panX by remember(pages) { mutableFloatStateOf(0f) }
+    // The zoom a page is *decoded* at. Kept apart from [zoom] on purpose: the live pinch
+    // stretches the bitmap that is already in memory, and only when the fingers lift is
+    // the page re-decoded at the new width. Decoding per frame would read the same file
+    // dozens of times in one gesture and drop frames throughout.
+    var decodeZoom by remember(pages) { mutableFloatStateOf(1f) }
+    // The width a page has at zoom 1: the window, minus side padding, capped. The pinch
+    // multiplier acts on this, so padding and the cap survive a pinch instead of
+    // reappearing as a jump when the fingers lift. Taken from the configuration rather
+    // than from a measured size so the first frame already has the right width.
+    val windowDp = LocalConfiguration.current.screenWidthDp.dp
+    val panoramaDp = windowDp * (1f - sidePadding / 100f * 2f)
+    val baseDp = if (maxWidthDp > 0) minOf(panoramaDp, maxWidthDp.dp) else panoramaDp
+    val pageDp = baseDp * zoom
+    val decodeDp = baseDp * decodeZoom
+    // Read inside the gesture rather than captured: the handler is not restarted when the
+    // zoom changes (that would cancel the pinch in progress), so it must see the current
+    // numbers through these holders.
+    val baseNow by rememberUpdatedState(baseDp.value)
+    val windowNow by rememberUpdatedState(windowDp.value)
     LaunchedEffect(listState) {
         snapshotFlow { listState.firstVisibleItemIndex }
             .distinctUntilChanged()
@@ -878,21 +936,94 @@ private fun VerticalPages(
                     }
                 )
             }
+            // Pinch is handled on the Initial pass so a two-finger gesture is claimed before
+            // the list's own scroll handler (a child of this modifier) can turn it into a
+            // fling. While zoomed, a sideways one-finger drag pans the page instead of
+            // scrolling the chapter; at 1:1 there is nothing to pan, and taking the drag
+            // would make the strip impossible to scroll.
+            //
+            // The handler deliberately does not restart when the zoom changes: a
+            // `pointerInput` key change cancels the gesture in progress, which would make a
+            // pinch stop after the first frame. Everything it needs is read through the
+            // holders above.
+            .pointerInput(listState) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    // null until the gesture's direction is known. Consuming every drag
+                    // while zoomed would leave the strip impossible to scroll down, so a
+                    // one-finger gesture is only taken over once it is clearly sideways;
+                    // a vertical drag is left alone for the list to scroll.
+                    var sideways: Boolean? = null
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val multiTouch = event.changes.count { it.pressed } >= 2
+                        if (multiTouch) {
+                            sideways = true
+                            zoom = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
+                            event.changes.forEach { if (it.pressed) it.consume() }
+                        } else if (zoom > 1.01f) {
+                            val pan = event.calculatePan()
+                            if (sideways == null) {
+                                val slop = viewConfiguration.touchSlop
+                                if (abs(pan.x) > slop || abs(pan.y) > slop) {
+                                    sideways = abs(pan.x) > abs(pan.y)
+                                }
+                            }
+                            if (sideways == true && pan.x != 0f) {
+                                // Pan arrives in pixels; the offset is kept in dp so the
+                                // page does not shift again if the density changes.
+                                val drag = pan.x / density.density
+                                val limit = ((baseNow * zoom - windowNow) / 2f).coerceAtLeast(0f)
+                                panX = (panX + drag).coerceIn(-limit, limit)
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            }
+                        }
+                    } while (event.changes.any { it.pressed })
+                    // Fingers up: a pinch that barely moved settles to 1 so the strip keeps
+                    // scrolling normally, and a real one re-decodes at the settled width.
+                    if (zoom < 1.05f) {
+                        zoom = 1f
+                        panX = 0f
+                    }
+                    if (decodeZoom != zoom) {
+                        decodeZoom = zoom
+                        // The page changed width, so the old pan is beyond the new limit.
+                        val limit = ((baseNow * zoom - windowNow) / 2f).coerceAtLeast(0f)
+                        panX = panX.coerceIn(-limit, limit)
+                    }
+                }
+            }
     ) {
         items(pages.size) { index ->
-            MangaPage(
-                url = pages[index],
-                index = index,
+            Box(
                 modifier = Modifier.fillMaxWidth(),
-                contentScale = when (fit) {
-                    MangaFit.WIDTH -> ContentScale.FillWidth
-                    MangaFit.HEIGHT, MangaFit.WHOLE_PAGE -> ContentScale.Fit
-                },
-                aspect = aspect,
-                learnAspect = { width, height ->
-                    aspect = PageAspect.learn(aspect, width, height)
-                }
-            )
+                contentAlignment = Alignment.Center
+            ) {
+                // Komikku's side padding: a percentage of the screen kept clear on both
+                // sides so a strip can be read narrower without zooming. It is a margin,
+                // not a crop, so nothing is lost. The cap does the same job on a wide
+                // screen, where an unconstrained strip would stretch to arm's length.
+                MangaPage(
+                    url = pages[index],
+                    index = index,
+                    modifier = Modifier
+                        .requiredWidth(pageDp)
+                        // A zoomed page is wider than the screen, so it is pushed sideways
+                        // instead of being shrunk. The page is the only thing that moves;
+                        // the list itself keeps scrolling vertically.
+                        .graphicsLayer { translationX = with(density) { panX.dp.toPx() } },
+                    contentScale = when (fit) {
+                        MangaFit.WIDTH -> ContentScale.FillWidth
+                        MangaFit.HEIGHT, MangaFit.WHOLE_PAGE -> ContentScale.Fit
+                    },
+                    aspect = aspect,
+                    slice = sliceTallPages,
+                    decodeWidthDp = decodeDp,
+                    learnAspect = { width, height ->
+                        aspect = PageAspect.learn(aspect, width, height)
+                    }
+                )
+            }
         }
         item(key = "chapter-end") {
             ChapterEndCard(
@@ -1148,6 +1279,11 @@ private fun PagedPages(
  * new model needs a new request; without it, asking for the same URL again would be
  * treated as "no change" and the failed result would stay.
  *
+ * [slice] opens the long-strip path: the page is decoded in bands rather than whole, so a
+ * manhwa strip taller than the GPU's texture limit still draws. See [SlicedPage]. It is
+ * only offered in the vertical reader, where a page is a tall box; a paged reader gives
+ * the page a screen-sized box and a tall strip should be fitted, not scrolled through.
+ *
  * [learnAspect] is called with the size of every page that decodes, so the chapter's
  * placeholder estimate improves as the reader scrolls (see [PageAspect]). It is optional
  * because the paged reader hands the page a full-screen box and never depends on the
@@ -1160,8 +1296,21 @@ private fun MangaPage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale,
     aspect: Float = PageAspect.DEFAULT,
+    slice: Boolean = false,
+    decodeWidthDp: Dp = 0.dp,
     learnAspect: ((Int, Int) -> Unit)? = null
 ) {
+    if (slice) {
+        SlicedPage(
+            url = url,
+            index = index,
+            modifier = modifier,
+            aspect = aspect,
+            decodeWidthDp = decodeWidthDp,
+            learnAspect = learnAspect
+        )
+        return
+    }
     var attempt by remember(url) { mutableIntStateOf(0) }
     // Coil compares `listener` when deciding whether the model changed, and a lambda
     // rebuilt on every recomposition is never equal to the last one. A stable holder
@@ -1221,14 +1370,139 @@ private class AspectLearner {
 }
 
 /**
+ * A page drawn in bands, for the long-strip reader.
+ *
+ * The page is decoded by [PageSlicerLoader] rather than by Coil: a manhwa strip is often
+ * taller than the GPU's texture limit, and a single bitmap that big either fails to draw
+ * or takes the heap with it. Each band is a separate, normal-sized bitmap; stacking them
+ * in a column rebuilds the page with the joins invisible.
+ *
+ * The page is only handed to this path when it really is tall. A normal page falls back
+ * to the Coil request, which is faster and reuses the disk cache. A page that fails here
+ * falls back too, rather than becoming an error the reader cannot get past.
+ *
+ * Progress still belongs to the page, not the band: the caller's list item is one page,
+ * so [learnAspect] reports the whole strip's size and a bookmark resumes at the page.
+ */
+@Composable
+private fun SlicedPage(
+    url: String,
+    index: Int,
+    modifier: Modifier = Modifier,
+    aspect: Float = PageAspect.DEFAULT,
+    decodeWidthDp: Dp = 0.dp,
+    learnAspect: ((Int, Int) -> Unit)? = null
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    // Measured, not assumed: the page's real box is what the decode has to fit.
+    var widthPx by remember(url) { mutableIntStateOf(0) }
+    var result by remember(url) { mutableStateOf<PageSlicerLoader.Sliced?>(null) }
+
+    // The zoomed width wins over the measured one: a pinch changes the drawn width without
+    // waiting for layout, and decoding for the measured box would make a zoomed strip
+    // blurry. At zoom 1 both numbers are the same page box.
+    val targetPx = if (decodeWidthDp > 0.dp) {
+        with(density) { decodeWidthDp.roundToPx() }
+    } else {
+        widthPx
+    }
+
+    val loader = remember(context) {
+        PageSlicerLoader(
+            client = (context.applicationContext as AllFunApp).container.http.client,
+            resolver = context.contentResolver,
+            cacheDir = sliceCacheDir(context)
+        )
+    }
+    val screen = view.resources.displayMetrics
+
+    LaunchedEffect(url, targetPx) {
+        if (targetPx <= 0) return@LaunchedEffect
+        // A page can be re-decoded at a new width when the user zooms. The previous bands
+        // are dropped by simply losing the reference; they are deliberately not recycled,
+        // because a frame may still be drawing them and a recycled bitmap in a draw call
+        // throws. The collector frees a strip within a frame or two either way.
+        result = null
+        val band = sliceBandHeight(screen.widthPixels, screen.heightPixels)
+        val loaded = loader.load(url, displayWidth = targetPx, bandHeight = band)
+        result = loaded
+        // Whatever the answer, the page has been measured, which is what the chapter's
+        // placeholder estimate learns from.
+        when (loaded) {
+            is PageSlicerLoader.Sliced.Bands -> learnAspect?.invoke(loaded.width, loaded.height)
+            is PageSlicerLoader.Sliced.Whole -> learnAspect?.invoke(loaded.width, loaded.height)
+            PageSlicerLoader.Sliced.Unavailable -> Unit
+        }
+    }
+
+    // The decoded bands are large bitmaps. They are released by dropping the reference when
+    // this page leaves composition; Compose discards the remembered state for a list item
+    // that scrolls away, so nothing else is needed. They are deliberately not recycled:
+    // Compose may still have the old frame queued for drawing, and drawing a recycled
+    // bitmap throws.
+
+    val measured = modifier.onSizeChanged { widthPx = it.width }
+    when (val current = result) {
+        is PageSlicerLoader.Sliced.Bands -> Column(modifier = measured) {
+            current.slices.forEach { band ->
+                Image(
+                    bitmap = band,
+                    contentDescription = "Page ${index + 1}",
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        // Already fetched and measured: draw it from the cache file so the page is not
+        // downloaded a second time by the image loader.
+        is PageSlicerLoader.Sliced.Whole ->
+            MangaPage(
+                url = Uri.fromFile(current.file).toString(),
+                index = index,
+                modifier = measured,
+                contentScale = ContentScale.FillWidth,
+                aspect = aspect,
+                learnAspect = learnAspect
+            )
+
+        // Not decodable here. The ordinary path may still succeed, so no error is shown
+        // until it has also failed.
+        PageSlicerLoader.Sliced.Unavailable ->
+            MangaPage(
+                url = url,
+                index = index,
+                modifier = measured,
+                contentScale = ContentScale.FillWidth,
+                aspect = aspect,
+                learnAspect = learnAspect
+            )
+
+        // Still measuring. The placeholder reserves the chapter's learned aspect so the
+        // list does not jump when the page appears.
+        null -> MangaPagePlaceholder(
+            page = index + 1,
+            modifier = measured,
+            aspectReserved = aspect
+        )
+    }
+}
+
+/**
  * The page that has not decoded yet. It reserves the chapter's learned aspect so a webtoon
  * strip takes roughly the space it will occupy once loaded, instead of collapsing to a
  * landscape box and then pushing every later page down.
  */
 @Composable
-private fun MangaPagePlaceholder(page: Int, aspectReserved: Float = PageAspect.DEFAULT) {
+private fun MangaPagePlaceholder(
+    page: Int,
+    modifier: Modifier = Modifier,
+    aspectReserved: Float = PageAspect.DEFAULT
+) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .aspectRatio(PageAspect.resolve(aspectReserved))
             .background(AllFun.colors.surface2),

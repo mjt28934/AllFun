@@ -52,7 +52,7 @@ class DatabaseMigrationChainTest {
         }
 
     @Test
-    fun everyMigrationRunsInOrderAndProducesTheV9Schema() {
+    fun everyMigrationRunsInOrderAndProducesTheV10Schema() {
         val db = database()
         AppDatabase.migrations().forEach { migration ->
             assertEquals(
@@ -85,6 +85,7 @@ class DatabaseMigrationChainTest {
 
         assertTrue("unitNumber" in columns(db, "downloads"))
         assertTrue("queueOrder" in columns(db, "downloads"))
+        assertTrue("unitSeason" in columns(db, "downloads"))
     }
 
     @Test

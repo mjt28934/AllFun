@@ -145,6 +145,23 @@ data class Settings(
     val readerKeepScreenOn: Boolean = true,
     /** Warm the next chapter's page list while reading, so it opens without a wait. */
     val readerPreloadNextChapter: Boolean = true,
+    /**
+     * Open a manhwa/manhua/webtoon in the vertical reader without being asked. A title
+     * that carries its own reading mode still wins; see [app.allfun.ui.reader.LongStrip].
+     */
+    val readerAutoLongStrip: Boolean = true,
+    /**
+     * Decode a page taller than three times its width in bands instead of whole.
+     *
+     * On by default: a manhwa strip is routinely taller than the GPU's maximum texture,
+     * and a single bitmap of that size fails to draw. Off is for a device where the extra
+     * decode pass is worse than the failure, which should be none.
+     */
+    val sliceTallPages: Boolean = true,
+    /** Screen percentage kept clear on each side of a page in the vertical reader. */
+    val webtoonSidePadding: Int = 0,
+    /** Cap on page width in the vertical reader, so a wide screen does not stretch a strip. */
+    val webtoonMaxWidthDp: Int = 0,
     val resumePlayback: Boolean = true,
     val subtitlesEnabled: Boolean = true,
     /**
@@ -225,6 +242,10 @@ class SettingsStore(private val context: Context) {
         val reduceMotion = booleanPreferencesKey("reduce_motion")
         val readerKeepScreenOn = booleanPreferencesKey("reader_keep_screen_on")
         val readerPreloadNextChapter = booleanPreferencesKey("reader_preload_next_chapter")
+        val readerAutoLongStrip = booleanPreferencesKey("reader_auto_long_strip")
+        val sliceTallPages = booleanPreferencesKey("slice_tall_pages")
+        val webtoonSidePadding = intPreferencesKey("webtoon_side_padding")
+        val webtoonMaxWidthDp = intPreferencesKey("webtoon_max_width_dp")
         val resumePlayback = booleanPreferencesKey("resume_playback")
         val subtitlesEnabled = booleanPreferencesKey("subtitles_enabled")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
@@ -277,6 +298,10 @@ class SettingsStore(private val context: Context) {
                 reduceMotion = prefs[Keys.reduceMotion] ?: false,
                 readerKeepScreenOn = prefs[Keys.readerKeepScreenOn] ?: true,
                 readerPreloadNextChapter = prefs[Keys.readerPreloadNextChapter] ?: true,
+                readerAutoLongStrip = prefs[Keys.readerAutoLongStrip] ?: true,
+                sliceTallPages = prefs[Keys.sliceTallPages] ?: true,
+                webtoonSidePadding = (prefs[Keys.webtoonSidePadding] ?: 0).coerceIn(0, 30),
+                webtoonMaxWidthDp = (prefs[Keys.webtoonMaxWidthDp] ?: 0).coerceIn(0, 1600),
                 resumePlayback = prefs[Keys.resumePlayback] ?: true,
                 subtitlesEnabled = prefs[Keys.subtitlesEnabled] ?: true,
                 subtitleLanguage = prefs[Keys.subtitleLanguage].orEmpty(),
@@ -386,6 +411,22 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setReaderPreloadNextChapter(enabled: Boolean) {
         context.dataStore.edit { it[Keys.readerPreloadNextChapter] = enabled }
+    }
+
+    suspend fun setReaderAutoLongStrip(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.readerAutoLongStrip] = enabled }
+    }
+
+    suspend fun setSliceTallPages(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.sliceTallPages] = enabled }
+    }
+
+    suspend fun setWebtoonSidePadding(percent: Int) {
+        context.dataStore.edit { it[Keys.webtoonSidePadding] = percent.coerceIn(0, 30) }
+    }
+
+    suspend fun setWebtoonMaxWidth(widthDp: Int) {
+        context.dataStore.edit { it[Keys.webtoonMaxWidthDp] = widthDp.coerceIn(0, 1600) }
     }
 
     suspend fun setResumePlayback(enabled: Boolean) {
@@ -593,6 +634,10 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.reduceMotion] = settings.reduceMotion
             prefs[Keys.readerKeepScreenOn] = settings.readerKeepScreenOn
             prefs[Keys.readerPreloadNextChapter] = settings.readerPreloadNextChapter
+            prefs[Keys.readerAutoLongStrip] = settings.readerAutoLongStrip
+            prefs[Keys.sliceTallPages] = settings.sliceTallPages
+            prefs[Keys.webtoonSidePadding] = settings.webtoonSidePadding.coerceIn(0, 30)
+            prefs[Keys.webtoonMaxWidthDp] = settings.webtoonMaxWidthDp.coerceIn(0, 1600)
             prefs[Keys.resumePlayback] = settings.resumePlayback
             prefs[Keys.subtitlesEnabled] = settings.subtitlesEnabled
             prefs[Keys.subtitleLanguage] = settings.subtitleLanguage

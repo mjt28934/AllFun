@@ -413,7 +413,8 @@ private fun settingsEntries(
         icon = Icons.AutoMirrored.Outlined.MenuBook,
         value = settings.readerMode.label(),
         page = SettingsPage.READING,
-        keywords = "manga novel reader pages fit direction font line spacing theme"
+        keywords = "manga novel reader pages fit direction font line spacing theme " +
+            "webtoon long strip manhwa slice tall split padding width zoom"
     ),
     SettingsEntry(
         title = "Playback",
@@ -740,6 +741,34 @@ private fun SettingsPageContent(
                                 "opens without a wait",
                             checked = settings.readerPreloadNextChapter,
                             onChange = vm::setReaderPreloadNextChapter
+                        )
+                        SwitchRow(
+                            title = "Open manhwa as a long strip",
+                            subtitle = "A title tagged webtoon, manhwa or manhua reads as a " +
+                                "vertical scroll, unless you chose a layout for it",
+                            checked = settings.readerAutoLongStrip,
+                            onChange = vm::setReaderAutoLongStrip
+                        )
+                        SwitchRow(
+                            title = "Split very tall pages",
+                            subtitle = "Decodes a strip taller than the screen in pieces, so a " +
+                                "long manhwa page still draws instead of going blank",
+                            checked = settings.sliceTallPages,
+                            onChange = vm::setSliceTallPages
+                        )
+                        SliderRow(
+                            title = "Side padding",
+                            value = settings.webtoonSidePadding.toFloat(),
+                            valueRange = 0f..30f,
+                            valueLabel = { "${it.toInt()}%" },
+                            onValueChangeFinished = { vm.setWebtoonSidePadding(it.toInt()) }
+                        )
+                        SliderRow(
+                            title = "Scrolling page width",
+                            value = settings.webtoonMaxWidthDp.toFloat(),
+                            valueRange = 0f..1200f,
+                            valueLabel = { if (it < 1f) "Full width" else "${it.toInt()} dp" },
+                            onValueChangeFinished = { vm.setWebtoonMaxWidth(it.toInt()) }
                         )
                     }
                     ChapterSkipSection(settings.chapterSkipRules, vm)

@@ -110,6 +110,18 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setReaderPreloadNextChapter(enabled: Boolean) =
         launchSettings { setReaderPreloadNextChapter(enabled) }
 
+    fun setReaderAutoLongStrip(enabled: Boolean) =
+        launchSettings { setReaderAutoLongStrip(enabled) }
+
+    fun setSliceTallPages(enabled: Boolean) =
+        launchSettings { setSliceTallPages(enabled) }
+
+    fun setWebtoonSidePadding(percent: Int) =
+        launchSettings { setWebtoonSidePadding(percent) }
+
+    fun setWebtoonMaxWidth(widthDp: Int) =
+        launchSettings { setWebtoonMaxWidth(widthDp) }
+
     // ---- Reading ----------------------------------------------------------------------
 
     fun setReaderMode(mode: ReaderMode) = launchSettings { setReaderMode(mode) }

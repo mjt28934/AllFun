@@ -52,9 +52,8 @@ class NovelReaderViewModel(
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    /** Consumed by the WebView once the chapter has been laid out. */
-    private var pendingRestore: Float = 0f
-    private var pendingRestoreQuote: String? = null
+    /** Consumed by the WebView when a chapter document has been laid out. */
+    private val restore = NovelRestore()
 
     private var saveJob: Job? = null
     private var loadJob: Job? = null
@@ -82,7 +81,8 @@ class NovelReaderViewModel(
     }
 
     private fun load() {
-        viewModelScope.launch {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch {
             try {
                 val item = container.library.media(mediaId)
                     ?: error("That book is no longer in your library")
@@ -107,9 +107,12 @@ class NovelReaderViewModel(
 
     fun openChapter(index: Int, restore: Float = 0f, restoreQuote: String? = null) {
         val chapter = _state.value.chapters.getOrNull(index) ?: return
-        pendingRestore = restore
-        pendingRestoreQuote = restoreQuote
+        this.restore.begin(restore, restoreQuote)
         lastFraction = restore
+        // A chapter the reader has flipped past must stop fetching: with the result already
+        // discarded by [isCurrent], the only thing an orphaned request still does is spend
+        // the provider's time and the user's data.
+        loadJob?.cancel()
         _state.update {
             it.copy(
                 index = index,
@@ -129,7 +132,7 @@ class NovelReaderViewModel(
             container.library.setEpisodeRead(mediaId, chapter.id, true)
         }
 
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             try {
                 val item = container.library.media(mediaId)
                     ?: error("That book is no longer in your library")
@@ -198,11 +201,14 @@ class NovelReaderViewModel(
     private fun isCurrent(chapter: EpisodeEntity): Boolean =
         _state.value.chapter?.id == chapter.id
 
-    fun consumeRestore(): Float {
-        val value = pendingRestore
-        pendingRestore = 0f
-        return value
-    }
+    /**
+     * Where the chapter document should scroll to on this layout: the saved position on the
+     * opening layout, and the reader's current place on any reload (rotation, recreation).
+     */
+    fun consumeRestore(): Float = restore.position(_state.value.fraction)
+
+    /** The passage to search for on the opening layout, or null on a reload. */
+    fun consumeRestoreQuote(): String? = restore.quote()
 
     /**
      * A saved quote is the stable anchor: when the provider has re-published the chapter
@@ -211,17 +217,13 @@ class NovelReaderViewModel(
      * is gone.
      */
     private fun refineRestoreFromQuote(chapterText: String) {
-        val quote = pendingRestoreQuote ?: return
+        val quote = restore.pendingQuote() ?: return
         if (chapterText.isBlank()) return
-        val stored = (pendingRestore * 1000f).toInt().coerceIn(0, 1000)
-        pendingRestore = TextAnchor.resolve(
-            quote,
-            TextAnchor.plainText(chapterText),
-            stored
-        ) / 1000f
+        val stored = (lastFraction * 1000f).toInt().coerceIn(0, 1000)
+        restore.refine(
+            TextAnchor.resolve(quote, TextAnchor.plainText(chapterText), stored) / 1000f
+        )
     }
-
-    fun consumeRestoreQuote(): String? = pendingRestoreQuote.also { pendingRestoreQuote = null }
 
     fun setPaged(enabled: Boolean) {
         viewModelScope.launch { container.settings.setNovelPaged(enabled) }
@@ -245,6 +247,22 @@ class NovelReaderViewModel(
 
     fun deleteMark(id: String) {
         viewModelScope.launch { container.database.readingMarkDao().delete(id) }
+    }
+
+    /**
+     * Retries opening the current chapter from scratch.
+     *
+     * The error screen's Retry used to call [openChapter], which returns immediately when
+     * there are no chapters loaded - so a failure of the very first load left the reader
+     * stuck on the error with a button that did nothing.
+     */
+    fun retry() {
+        if (_state.value.chapters.isEmpty()) {
+            _state.update { it.copy(loading = true, error = null) }
+            load()
+        } else {
+            openChapter(_state.value.index, _state.value.fraction)
+        }
     }
 
     fun openMark(mark: ReadingMarkEntity) {

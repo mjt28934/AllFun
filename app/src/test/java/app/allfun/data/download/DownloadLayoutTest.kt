@@ -4,6 +4,7 @@ import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
 import app.allfun.data.model.MediaKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -47,6 +48,57 @@ class DownloadLayoutTest {
     @Test
     fun `a video shares the title folder so a season stays together`() {
         assertEquals(listOf("Movies", "Show"), DownloadLayout.titleSegments(row()))
+    }
+
+    @Test
+    fun `an episode name carries its season and number`() {
+        val episode = row(unit = "Episode 1").copy(unitNumber = 1.0, unitSeason = 1)
+        assertEquals("S01E01 - Episode 1", DownloadLayout.videoName(episode))
+    }
+
+    @Test
+    fun `two seasons naming their first episode the same do not share a file`() {
+        // This is the bug: the folder is shared, so the name alone has to tell them apart.
+        val first = row(unit = "Episode 1").copy(unitNumber = 1.0, unitSeason = 1)
+        val second = row(unit = "Episode 1").copy(unitNumber = 1.0, unitSeason = 2)
+        assertNotEquals(DownloadLayout.videoName(first), DownloadLayout.videoName(second))
+    }
+
+    @Test
+    fun `two episodes with the same label in one season do not share a file`() {
+        // Addons do repeat a label ("Episode 1", "Pilot"); the number is what disambiguates.
+        val a = row(unit = "Episode 1").copy(unitNumber = 3.0, unitSeason = 1)
+        val b = row(unit = "Episode 1").copy(unitNumber = 4.0, unitSeason = 1)
+        assertNotEquals(DownloadLayout.videoName(a), DownloadLayout.videoName(b))
+    }
+
+    @Test
+    fun `an episode with no season still gets a unique prefix`() {
+        val episode = row(unit = "Pilot").copy(unitNumber = 2.0, unitSeason = 0)
+        assertEquals("E02 - Pilot", DownloadLayout.videoName(episode))
+    }
+
+    @Test
+    fun `a film keeps its title as its file name`() {
+        val film = row(kind = MediaKind.MOVIE, unit = "Film (2021)").copy(
+            unitNumber = 0.0,
+            unitSeason = 0
+        )
+        assertEquals("Film (2021)", DownloadLayout.videoName(film))
+    }
+
+    @Test
+    fun `a row from before the season was stored keeps its old name`() {
+        // unitNumber 0 is what a row queued before this change has; renaming its file now
+        // would leave the bytes on disk under a name nothing points at.
+        val legacy = row(unit = "Episode 1").copy(unitNumber = 0.0, unitSeason = 0)
+        assertEquals("Episode 1", DownloadLayout.videoName(legacy))
+    }
+
+    @Test
+    fun `an episode number with no label is still unique`() {
+        val episode = row(unit = "..").copy(unitNumber = 7.0, unitSeason = 1)
+        assertEquals("S01E07 - item", DownloadLayout.videoName(episode))
     }
 
     @Test

@@ -216,6 +216,13 @@ data class DownloadEntity(
     /** Chapter/episode number at queue time, so the queue can be ordered like Komikku's. */
     val unitNumber: Double = 0.0,
     /**
+     * Season of a downloaded episode, stored so the file name can carry `S01E02`.
+     *
+     * Two seasons routinely share a folder and an episode label ("Episode 1"), so a name
+     * made of the title alone let one download overwrite the other.
+     */
+    val unitSeason: Int = 0,
+    /**
      * Position in the download queue. The queue is explicit and persisted, like Komikku's:
      * moving an item to the top or bottom writes this value, and a restart restores the
      * same order instead of falling back to creation time.

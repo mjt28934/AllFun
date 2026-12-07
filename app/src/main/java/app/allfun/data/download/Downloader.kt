@@ -153,15 +153,22 @@ internal class Downloader(
         }
         val base = currentBase()
         val segments = DownloadLayout.unitSegments(row)
+        // A provider that returned real HTML keeps it; plain text is wrapped in paragraphs.
+        val html = if (body != null) text else DownloadLayout.novelHtml(text)
+        val bytes = html.toByteArray(Charsets.UTF_8)
+        // The reader reads a saved chapter back through `readText`, which refuses anything
+        // past this size. Writing a bigger file first would report a successful download and
+        // then fail to open it offline, so the limit is checked before anything is created.
+        if (bytes.size > DownloadStorage.MAX_TEXT_BYTES) {
+            throw IOException("That chapter is too large to save for offline reading.")
+        }
         val directory = storage.createDir(base, segments)
             ?: throw IOException("The downloads folder is not available. Choose it again in Settings.")
         val file = storage.createFile(directory, "chapter.html", "text/html")
             ?: throw IOException("The chapter could not be saved.")
         hideFromGallery(base, segments)
-        // A provider that returned real HTML keeps it; plain text is wrapped in paragraphs.
-        val html = if (body != null) text else DownloadLayout.novelHtml(text)
-        storage.writeText(file, html)
-        sink.onComplete(row, token, file.toString(), html.toByteArray().size.toLong())
+        storage.write(file, bytes)
+        sink.onComplete(row, token, file.toString(), bytes.size.toLong())
     }
 
     private suspend fun downloadVideo(
@@ -226,9 +233,10 @@ internal class Downloader(
         sink: DownloadSink
     ) {
         val ref = stream.torrent ?: return
-        // The name carries no extension: only libtorrent knows the container, and it
-        // appends the real one once the file list arrives.
-        val name = DownloadStorage.safeName(row.unitTitle)
+        // The name carries the episode number so two episodes of one series cannot collide
+        // in the shared title folder; only libtorrent knows the container, and it appends
+        // the real extension once the file list arrives.
+        val name = DownloadLayout.videoName(row)
         if (base is DownloadBase.Private) {
             val finalDir = directory.path?.let(::File)
                 ?: throw IOException("The downloads folder is not available.")
@@ -271,7 +279,7 @@ internal class Downloader(
         token: Long,
         sink: DownloadSink
     ) {
-        val name = DownloadStorage.safeName(row.unitTitle) +
+        val name = DownloadLayout.videoName(row) +
             DownloadLayout.extensionFor(stream.url, "mp4")
         val partial = storage.partialIn(storage.listing(directory), name)
         var onDisk = partial?.size ?: 0L

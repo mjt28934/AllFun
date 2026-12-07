@@ -105,13 +105,21 @@ class BookImporter(
         return "https://allfun.local/books/${Uri.encode(mediaId)}/${Uri.encode(href, "/")}"
     }
 
-    fun chapterHtml(mediaId: String, href: String): String {
-        val file = chapterFile(mediaId, href)
-        if (file.length() > MAX_CHAPTER_BYTES) {
-            error("That chapter is larger than the 32 MB reading limit")
+    /**
+     * The sanitised XHTML of one chapter, read from the imported book's own folder.
+     *
+     * Suspending and off the main thread on purpose: the reader calls this while it is
+     * building the screen, and a chapter is up to 32 MB of text on the same disk the
+     * device is busy with.
+     */
+    suspend fun chapterHtml(mediaId: String, href: String): String =
+        withContext(Dispatchers.IO) {
+            val file = chapterFile(mediaId, href)
+            if (file.length() > MAX_CHAPTER_BYTES) {
+                error("That chapter is larger than the 32 MB reading limit")
+            }
+            file.readText(Charsets.UTF_8)
         }
-        return file.readText(Charsets.UTF_8)
-    }
 
     /**
      * Serves one file for the open book. The id is checked against the same strict
