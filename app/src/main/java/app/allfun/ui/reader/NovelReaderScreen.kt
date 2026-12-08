@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -189,6 +190,19 @@ fun NovelReaderScreen(
     val topInsetPxRef = rememberUpdatedState(topInsetPx)
     val bottomInsetPxRef = rememberUpdatedState(bottomInsetPx)
 
+    // The end-of-chapter card floats over the bottom of the page, and the page is padded by
+    // the card's own height while it is showing. Padding rather than shrinking the WebView:
+    // a shorter viewport changes `innerHeight`, which changes the fraction the page reports,
+    // so the reader would silently lose their place the moment they finished the chapter.
+    // With padding the last paragraph simply scrolls clear of the card, like the manga
+    // reader's footer, and the card's height adapts to the reader's font size.
+    val showEndPanel = state.atChapterEnd && !state.loading && state.error == null
+    var endInsetPx by remember { mutableFloatStateOf(0f) }
+    val endInsetPxRef = rememberUpdatedState(endInsetPx)
+    LaunchedEffect(showEndPanel) {
+        if (!showEndPanel) endInsetPx = 0f
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -298,8 +312,9 @@ fun NovelReaderScreen(
                                 paged = paged.value,
                                 restore = vm.consumeRestore(),
                                 restoreQuote = vm.consumeRestoreQuote(),
+                                chapterId = chapterId,
                                 topInsetPx = topInsetPxRef.value,
-                                bottomInsetPx = bottomInsetPxRef.value
+                                bottomInsetPx = bottomInsetPxRef.value + endInsetPxRef.value
                             )
                         }
                     }
@@ -315,7 +330,10 @@ fun NovelReaderScreen(
                                 // the passage the reader just highlighted.
                                 if (text.isNotBlank()) selectedQuote = text.take(2000)
                             },
-                            pageHandler = { page, total -> vm.onPage(page, total) }
+                            pageHandler = { page, total, chapterId ->
+                                vm.onPage(page, total, chapterId)
+                            },
+                            endHandler = { chapterId -> vm.onReachedEnd(chapterId) }
                         ),
                         "AllFun"
                     )
@@ -366,7 +384,18 @@ fun NovelReaderScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        LaunchedEffect(effectiveFontSize, effectiveLineSpacing, state.theme, state.paged, topInsetPx, bottomInsetPx) {
+        // A font, theme, page-mode or inset change is applied to the live document. Without
+        // this the reader had to leave the chapter and come back to see a setting take
+        // effect; it was lost in an earlier edit.
+        LaunchedEffect(
+            effectiveFontSize,
+            effectiveLineSpacing,
+            state.theme,
+            state.paged,
+            topInsetPx,
+            bottomInsetPx,
+            endInsetPx
+        ) {
             webView?.let { view ->
                 injectReaderTheme(
                     view,
@@ -375,15 +404,55 @@ fun NovelReaderScreen(
                     state.theme,
                     state.paged,
                     state.fraction,
+                    chapterId = state.chapter?.id.orEmpty(),
                     topInsetPx = topInsetPx,
-                    bottomInsetPx = bottomInsetPx
+                    // The end-of-chapter card covers the bottom of the page, so the page is
+                    // padded by its height: the last paragraph can then be scrolled clear of
+                    // the card instead of ending underneath it.
+                    bottomInsetPx = bottomInsetPx + endInsetPx
                 )
             }
         }
-        // A hidden bar still occupies its space in the layout, so the insets are read
-        // whether or not the chrome is showing; only the animating parts are ignored.
-        // The bars are measured as they lay out, so the page pads itself clear of the real
-        // heights instead of a fixed guess.
+
+        // The card takes the bottom edge of the page, and the padding above pushes the end of
+        // the text up. Without this nudge the reader would already be at their maximum
+        // scroll, with the last paragraph still sitting under the card until they scrolled
+        // once more. Only scroll mode scrolls vertically; paged chapters do not.
+        LaunchedEffect(endInsetPx, showEndPanel, state.paged) {
+            if (!showEndPanel || state.paged || endInsetPx <= 0f) return@LaunchedEffect
+            webView?.evaluateJavascript(
+                "setTimeout(function(){ window.scrollTo(0, document.documentElement.scrollHeight); }, 60);",
+                null
+            )
+        }
+
+        // The end of the chapter, over the page like the manga reader's footer. The page is
+        // padded by this card's measured height, so the last paragraph scrolls clear of it
+        // instead of being hidden behind it. The card sits above the page, under the chrome.
+        if (showEndPanel) {
+            val endChrome = novelChrome(state.theme)
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged {
+                        if (it.height > 0) endInsetPx = it.height.toFloat()
+                    }
+                    .background(endChrome.bg)
+            ) {
+                HorizontalDivider(thickness = 1.dp, color = endChrome.hairline)
+                ChapterEndCard(
+                    chapterTitle = state.chapter?.title.orEmpty(),
+                    chapterIndex = state.index,
+                    chapterCount = state.chapters.size,
+                    hasPrevious = state.index > 0,
+                    hasNext = state.index < state.chapters.lastIndex,
+                    chrome = endChrome,
+                    onPrevious = vm::previousChapter,
+                    onNext = vm::nextChapter
+                )
+            }
+        }
 
         // Thin reading progress bar at the very bottom edge.
         val chromeColors = novelChrome(state.theme)
@@ -428,7 +497,10 @@ fun NovelReaderScreen(
         }
 
         AnimatedVisibility(
-            visible = chrome,
+            // The end-of-chapter card carries its own Previous/Next and chapter position, and
+            // it sits at the bottom edge. Showing the reader's footer too would draw one over
+            // the other and leave the card's buttons unreachable, so the card replaces it.
+            visible = chrome && !showEndPanel,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
@@ -832,6 +904,89 @@ private fun NovelReaderSettingsSheet(
     }
 }
 
+/**
+ * The end of a chapter, as a page of its own under the text.
+ *
+ * The manga reader ends a chapter with a real boundary and an explicit way on, and a novel
+ * that silently stops scrolling is the same dead end: the reader is at the bottom of the
+ * last paragraph with nothing to press. This card is the novel's version of it, in the
+ * chapter's own palette rather than the app chrome's, and it carries the chapter's place in
+ * the book so a reader who arrived from a bookmark knows where they are.
+ */
+@Composable
+private fun ChapterEndCard(
+    chapterTitle: String,
+    chapterIndex: Int,
+    chapterCount: Int,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    chrome: NovelChrome,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 36.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // A rule instead of a heading card: the text above it is the chapter's own, and a
+        // second block of chrome would read as part of the book.
+        Box(
+            modifier = Modifier
+                .width(48.dp)
+                .height(1.dp)
+                .background(chrome.hairline)
+        )
+        Spacer(Modifier.height(20.dp))
+        Text(
+            text = "End of chapter",
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = AllFunFonts.Serif),
+            color = chrome.text
+        )
+        if (chapterTitle.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = chapterTitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = chrome.secondary,
+                textAlign = TextAlign.Center
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Chapter ${chapterIndex + 1} of $chapterCount",
+            style = MaterialTheme.typography.labelSmall,
+            color = chrome.secondary
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (hasPrevious) {
+                NovelReaderButton(
+                    text = "Previous",
+                    chrome = chrome,
+                    primary = false,
+                    onClick = onPrevious
+                )
+            }
+            if (hasNext) {
+                NovelReaderButton(
+                    text = "Next chapter",
+                    chrome = chrome,
+                    primary = true,
+                    onClick = onNext
+                )
+            } else {
+                Text(
+                    text = "You are up to date",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = chrome.secondary
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ChapterError(
     error: UserError,
@@ -925,7 +1080,8 @@ private class ScrollBridge(
     private val tapHandler: () -> Unit,
     private val scrollingHandler: () -> Unit,
     private val selectionHandler: (String) -> Unit,
-    private val pageHandler: (Int, Int) -> Unit
+    private val pageHandler: (Int, Int, String) -> Unit,
+    private val endHandler: (String) -> Unit
 ) {
     @JavascriptInterface
     fun onScroll(fraction: String) {
@@ -942,9 +1098,24 @@ private class ScrollBridge(
     fun onSelection(text: String) = selectionHandler(text)
 
     @JavascriptInterface
-    fun onPage(page: String, total: String) {
-        pageHandler(page.toIntOrNull() ?: 1, total.toIntOrNull() ?: 1)
+    fun onPage(page: String, total: String, chapterId: String) {
+        pageHandler(
+            page.toIntOrNull() ?: 1,
+            total.toIntOrNull() ?: 1,
+            chapterId
+        )
     }
+
+    /**
+     * The reader has reached the last of the chapter. Reported from the page because only
+     * the document knows when its own images have finished growing it; see [ChapterEnd].
+     *
+     * The chapter id travels with the report because the document being left may still have
+     * a timer or a scroll pending when the next chapter opens, and a late report from it must
+     * not be read as the new chapter's end.
+     */
+    @JavascriptInterface
+    fun onChapterEnd(chapterId: String) = endHandler(chapterId)
 }
 
 private data class ReaderPalette(
@@ -1000,6 +1171,9 @@ private fun injectReaderTheme(
     paged: Boolean,
     restore: Float,
     restoreQuote: String? = null,
+    // The chapter this document was loaded for. Reports sent back to the bridge carry it so
+    // a late one from a document that is being replaced can be told apart from the new one.
+    chapterId: String = "",
     topInsetPx: Float? = null,
     bottomInsetPx: Float? = null
 ) {
@@ -1058,6 +1232,12 @@ private fun injectReaderTheme(
         "background:${palette.quote} !important;opacity:.35 !important;}"
 
     val quoteLiteral = org.json.JSONObject.quote(restoreQuote.orEmpty())
+    // Escaped rather than interpolated raw: a chapter id is an app-generated key, but the
+    // script must stay valid even if that ever stops being true.
+    val chapterLiteral = org.json.JSONObject.quote(chapterId)
+    // Kotlin's Float prints as "0.998"; JavaScript reads that as the same number, so the
+    // rule in [ChapterEnd] and the one in the page cannot drift apart.
+    val endThreshold = ChapterEnd.THRESHOLD
     val js = """
         (function() {
           var style = document.getElementById('allfun-reader-style');
@@ -1069,8 +1249,77 @@ private fun injectReaderTheme(
           style.innerHTML = '$css';
           window.allfunPaged = $paged;
           window.allfunLastPage = -1;
+          window.allfunChapterId = $chapterLiteral;
           function isPaged() { return !!window.allfunPaged; }
           function pageWidth() { return window.innerWidth || 1; }
+          // Whether the end-of-chapter card is already showing. Not assigned here: a new
+          // chapter is a new document with a new window, so it starts undefined there, while
+          // re-injecting the theme into the same page must not forget that the end was
+          // already reported.
+          function chapterEnded() {
+            if (window.allfunEnded === true) return;
+            window.allfunEnded = true;
+            if (window.AllFun && window.AllFun.onChapterEnd) { window.AllFun.onChapterEnd(String(window.allfunChapterId)); }
+          }
+          // Every image the document has, loaded. A chapter that fits on one screen has no
+          // scroll position to reach its end at, so "the page stopped growing" is the only
+          // thing that separates a short chapter from one whose images are still arriving.
+          function imagesDone() {
+            var imgs = document.images;
+            for (var i = 0; i < imgs.length; i++) { if (!imgs[i].complete) return false; }
+            return true;
+          }
+          // The end is only the end once the page has stopped growing. Images below the
+          // fold extend the document as they decode, so a chapter checked on the first
+          // frame would report "finished" for a long strip that had loaded one paragraph.
+          function checkEnd() {
+            if (isPaged()) {
+              // Page count comes from the document's width, and an image with no size yet
+              // does not widen it. Waiting for the images and for the first layout keeps
+              // the first report of a freshly opened chapter from looking like a one-page
+              // chapter.
+              if (!window.allfunSettled || !imagesDone()) return;
+              var w = pageWidth();
+              var total = Math.max(1, Math.round((document.documentElement.scrollWidth || w) / w));
+              // No scrollX requirement: a one-page chapter is already on its last page.
+              if (Math.round(window.scrollX / w) + 1 >= total) chapterEnded();
+              return;
+            }
+            var m = document.documentElement.scrollHeight - window.innerHeight;
+            if (m <= 0) {
+              // A chapter shorter than the screen: there is nowhere to scroll to, so it
+              // counts only once the timers below have run and its images have all arrived.
+              if (window.allfunSettled && imagesDone()) chapterEnded();
+              return;
+            }
+            var pos = window.scrollY || 0;
+            if (pos / m >= $endThreshold) chapterEnded();
+          }
+          window.allfunCheckEnd = checkEnd;
+          // Every image that finishes loading can move the end of the document, so the
+          // question is re-asked each time one arrives rather than only on scroll. `error`
+          // is included so a broken image cannot keep a short chapter from ever settling.
+          function onImageDone(e) {
+            if (e && e.target && e.target.tagName === 'IMG') setTimeout(checkEnd, 60);
+          }
+          document.addEventListener('load', onImageDone, true);
+          document.addEventListener('error', onImageDone, true);
+          if (!isPaged()) {
+            setTimeout(checkEnd, 700);
+            setTimeout(function() {
+              // The page has had two seconds to lay out and load; a chapter that still fits
+              // the screen at this point is short, not unfinished.
+              window.allfunSettled = true;
+              checkEnd();
+            }, 2000);
+          } else {
+            // A page count read on the first frame is not trustworthy: the columns are laid
+            // out asynchronously. Half a second in, the document is real.
+            setTimeout(function() {
+              window.allfunSettled = true;
+              checkEnd();
+            }, 700);
+          }
           function reportPage() {
             if (!isPaged()) return;
             var w = pageWidth();
@@ -1080,8 +1329,9 @@ private fun injectReaderTheme(
               window.allfunLastPage = page;
               window.allfunLastPageTotal = total;
               if (window.AllFun && window.AllFun.onPage) {
-                window.AllFun.onPage(String(page), String(total));
+                window.AllFun.onPage(String(page), String(total), String(window.allfunChapterId));
               }
+              checkEnd();
             }
           }
           window.allfunReportPage = reportPage;
@@ -1134,6 +1384,7 @@ private fun injectReaderTheme(
               var f = m > 0 ? (pos / m) : 0;
               if (window.AllFun) { window.AllFun.onScroll(String(f)); }
               if (paged) { reportPage(); }
+              checkEnd();
               lastScroll = Date.now();
               // Only a real finger scroll hides the bars; the restore scroll above and
               // chapter loads must not make the chrome flash away on open.

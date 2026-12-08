@@ -46,7 +46,13 @@ class NovelReaderViewModel(
         val page: Int = 1,
         val pageCount: Int = 1,
         val loading: Boolean = true,
-        val error: UserError? = null
+        val error: UserError? = null,
+        /**
+         * The reader has reached the last of the current chapter. Set from the page once
+         * every image below the fold has had a chance to decode, so the end-of-chapter card
+         * does not appear halfway down a strip that was still loading.
+         */
+        val atChapterEnd: Boolean = false
     )
 
     private val _state = MutableStateFlow(State())
@@ -108,6 +114,12 @@ class NovelReaderViewModel(
     fun openChapter(index: Int, restore: Float = 0f, restoreQuote: String? = null) {
         val chapter = _state.value.chapters.getOrNull(index) ?: return
         this.restore.begin(restore, restoreQuote)
+        // A save still waiting out its debounce belongs to the chapter being left. It is
+        // written now, under that chapter's id, and then cancelled: leaving it pending would
+        // let it fire after [lastFraction] was reset to the new chapter's start and record
+        // 0% for a chapter the reader actually finished.
+        saveJob?.cancel()
+        savePendingProgress()
         lastFraction = restore
         // A chapter the reader has flipped past must stop fetching: with the result already
         // discarded by [isCurrent], the only thing an orphaned request still does is spend
@@ -123,7 +135,10 @@ class NovelReaderViewModel(
                 error = null,
                 fraction = restore,
                 page = 1,
-                pageCount = 1
+                pageCount = 1,
+                // The card belongs to the chapter that just ended; a new chapter starts
+                // without one until its own page reports that it has been read to the end.
+                atChapterEnd = false
             )
         }
         // Only scroll updates and the final flush write progress. Writing here would
@@ -270,12 +285,40 @@ class NovelReaderViewModel(
         if (index >= 0) openChapter(index, mark.position / 1000f, mark.quote)
     }
 
-    /** Paged mode reports whole pages so the footer can read like a printed book. */
-    fun onPage(page: Int, total: Int) {
+    /**
+     * Paged mode reports whole pages so the footer can read like a printed book.
+     *
+     * [chapterId] is the chapter the reporting document was loaded for. A document that is
+     * being replaced can still deliver one last report, and counting it against the new
+     * chapter would show the end-of-chapter card over a chapter just opened.
+     */
+    fun onPage(page: Int, total: Int, chapterId: String? = null) {
+        if (chapterId != null && chapterId != _state.value.chapter?.id) return
         val safeTotal = total.coerceAtLeast(1)
         val safePage = page.coerceIn(1, safeTotal)
         if (_state.value.page == safePage && _state.value.pageCount == safeTotal) return
         _state.update { it.copy(page = safePage, pageCount = safeTotal) }
+        // Turning to the last page is the paged reader's equivalent of scrolling to the
+        // bottom. Only a chapter with more than one page is decided here: the page's own
+        // report can arrive before the document has laid out, and a single page at that
+        // moment would show the card over a chapter that is just opening. The script
+        // reports a genuine one-page chapter itself, once it has settled.
+        if (safeTotal > 1 && ChapterEnd.reachedLastPage(safePage, safeTotal)) onReachedEnd(chapterId)
+    }
+
+    /**
+     * The page reports that the reader has reached the last of the chapter, so the card
+     * ending it is shown.
+     *
+     * Only the card is set here. The chapter is not marked read: the reader may have
+     * scrolled to the bottom without finishing, and the mark is the Library's "read" state,
+     * which [openChapter] already sets on arrival. Writing 1000/1000 here would claim a
+     * chapter was completed just because the last screenful was on display.
+     */
+    fun onReachedEnd(chapterId: String? = null) {
+        if (chapterId != null && chapterId != _state.value.chapter?.id) return
+        if (_state.value.atChapterEnd) return
+        _state.update { it.copy(atChapterEnd = true) }
     }
 
     fun onScroll(fraction: Float) {
@@ -284,12 +327,17 @@ class NovelReaderViewModel(
         lastFraction = clamped
         _state.update { it.copy(fraction = clamped) }
         saveJob?.cancel()
+        // The chapter and position are captured now, not read when the debounce fires: the
+        // reader can turn to the next chapter within the 600 ms, and a save that fired then
+        // would either be dropped with the job or credit the new chapter with nothing.
+        val saving = chapter
+        val position = clamped
         saveJob = viewModelScope.launch {
             delay(600)
             container.progress.save(
                 mediaId,
-                chapter.id,
-                (lastFraction * 1000f).toLong(),
+                saving.id,
+                (position * 1000f).toLong(),
                 1000L
             )
         }
@@ -323,6 +371,17 @@ class NovelReaderViewModel(
 
     fun flush() {
         saveJob?.cancel()
+        savePendingProgress()
+    }
+
+    /**
+     * Writes the reader's current place for the chapter on screen, now.
+     *
+     * Called when the chapter is about to change and when the screen closes. The chapter is
+     * taken from the state rather than passed in because this always means "the one being
+     * read right now"; a caller that has already switched would pass nothing useful.
+     */
+    private fun savePendingProgress() {
         val chapter = _state.value.chapter ?: return
         val fraction = lastFraction
         container.appScope.launch {
