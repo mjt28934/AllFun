@@ -129,8 +129,35 @@ data class DownloadsUiState(
     }
 }
 
-class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
+/**
+ * The queue order after [mediaId]'s rows are rearranged, or `null` when that is not safe.
+ *
+ * The order is one global sequence that every title occupies a contiguous block of. Writing
+ * a dragged title's keys as positions 1..n would lift it above every other title, so the new
+ * order goes back into the slots that title already held and every other row stays put. A
+ * title whose rows changed while the drag was in flight (a chapter finished, another was
+ * added) no longer matches, and half-applying that is worse than dropping the drag.
+ *
+ * Returns the whole queue's keys, which is what [app.allfun.data.download.DownloadManager.reorder]
+ * writes.
+ */
+internal fun mergeGroupOrder(
+    active: List<DownloadEntity>,
+    mediaId: String,
+    orderedKeys: List<String>
+): List<String>? {
+    val slots = active.indices.filter { active[it].mediaId == mediaId }
+    if (slots.isEmpty()) return null
+    val byKey = active.filter { it.mediaId == mediaId }.associateBy { it.key }
+    // Duplicates would make the list shorter than the slots and shift one row twice.
+    val arranged = orderedKeys.distinct().mapNotNull { byKey[it] }
+    if (arranged.size != slots.size) return null
+    val merged = active.toMutableList()
+    slots.forEachIndexed { position, slot -> merged[slot] = arranged[position] }
+    return merged.map { it.key }
+}
 
+class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
 
@@ -186,6 +213,20 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
     fun moveGroupToTop(mediaId: String) = launch { container.downloads.moveGroup(mediaId, toTop = true) }
 
     fun moveGroupToBottom(mediaId: String) = launch { container.downloads.moveGroup(mediaId, toTop = false) }
+
+    /**
+     * Persists a drag inside one title.
+     *
+     * The queue order is one global sequence, and a title occupies a contiguous block of it.
+     * Writing [orderedKeys] as positions 1..n would lift that title above every other one, so
+     * the new order is written back into the slots the title already held. A title that no
+     * longer has every key (a chapter finished while the drag was in flight) is left alone
+     * rather than half-written.
+     */
+    fun reorderGroup(mediaId: String, orderedKeys: List<String>) = launch {
+        val merged = mergeGroupOrder(state.value.active, mediaId, orderedKeys) ?: return@launch
+        container.downloads.reorder(merged)
+    }
 
     /** Komikku's "Cancel all": empties the queue and deletes partial files. */
     fun clearQueue() = launch {

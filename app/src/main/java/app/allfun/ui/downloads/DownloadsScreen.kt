@@ -1,7 +1,7 @@
 package app.allfun.ui.downloads
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,17 +14,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.Cancel
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.DownloadDone
+import androidx.compose.material.icons.outlined.DragHandle
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
@@ -41,11 +45,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -64,26 +70,29 @@ import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
 import app.allfun.ui.components.TopBarAction
 import app.allfun.ui.components.rememberViewModel
+import app.allfun.ui.formatBytes
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
-import app.allfun.ui.formatBytes
+import sh.calvin.reorderable.ReorderableCollectionItemScope
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.text.DateFormat
 import java.util.Date
 
 /**
- * Downloads → the live queue.
+ * Downloads → the live queue, laid out like Komikku's download queue.
  *
- * The screen answers three questions in this order: what is moving, what is already saved,
- * and what failed. Each is a tab with its own number, pinned under the title so a long
- * history of saved chapters cannot push it off screen. Every title is then one line of
- * heading and its rows, with no repeated counts: the tab counts what is visible, the title
- * line says what that title is doing, and the row says what that one file is doing. A
- * number that appeared twice was the reason this screen read as a wall of text.
+ * The shape is one collapsible heading per title, `Title (count)`, and under it one row per
+ * chapter: a drag handle, two lines of text, a progress bar and an overflow menu. Every
+ * action Komikku's queue offers is here - move to top and bottom, pause, resume, cancel,
+ * remove - on the row it applies to, plus the same pause/resume and cancel-all at the
+ * queue level.
  *
- * The queue itself is explicit and persisted: moving an item or a title rewrites a stored
- * position, and one action pauses or resumes the whole downloader.
+ * Two things are AllFun's own because Komikku's queue does not need them. The queue is one
+ * screen for what is moving, what is saved and what failed, so the three tabs stay: dropping
+ * Saved would leave downloaded files with no place to manage them. And the second line of a
+ * row is its state rather than its title, because the title is already the heading above it.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DownloadsScreen(
     container: AppContainer,
@@ -102,6 +111,11 @@ fun DownloadsScreen(
     var menuOpen by remember { mutableStateOf(false) }
     var sortOpen by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(DownloadFilter.ACTIVE) }
+
+    // Komikku's headers collapse, and the state lives in the adapter there. A session-scoped
+    // set is the same thing without a stored preference: a collapsed title opens again next
+    // launch, which is what "show me the whole queue" means.
+    val collapsed = remember { mutableStateMapOf<String, Boolean>() }
 
     // A queue with years of finished chapters is mostly archive, so the screen opens on what
     // is moving. Saved and Failed exist as their own answers instead of crowding it.
@@ -132,9 +146,9 @@ fun DownloadsScreen(
                 .navigationBarsPadding()
         ) {
             AppTopBar(
-                title = "Downloads",
-                // The size is the one fact that is nowhere else on the screen. The number of
-                // active items is already the Active tab, so repeating it here was noise.
+                // Komikku calls this screen "Download queue"; the drawer entry stays
+                // "Downloads", which is the shelf it lives on rather than the thing it does.
+                title = "Download queue",
                 meta = buildList {
                     if (state.paused) add("Paused")
                     if (state.rows.isEmpty()) {
@@ -233,7 +247,8 @@ fun DownloadsScreen(
             if (state.rows.isEmpty()) {
                 EmptyState(
                     icon = Icons.Outlined.Download,
-                    title = "Nothing queued",
+                    // Komikku's empty queue says "No downloads" and nothing else.
+                    title = "No downloads",
                     message = "Open a chapter, a book or a film and choose Download. " +
                         "Progress and failures are shown here with what really happened.",
                     illustration = EmptyIllustration.CARDS
@@ -258,52 +273,36 @@ fun DownloadsScreen(
                         .background(AllFun.colors.hairline)
                 )
 
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    // The shell already adds the navigation inset, so this only keeps the last
-                    // row off the gesture bar.
-                    contentPadding = PaddingValues(bottom = 24.dp)
-                ) {
-                    if (visibleGroups.isEmpty()) {
-                        item("empty-filter") {
-                            Column(Modifier.padding(horizontal = 20.dp, vertical = 32.dp)) {
-                                Text(
-                                    text = filter.emptyMessage,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = AllFun.colors.textSecondary
-                                )
-                            }
-                        }
-                    }
-
-                    visibleGroups.forEach { group ->
-                        item(key = "title:${group.mediaId}:${filter.name}") {
-                            TitleHeader(
-                                group = group,
-                                filter = filter,
-                                onPauseAll = { vm.pauseAll(group.rows) },
-                                onResumeAll = { vm.resumeAll(group.rows) },
-                                onCancelAll = { pendingCancelGroup = group },
-                                onMoveTop = { vm.moveGroupToTop(group.mediaId) },
-                                onMoveBottom = { vm.moveGroupToBottom(group.mediaId) },
-                                onShow = { vm.openMedia(group.mediaId) }
-                            )
-                        }
-                        itemsIndexed(group.rows, key = { _, row -> row.key }) { _, row ->
-                            DownloadRow(
-                                row = row,
-                                onMoveTop = { vm.moveToTop(row.key) },
-                                onMoveBottom = { vm.moveToBottom(row.key) },
-                                onShow = { vm.openMedia(group.mediaId) },
-                                onPause = { vm.pause(row.key) },
-                                onResume = { vm.resume(row.key) },
-                                onRetry = { vm.retry(row.key) },
-                                onCancel = { pendingCancel = row },
-                                onRemove = { pendingRemove = row },
-                                modifier = Modifier.animateItem()
-                            )
-                        }
-                    }
+                if (visibleGroups.isEmpty()) {
+                    Text(
+                        text = filter.emptyMessage,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = AllFun.colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 32.dp)
+                    )
+                } else {
+                    DownloadQueue(
+                        groups = visibleGroups,
+                        filter = filter,
+                        collapsed = collapsed,
+                        onToggle = { mediaId ->
+                            collapsed[mediaId] = collapsed[mediaId] != true
+                        },
+                        onReorder = vm::reorderGroup,
+                        onMoveGroupTop = vm::moveGroupToTop,
+                        onMoveGroupBottom = vm::moveGroupToBottom,
+                        onPauseAll = vm::pauseAll,
+                        onResumeAll = vm::resumeAll,
+                        onCancelGroup = { pendingCancelGroup = it },
+                        onOpen = vm::openMedia,
+                        onMoveTop = vm::moveToTop,
+                        onMoveBottom = vm::moveToBottom,
+                        onPause = vm::pause,
+                        onResume = vm::resume,
+                        onRetry = vm::retry,
+                        onCancel = { pendingCancel = it },
+                        onRemove = { pendingRemove = it }
+                    )
                 }
             }
         }
@@ -393,6 +392,117 @@ fun DownloadsScreen(
     }
 }
 
+/**
+ * The queue itself: one flat list of headings and rows, so lazy-list positions match
+ * Komikku's adapter positions and a drag can be resolved to the two rows it moved.
+ */
+@Composable
+private fun DownloadQueue(
+    groups: List<DownloadGroup>,
+    filter: DownloadFilter,
+    collapsed: Map<String, Boolean>,
+    onToggle: (String) -> Unit,
+    onReorder: (String, List<String>) -> Unit,
+    onMoveGroupTop: (String) -> Unit,
+    onMoveGroupBottom: (String) -> Unit,
+    onPauseAll: (List<DownloadEntity>) -> Unit,
+    onResumeAll: (List<DownloadEntity>) -> Unit,
+    onCancelGroup: (DownloadGroup) -> Unit,
+    onOpen: (String) -> Unit,
+    onMoveTop: (String) -> Unit,
+    onMoveBottom: (String) -> Unit,
+    onPause: (String) -> Unit,
+    onResume: (String) -> Unit,
+    onRetry: (String) -> Unit,
+    onCancel: (DownloadEntity) -> Unit,
+    onRemove: (DownloadEntity) -> Unit
+) {
+    val listState = rememberLazyListState()
+
+    val entries = buildList {
+        groups.forEach { group ->
+            add(QueueEntry.Header(group))
+            if (collapsed[group.mediaId] != true) {
+                group.rows.forEach { add(QueueEntry.Row(group, it)) }
+            }
+        }
+    }
+
+    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+        val moving = entries.getOrNull(from.index) as? QueueEntry.Row
+            ?: return@rememberReorderableLazyListState
+        val target = entries.getOrNull(to.index) as? QueueEntry.Row
+            ?: return@rememberReorderableLazyListState
+        // Komikku's adapter only allows a move inside one title's block. Allowing a drag
+        // across a heading would silently reorder a different series, so it is ignored and
+        // the row springs back.
+        if (moving.group.mediaId != target.group.mediaId) {
+            return@rememberReorderableLazyListState
+        }
+        val keys = moving.group.rows.map { it.key }.toMutableList()
+        val fromPos = keys.indexOf(moving.row.key)
+        val toPos = keys.indexOf(target.row.key)
+        if (fromPos < 0 || toPos < 0 || fromPos == toPos) {
+            return@rememberReorderableLazyListState
+        }
+        keys.add(toPos, keys.removeAt(fromPos))
+        onReorder(moving.group.mediaId, keys)
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        // The shell already adds the navigation inset, so this only keeps the last row off
+        // the gesture bar.
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        itemsIndexed(entries, key = { _, entry -> entry.key }) { _, entry ->
+            when (entry) {
+                is QueueEntry.Header -> TitleHeader(
+                    group = entry.group,
+                    filter = filter,
+                    expanded = collapsed[entry.group.mediaId] != true,
+                    onToggle = { onToggle(entry.group.mediaId) },
+                    onPauseAll = { onPauseAll(entry.group.rows) },
+                    onResumeAll = { onResumeAll(entry.group.rows) },
+                    onCancelAll = { onCancelGroup(entry.group) },
+                    onMoveTop = { onMoveGroupTop(entry.group.mediaId) },
+                    onMoveBottom = { onMoveGroupBottom(entry.group.mediaId) },
+                    onShow = { onOpen(entry.group.mediaId) }
+                )
+
+                is QueueEntry.Row -> ReorderableItem(reorderState, entry.key) { isDragging ->
+                    DownloadRow(
+                        row = entry.row,
+                        isDragging = isDragging,
+                        onMoveTop = { onMoveTop(entry.row.key) },
+                        onMoveBottom = { onMoveBottom(entry.row.key) },
+                        onShow = { onOpen(entry.group.mediaId) },
+                        onPause = { onPause(entry.row.key) },
+                        onResume = { onResume(entry.row.key) },
+                        onRetry = { onRetry(entry.row.key) },
+                        onCancel = { onCancel(entry.row) },
+                        onRemove = { onRemove(entry.row) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** One line of the queue: a title's heading, or one chapter filed under it. */
+private sealed interface QueueEntry {
+    val key: String
+
+    data class Header(val group: DownloadGroup) : QueueEntry {
+        override val key: String get() = "title:${group.mediaId}"
+    }
+
+    data class Row(val group: DownloadGroup, val row: DownloadEntity) : QueueEntry {
+        override val key: String get() = row.key
+    }
+}
+
 /** Which slice of the queue the screen is showing. */
 enum class DownloadFilter(val label: String, val emptyMessage: String) {
     ACTIVE(
@@ -473,14 +583,18 @@ private fun ConfirmSheet(
 }
 
 /**
- * One title: its name, one line of what it is doing, and a menu. There is no progress bar
- * here any more: the rows below already carry the percent, and a bar at the top of a group
- * that averaged several chapters restated it less honestly.
+ * One title's heading, in Komikku's shape: `Title (count)`, a collapse control and a menu.
+ *
+ * Komikku's heading is a section header with no progress bar, because its rows carry the
+ * percentage. The summary line only appears while collapsed, where the rows are hidden and
+ * it is the one thing that says what the title is doing.
  */
 @Composable
 private fun TitleHeader(
     group: DownloadGroup,
     filter: DownloadFilter,
+    expanded: Boolean,
+    onToggle: () -> Unit,
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onCancelAll: () -> Unit,
@@ -490,24 +604,36 @@ private fun TitleHeader(
 ) {
     var menu by remember { mutableStateOf(false) }
     val active = filter == DownloadFilter.ACTIVE
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 20.dp)
-    ) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 4.dp),
+                .padding(top = 8.dp)
+                .clickable(onClick = onToggle)
+                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess
+                else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) {
+                    "Collapse ${group.title}"
+                } else {
+                    "Expand ${group.title}"
+                },
+                tint = AllFun.colors.textTertiary,
+                modifier = Modifier.size(24.dp)
+            )
             Text(
-                text = group.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = AllFun.colors.textPrimary,
+                // Komikku's heading text, exactly: the title and how many parts it holds.
+                text = "${group.title} (${group.rows.size})",
+                style = MaterialTheme.typography.labelLarge,
+                color = AllFun.colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 8.dp)
             )
             if (active) {
                 group.progress?.let { percent ->
@@ -534,14 +660,14 @@ private fun TitleHeader(
                     // broken, so it lists only what the current slice can actually do.
                     if (active) {
                         DropdownMenuItem(
-                            text = { Text("Move to top") },
+                            text = { Text("Move series to top") },
                             onClick = {
                                 onMoveTop()
                                 menu = false
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Move to bottom") },
+                            text = { Text("Move series to bottom") },
                             onClick = {
                                 onMoveBottom()
                                 menu = false
@@ -588,24 +714,31 @@ private fun TitleHeader(
                 }
             }
         }
-        Text(
-            text = groupHeading(group, filter),
-            style = AllFunType.mono,
-            color = AllFun.colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp)
-        )
-        HorizontalDivider(
-            color = AllFun.colors.hairline,
-            modifier = Modifier.padding(start = 20.dp, top = 10.dp)
-        )
+        if (!expanded) {
+            Text(
+                text = groupHeading(group, filter),
+                style = AllFunType.mono,
+                color = AllFun.colors.textTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 44.dp, end = 16.dp, bottom = 4.dp)
+            )
+        }
     }
 }
 
+/**
+ * One chapter, in Komikku's row shape: drag handle, title line with the percentage at its
+ * end, a second line, the progress bar under both, and the overflow menu at the far end.
+ *
+ * The drag handle is real: dragging it moves the row inside its own title, and the new order
+ * is persisted. The menu repeats move-to-top and move-to-bottom for the same reason
+ * Komikku has both - a drag is quick, a menu works one-handed.
+ */
 @Composable
-private fun DownloadRow(
+private fun ReorderableCollectionItemScope.DownloadRow(
     row: DownloadEntity,
+    isDragging: Boolean,
     onMoveTop: () -> Unit,
     onMoveBottom: () -> Unit,
     onShow: () -> Unit,
@@ -613,39 +746,33 @@ private fun DownloadRow(
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier
+    onRemove: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     val completed = row.status == DownloadStatus.COMPLETED
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
+    val running = row.status == DownloadStatus.RUNNING && row.progress in 0..100
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (isDragging) AllFun.colors.surface2 else Color.Transparent)
+            .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.DragHandle,
+            contentDescription = "Reorder ${row.unitTitle}",
+            tint = AllFun.colors.textTertiary,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .size(40.dp)
+                .draggableHandle()
+                .padding(8.dp)
+        )
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
         ) {
-            // A plain icon, not an icon in a rounded tile: twelve tiles down a list read as
-            // twelve buttons, and none of them is one.
-            Icon(
-                imageVector = when (row.status) {
-                    DownloadStatus.COMPLETED -> Icons.Outlined.DownloadDone
-                    DownloadStatus.FAILED -> Icons.Outlined.Close
-                    DownloadStatus.CANCELED -> Icons.Outlined.Cancel
-                    DownloadStatus.WAITING -> Icons.Outlined.Pause
-                    else -> Icons.Outlined.Download
-                },
-                contentDescription = null,
-                tint = when (row.status) {
-                    DownloadStatus.COMPLETED -> AllFun.colors.success
-                    DownloadStatus.FAILED -> AllFun.colors.danger
-                    DownloadStatus.RUNNING -> AllFun.colors.accent
-                    else -> AllFun.colors.textTertiary
-                },
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = row.unitTitle,
                     style = MaterialTheme.typography.bodyMedium,
@@ -653,129 +780,133 @@ private fun DownloadRow(
                     color = if (completed) AllFun.colors.textSecondary
                     else AllFun.colors.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = statusText(row),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = when (row.status) {
-                        DownloadStatus.FAILED -> AllFun.colors.danger
-                        DownloadStatus.COMPLETED -> AllFun.colors.textTertiary
-                        else -> AllFun.colors.textSecondary
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            // The percent used to also start the status line, so a running row printed the
-            // same number twice. It lives here only.
-            if (row.status == DownloadStatus.RUNNING && row.progress in 0..100) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "${row.progress}%",
-                    style = AllFunType.mono,
-                    color = AllFun.colors.accent
-                )
-            }
-            Box {
-                IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
-                    Icon(
-                        Icons.Outlined.MoreVert,
-                        contentDescription = "Actions for ${row.unitTitle}",
-                        tint = AllFun.colors.textSecondary,
-                        modifier = Modifier.size(20.dp)
+                // The percent used to also start the status line, so a running row printed
+                // the same number twice. It lives here only.
+                if (running) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${row.progress}%",
+                        style = AllFunType.mono,
+                        color = AllFun.colors.accent
                     )
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (completed) {
-                        DropdownMenuItem(
-                            text = { Text("Delete files", color = AllFun.colors.danger) },
-                            onClick = {
-                                onRemove()
-                                menu = false
-                            }
-                        )
-                        return@DropdownMenu
-                    }
-                    if (row.status.isActive) {
-                        // Same actions as Komikku's per-download menu, minus the title-wide
-                        // moves that already live on the title's own menu.
-                        DropdownMenuItem(
-                            text = { Text("Move to top") },
-                            onClick = {
-                                onMoveTop()
-                                menu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Move to bottom") },
-                            onClick = {
-                                onMoveBottom()
-                                menu = false
-                            }
-                        )
-                        if (row.isPaused || row.status == DownloadStatus.WAITING) {
-                            DropdownMenuItem(
-                                text = { Text("Resume") },
-                                onClick = {
-                                    onResume()
-                                    menu = false
-                                }
-                            )
-                        } else {
-                            DropdownMenuItem(
-                                text = { Text("Pause") },
-                                onClick = {
-                                    onPause()
-                                    menu = false
-                                }
-                            )
+            }
+            Text(
+                text = statusText(row),
+                style = MaterialTheme.typography.labelSmall,
+                color = when (row.status) {
+                    DownloadStatus.FAILED -> AllFun.colors.danger
+                    DownloadStatus.COMPLETED -> AllFun.colors.textTertiary
+                    else -> AllFun.colors.textSecondary
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (running) {
+                Spacer(Modifier.height(6.dp))
+                AnimatedProgress(
+                    progress = row.progress / 100f,
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 3
+                )
+            }
+        }
+        Box {
+            IconButton(onClick = { menu = true }, modifier = Modifier.size(40.dp)) {
+                Icon(
+                    Icons.Outlined.MoreVert,
+                    contentDescription = "Actions for ${row.unitTitle}",
+                    tint = AllFun.colors.textSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                if (completed) {
+                    DropdownMenuItem(
+                        text = { Text("Delete downloaded", color = AllFun.colors.danger) },
+                        onClick = {
+                            onRemove()
+                            menu = false
                         }
+                    )
+                    return@DropdownMenu
+                }
+                if (row.status.isActive) {
+                    // Komikku's per-download menu: the two moves, pause or resume, cancel.
+                    DropdownMenuItem(
+                        text = { Text("Move to top") },
+                        onClick = {
+                            onMoveTop()
+                            menu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Move to bottom") },
+                        onClick = {
+                            onMoveBottom()
+                            menu = false
+                        }
+                    )
+                    if (row.isPaused || row.status == DownloadStatus.WAITING) {
                         DropdownMenuItem(
-                            text = { Text("Cancel") },
+                            text = { Text("Resume") },
                             onClick = {
-                                onCancel()
+                                onResume()
+                                menu = false
+                            }
+                        )
+                    } else {
+                        DropdownMenuItem(
+                            text = { Text("Pause") },
+                            onClick = {
+                                onPause()
                                 menu = false
                             }
                         )
                     }
                     DropdownMenuItem(
-                        text = { Text("Open title") },
+                        text = { Text("Cancel") },
                         onClick = {
-                            onShow()
+                            onCancel()
                             menu = false
                         }
                     )
-                    if (row.status == DownloadStatus.FAILED ||
-                        row.status == DownloadStatus.CANCELED
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Retry") },
-                            onClick = {
-                                onRetry()
-                                menu = false
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Remove from queue", color = AllFun.colors.danger) },
-                            onClick = {
-                                onRemove()
-                                menu = false
-                            }
-                        )
+                }
+                DropdownMenuItem(
+                    text = { Text("Open title") },
+                    onClick = {
+                        onShow()
+                        menu = false
                     }
+                )
+                if (row.status == DownloadStatus.FAILED ||
+                    row.status == DownloadStatus.CANCELED
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Retry") },
+                        onClick = {
+                            onRetry()
+                            menu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Remove", color = AllFun.colors.danger) },
+                        onClick = {
+                            onRemove()
+                            menu = false
+                        }
+                    )
                 }
             }
         }
-        if (row.status == DownloadStatus.RUNNING && row.progress in 0..100) {
-            AnimatedProgress(
-                progress = row.progress / 100f,
-                modifier = Modifier.padding(start = 50.dp, end = 44.dp),
-                height = 2
-            )
-            Spacer(Modifier.height(8.dp))
-        }
     }
+    HorizontalDivider(
+        color = AllFun.colors.hairline,
+        modifier = Modifier.padding(start = 48.dp)
+    )
 }
 
 /**
