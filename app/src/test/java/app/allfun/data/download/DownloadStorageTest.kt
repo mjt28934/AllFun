@@ -3,6 +3,7 @@ package app.allfun.data.download
 import app.allfun.data.model.MediaKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -11,6 +12,50 @@ import org.junit.Test
  * through a slash or a colon in its name.
  */
 class DownloadStorageTest {
+
+    @Test
+    fun `a folder grant owns the documents under it`() {
+        assertTrue(
+            DownloadStorage.ownsDocumentId(
+                "primary:Download/AllFun",
+                "primary:Download/AllFun/Manga/Naruto/page_001.jpg"
+            )
+        )
+        // The grant's own document.
+        assertTrue(
+            DownloadStorage.ownsDocumentId("primary:Download/AllFun", "primary:Download/AllFun")
+        )
+    }
+
+    @Test
+    fun `a grant on the storage root owns everything on that volume`() {
+        // Picking "internal storage" itself gives the tree id `primary:`, and its children's
+        // ids continue it with no slash. Comparing against `primary:/` made every one of
+        // them look foreign: deletes were refused and cleanup skipped the folder.
+        assertTrue(DownloadStorage.ownsDocumentId("primary:", "primary:Download/AllFun/a.jpg"))
+        assertTrue(DownloadStorage.ownsDocumentId("primary:", "primary:DCIM/x.jpg"))
+    }
+
+    @Test
+    fun `a sibling folder and a differently named volume are not owned`() {
+        assertFalse(
+            DownloadStorage.ownsDocumentId(
+                "primary:Download/AllFun",
+                "primary:Download/AllFun2/secret.jpg"
+            )
+        )
+        assertFalse(
+            DownloadStorage.ownsDocumentId("primary:Download", "secondary:Download/x.jpg")
+        )
+        // A volume prefix must not match a longer volume name.
+        assertFalse(DownloadStorage.ownsDocumentId("primary:", "primary2:x"))
+    }
+
+    @Test
+    fun `an empty id owns nothing`() {
+        assertFalse(DownloadStorage.ownsDocumentId("", "primary:x"))
+        assertFalse(DownloadStorage.ownsDocumentId("primary:", ""))
+    }
 
     @Test
     fun mediaKindsGetTheirOwnFolder() {

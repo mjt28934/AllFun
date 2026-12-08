@@ -171,7 +171,7 @@ internal class DownloadTransfer(
         val missing = urls.indices.filter { uris[it] == null }
         runPass(
             missing.filter { index ->
-                DownloadRetry.shouldRetryAfterChapter((failures[index] as? PageHttpException)?.code)
+                DownloadRetry.shouldRetryAfterChapter((failures[index] as? HttpStatusException)?.code)
             }
         )
         val ordered = uris.mapIndexed { index, uri ->
@@ -213,7 +213,10 @@ internal class DownloadTransfer(
                     response.use {
                         try {
                             if (!it.isSuccessful) {
-                                throw PageHttpException(it.code)
+                                throw HttpStatusException(
+                                    it.code,
+                                    "HTTP ${it.code} while downloading a page"
+                                )
                             }
                             val body = it.body
                             if (body.contentLength() > MAX_PAGE_BYTES) {
@@ -247,10 +250,6 @@ internal class DownloadTransfer(
         }
         return output.toByteArray()
     }
-
-    /** An HTTP answer that retrying will not change (a 404, a 403, a deleted page). */
-    private class PageHttpException(val code: Int) :
-        IOException("HTTP $code while downloading a page")
 
     /**
      * Copies [response]'s body into [target], appending after [offset]. Progress is reported
@@ -407,7 +406,7 @@ internal class DownloadTransfer(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                val code = (error as? PageHttpException)?.code
+                val code = (error as? HttpStatusException)?.code
                 if (code != null && DownloadRetry.isPermanent(code)) throw error
                 if (attempt >= maxRetries) throw error
                 delay(DownloadRetry.delayMillis(attempt))

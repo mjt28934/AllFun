@@ -317,7 +317,10 @@ internal class Downloader(
                             // folder's document URI stops working once deleted.
                             onDisk = 0L
                             if (!response.isSuccessful) {
-                                throw IOException("HTTP ${response.code} while downloading this file")
+                                throw HttpStatusException(
+                                    response.code,
+                                    "HTTP ${response.code} while downloading this file"
+                                )
                             }
                             written = transfer.transfer(
                                 response, partialUri, 0L, plan.total

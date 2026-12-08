@@ -1,5 +1,17 @@
 package app.allfun.data.download
 
+import java.io.IOException
+
+/**
+ * An HTTP answer that carries its status, so the retry rules can tell a permanent refusal
+ * from a momentary one.
+ *
+ * It lives with those rules rather than in one of the downloaders because every kind of
+ * transfer throws it: a page, a film, a subtitle. Without a code on the exception the film
+ * path could not apply the permanent-error rule at all, and asked a 404 for the same file
+ * four times over fourteen seconds.
+ */
+internal class HttpStatusException(val code: Int, message: String) : IOException(message)
 /**
  * When a failed transfer is worth another attempt, and how long to wait first.
  *

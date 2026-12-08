@@ -164,16 +164,24 @@ class DownloadStorage(private val context: Context) {
      *
      * [createFile] resolves an existing document first, which costs one provider query per
      * call. The staging writer creates a `name.part` document that is almost never already
-     * there, so on a picked folder that query was pure overhead on every manga page. A
-     * provider that still refuses the create (a leftover part from an interrupted run)
-     * falls back to the existing document, which is then truncated by the write.
+     * there, so on a picked folder that query was pure overhead on every manga page.
      */
     fun createFileUnchecked(dir: Uri, name: String, mime: String): Uri? = when (dir.scheme) {
         "file" -> createFile(dir, name, mime)
         else -> {
             val document = doc(dir) ?: return null
-            runCatching { document.createFile(mime, name)?.uri }.getOrNull()
-                ?: document.findFile(name)?.uri
+            val created = runCatching { document.createFile(mime, name) }.getOrNull()
+                ?: return document.findFile(name)?.uri
+            val createdName = created.name
+            // A name the provider could not report is not evidence of a rename, so it is
+            // used as it came back rather than being deleted on a guess.
+            if (createdName == null || createdName == name) return created.uri
+            // A provider that will not overwrite does not fail the create, it appends
+            // " (1)" to the name. Keeping that document would leave the part from an
+            // interrupted run behind and rename the wrong one, so the duplicate is dropped
+            // and the existing part is taken over instead.
+            runCatching { DocumentsContract.deleteDocument(resolver, created.uri) }
+            document.findFile(name)?.uri ?: created.uri
         }
     }
 
@@ -690,7 +698,7 @@ class DownloadStorage(private val context: Context) {
                 if (!DocumentsContract.isTreeUri(tree)) return@any false
                 val treeId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
                     .getOrNull() ?: return@any false
-                id == treeId || id.startsWith("$treeId/")
+                ownsDocumentId(treeId, id)
             }
         }
         else -> false
@@ -748,6 +756,24 @@ class DownloadStorage(private val context: Context) {
         const val PARTIAL_SUFFIX = ".part-download"
 
         fun partialName(name: String): String = name + PARTIAL_SUFFIX
+
+        /**
+         * Whether [documentId] sits inside the tree whose document id is [treeId].
+         *
+         * A picked folder's grant covers its children, whose ids continue the tree's id
+         * after a slash: `primary:Download/AllFun` owns `primary:Download/AllFun/Manga/…`.
+         * A tree that is a storage root is the exception: its id is just the volume
+         * (`primary:`), and its children's ids continue it without a slash. Comparing only
+         * against `"$treeId/"` made every document under a root-picked folder look foreign:
+         * `delete` refused to touch it, cleanup skipped it, and a genuinely deleted file
+         * was reported as a revoked folder grant instead of as missing.
+         */
+        internal fun ownsDocumentId(treeId: String, documentId: String): Boolean {
+            if (treeId.isEmpty() || documentId.isEmpty()) return false
+            if (documentId == treeId) return true
+            if (treeId.endsWith(":")) return documentId.startsWith(treeId)
+            return documentId.startsWith("$treeId/")
+        }
 
         /** Marker that keeps a downloads folder out of the device gallery. */
         const val NO_MEDIA_FILE = ".nomedia"
