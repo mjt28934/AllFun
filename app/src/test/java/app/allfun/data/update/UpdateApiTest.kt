@@ -104,6 +104,20 @@ class UpdateApiTest {
         UpdateApi.parseRelease("<html>rate limited</html>")
     }
 
+    /**
+     * The periodic worker compares versions without a try around it. A release published
+     * under a tag that is not a version must fail here, with a message, instead of throwing
+     * from inside the worker's comparison.
+     */
+    @Test
+    fun `a tag that is not a version is rejected before it reaches the worker`() {
+        val json = releaseJson().replace("\"tag_name\": \"v1.0.0\"", "\"tag_name\": \"nightly\"")
+        val error = runCatching { UpdateApi.parseRelease(json) }.exceptionOrNull()
+
+        assertTrue(error is IllegalStateException)
+        assertTrue(error?.message.orEmpty().contains("nightly"))
+    }
+
     @Test
     fun `checksum files are read in both common formats`() {
         val expected = "0123456789abcdef".repeat(4)

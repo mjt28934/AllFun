@@ -69,9 +69,15 @@ object LibraryUpdate {
      * The count to show on a card. The stored value keeps already-reported chapters visible
      * across app restarts, and a check that finds nothing new must not quietly clear it: the
      * badge goes away when the title is opened, not when the next check happens to be quiet.
+     *
+     * [added] is counted against the chapters actually stored in the database, and a check
+     * deliberately does not store what it found. So anything an earlier check already
+     * reported is still part of [added] on the next run; adding the two counted the same
+     * three chapters again every twelve hours. The fresh count already includes the old
+     * ones, and the larger of the two is the honest badge.
      */
     fun nextCount(previous: Int, added: Int): Int =
-        if (added <= 0) previous else previous + added
+        if (added <= 0) previous else maxOf(previous, added)
 
     /** Reading the title is what clears the badge, including a jump straight into a chapter. */
     fun countAfterOpen(): Int = 0

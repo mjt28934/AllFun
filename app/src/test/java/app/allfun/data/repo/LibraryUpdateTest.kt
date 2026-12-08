@@ -140,12 +140,24 @@ class LibraryUpdateTest {
     }
 
     @Test
-    fun theBadgeAccumulatesAcrossChecks() {
+    fun theBadgeSurvivesQuietChecks() {
         // A quiet check must not clear what an earlier check found; the badge is cleared by
         // opening the title, not by silence.
         assertEquals(5, LibraryUpdate.nextCount(previous = 5, added = 0))
-        assertEquals(7, LibraryUpdate.nextCount(previous = 5, added = 2))
         assertEquals(2, LibraryUpdate.nextCount(previous = 0, added = 2))
+    }
+
+    @Test
+    fun theBadgeDoesNotCountTheSameChaptersTwice() {
+        // A check counts against the chapters stored in the database and never stores what
+        // it found, so the next check reports the same unreported chapters again. Adding
+        // them turned a three-chapter update into 3, 6, 9 over three quiet days.
+        assertEquals(3, LibraryUpdate.nextCount(previous = 3, added = 3))
+        // Two genuinely new chapters on top of the three already reported: the fresh count
+        // already includes them.
+        assertEquals(5, LibraryUpdate.nextCount(previous = 3, added = 5))
+        // A provider that briefly returns a shorter list must not shrink a badge either.
+        assertEquals(5, LibraryUpdate.nextCount(previous = 5, added = 2))
     }
 
     @Test

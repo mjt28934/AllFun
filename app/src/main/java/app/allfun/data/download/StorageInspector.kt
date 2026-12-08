@@ -52,7 +52,7 @@ object StorageInspector {
                     unsafe++
                     return@forEach
                 }
-                val contents = filesUnder(path)
+                val contents = claimedBy(row, path)
                 contents.forEach { file ->
                     owned += file.canonicalPath
                     if (row.status != DownloadStatus.COMPLETED) partialOwned += file.canonicalPath
@@ -81,7 +81,7 @@ object StorageInspector {
             )
         }.sortedByDescending { it.bytes }
 
-        val orphans = allFiles.filter { it.canonicalPath !in owned }
+        val orphans = allFiles.filter { it.canonicalPath !in owned && !isMarker(it) }
         val partialFiles = allFiles.filter { it.canonicalPath in partialOwned }
 
         return StorageReport(
@@ -104,6 +104,10 @@ object StorageInspector {
             val path = localPath(row.path)?.let(::canonicalOrNull) ?: return@forEach
             if (!isInside(rootDir, path)) return@forEach
             filesUnder(path).forEach { owned += it.canonicalPath }
+            // A video row points at the file, but the subtitles written beside it belong to
+            // the same download and no row names them. Without this, "Clean orphaned files"
+            // deleted every downloaded subtitle.
+            claimedSidecars(row, path).forEach { owned += it.canonicalPath }
             // A film that has not finished stores its bytes in `name.part-download`, and the
             // row still points at the final name. Without this the fragment looked like an
             // orphan and "Clean orphaned files" deleted the progress a resume needed.
@@ -112,7 +116,7 @@ object StorageInspector {
             }
         }
         return rootDir.walkTopDown()
-            .filter { it.isFile && it.canonicalPath !in owned }
+            .filter { it.isFile && it.canonicalPath !in owned && !isMarker(it) }
             .toList()
     }
 
@@ -169,4 +173,21 @@ object StorageInspector {
         path.isDirectory -> path.walkTopDown().filter { it.isFile }.toList()
         else -> emptyList()
     }
+
+    /** Everything [row] owns at [path], including the sidecars a video was saved with. */
+    private fun claimedBy(row: DownloadEntity, path: File): List<File> =
+        filesUnder(path) + claimedSidecars(row, path)
+
+    private fun claimedSidecars(row: DownloadEntity, path: File): List<File> {
+        if (!row.kind.isVideo || !path.isFile) return emptyList()
+        val siblings = path.parentFile?.listFiles() ?: return emptyList()
+        return siblings.filter { it.isFile && DownloadLayout.isSidecar(path.name, it.name) }
+    }
+
+    /**
+     * `.nomedia` is a deliberate marker, not content. Deleting it is not harmless: the
+     * folder would be indexed by the gallery again, and the upgrade sweep that wrote the
+     * markers only runs once per install, so it would never be written back.
+     */
+    private fun isMarker(file: File): Boolean = file.name == DownloadStorage.NO_MEDIA_FILE
 }

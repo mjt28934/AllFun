@@ -37,6 +37,9 @@ object AppVersion {
 
     fun isNewer(candidate: String, installed: String): Boolean = compare(candidate, installed) > 0
 
+    /** Whether [version] is a tag the comparison can read at all. */
+    fun isValid(version: String): Boolean = runCatching { components(version) }.isSuccess
+
     /**
      * `versionCode` derived from a semantic version: major * 10_000 + minor * 100 + patch.
      * Used by the release workflow so both values move together and an older build can

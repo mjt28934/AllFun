@@ -4,11 +4,14 @@ import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
 import app.allfun.data.model.MediaKind
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.Locale
 
 /**
  * The path and naming rules the download queue used to carry inline.
@@ -124,6 +127,23 @@ class DownloadLayoutTest {
         assertEquals("page_100.webp", DownloadLayout.pageName(99, "https://cdn/a/p.webp?sig=1"))
     }
 
+    /**
+     * `String.format` without a locale writes the device's own digits. On an Arabic or
+     * Persian phone that put `page_٠٠١.jpg` on disk: a different name from the one the
+     * manifest listed, so the chapter could be downloaded and then never open.
+     */
+    @Test
+    fun `page numbers keep latin digits on a locale that writes others`() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG"))
+            assertEquals("page_001.jpg", DownloadLayout.pageName(0, "https://cdn/a/1"))
+            assertEquals("page_042.webp", DownloadLayout.pageName(41, "https://cdn/a/42.webp"))
+        } finally {
+            Locale.setDefault(original)
+        }
+    }
+
     @Test
     fun `an extension is only taken from a file-like suffix`() {
         assertEquals(".jpg", DownloadLayout.extensionFor("https://cdn/a/1", "jpg"))
@@ -169,6 +189,15 @@ class DownloadLayoutTest {
             listOf(Sibling("Film.en.vtt", 0L, "file:///empty"))
         )
         assertEquals(emptyList<Any>(), tracks)
+    }
+
+    @Test
+    fun `a sidecar is recognised by its video's stem, not by any subtitle name`() {
+        assertTrue(DownloadLayout.isSidecar("Show.S01E01.mp4", "Show.S01E01.en.vtt"))
+        assertTrue(DownloadLayout.isSidecar("Film.mp4", "Film.pt-BR.srt"))
+        assertFalse(DownloadLayout.isSidecar("Show.S01E01.mp4", "Show.S01E02.en.vtt"))
+        assertFalse(DownloadLayout.isSidecar("Film.mp4", "Film.mp4"))
+        assertFalse(DownloadLayout.isSidecar("Film.mp4", "Film.en.txt"))
     }
 
     @Test

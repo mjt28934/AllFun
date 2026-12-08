@@ -44,6 +44,15 @@ class AppVersionTest {
         assertEquals(10_203, AppVersion.toVersionCode("1.2.3"))
     }
 
+    @Test
+    fun `a tag can be checked for readability without parsing it`() {
+        assertTrue(AppVersion.isValid("v1.0.0"))
+        assertTrue(AppVersion.isValid("1.2.3-beta.1"))
+        assertFalse(AppVersion.isValid("nightly"))
+        assertFalse(AppVersion.isValid("v"))
+        assertFalse(AppVersion.isValid(""))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `non-numeric versions are rejected`() {
         AppVersion.components("nightly")

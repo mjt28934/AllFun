@@ -3,6 +3,7 @@ package app.allfun.data.download
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.model.MediaKind
 import app.allfun.data.model.SubtitleTrack
+import java.util.Locale
 
 /**
  * Where a download is written and what its files are called.
@@ -65,7 +66,7 @@ internal object DownloadLayout {
 
     /** The file name for one page of a chapter: 1-based, zero-padded, with its extension. */
     fun pageName(index: Int, url: String): String =
-        "page_%03d%s".format(index + 1, extensionFor(url, "jpg"))
+        "page_" + String.format(Locale.ROOT, "%03d", index + 1) + extensionFor(url, "jpg")
 
     /**
      * The file name a downloaded video gets, without its extension.
@@ -106,16 +107,26 @@ internal object DownloadLayout {
     fun sidecarTracks(videoName: String, files: List<Sibling>): List<SubtitleTrack> {
         val stem = videoName.substringBeforeLast('.', videoName)
         return files
-            .filter { it.size > 0L }
-            .filter { file ->
-                file.name.startsWith("$stem.") &&
-                    SUBTITLE_EXTENSIONS.any { file.name.endsWith(".$it", ignoreCase = true) }
-            }
+            .filter { it.size > 0L && isSidecar(videoName, it.name) }
             .sortedBy { it.name }
             .map { file ->
                 val middle = file.name.removePrefix("$stem.").substringBeforeLast('.')
                 SubtitleTrack(lang = middle.ifBlank { "und" }, url = file.url)
             }
+    }
+
+    /**
+     * Whether [fileName] is a subtitle saved beside a video called [videoName].
+     *
+     * Shared with the storage inspector: a sidecar is written by the download but no row
+     * points at it, so a cleanup pass that only knew about row paths treated every
+     * subtitle as an orphan and deleted it.
+     */
+    fun isSidecar(videoName: String, fileName: String): Boolean {
+        val stem = videoName.substringBeforeLast('.', videoName)
+        if (fileName == videoName) return false
+        if (!fileName.startsWith("$stem.")) return false
+        return SUBTITLE_EXTENSIONS.any { fileName.endsWith(".$it", ignoreCase = true) }
     }
 
     /**

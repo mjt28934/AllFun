@@ -3,7 +3,6 @@ package app.allfun.data.epub
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
-import java.net.URLDecoder
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 
@@ -98,8 +97,10 @@ object EpubParser {
             val item = items.item(i) as? Element ?: continue
             val id = item.getAttribute("id") ?: continue
             val href = item.getAttribute("href") ?: continue
+            // The archive entry keeps the literal name (`Chapter 1.xhtml`), so the URL form
+            // in the manifest has to be decoded before anything looks for it on disk.
             manifest[id] = Item(
-                href = resolve(opfDir, href),
+                href = resolve(opfDir, EpubHref.decode(href)),
                 mediaType = item.getAttribute("media-type").orEmpty(),
                 properties = item.getAttribute("properties").orEmpty()
             )
@@ -206,7 +207,7 @@ object EpubParser {
         for (match in anchorRegex.findAll(html)) {
             val label = stripTags(match.groupValues[2])
             if (label.isBlank()) continue
-            val href = resolve(baseDir, decodeUrl(match.groupValues[1]))
+            val href = resolve(baseDir, EpubHref.decode(match.groupValues[1]))
             out.putIfAbsent(href, label)
         }
         return out
@@ -222,7 +223,7 @@ object EpubParser {
         for (match in ncxRegex.findAll(ncx)) {
             val label = stripTags(match.groupValues[1])
             if (label.isBlank()) continue
-            val href = resolve(baseDir, decodeUrl(match.groupValues[2]))
+            val href = resolve(baseDir, EpubHref.decode(match.groupValues[2]))
             out.putIfAbsent(href, label)
         }
         return out
@@ -232,9 +233,6 @@ object EpubParser {
         value.replace(Regex("<[^>]+>"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-
-    private fun decodeUrl(href: String): String =
-        runCatching { URLDecoder.decode(href, "UTF-8") }.getOrDefault(href)
 
     /** Resolves an href relative to a directory inside the book, normalising ./ and ../. */
     fun resolve(baseDir: String, href: String): String {

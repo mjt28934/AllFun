@@ -225,4 +225,49 @@ class StorageInspectorTest {
 
         assertEquals(listOf(stray.canonicalFile), orphans.map { it.canonicalFile })
     }
+
+    // ---- Files written beside the row's own path ---------------------------------------
+
+    @Test
+    fun aCompletedFilmsSubtitlesAreNotOrphans() {
+        val root = temp.newFolder("downloads")
+        val folder = File(root, "Movies/Title").apply { mkdirs() }
+        val film = File(folder, "Film.2021.mp4").apply { writeBytes(ByteArray(100)) }
+        val english = File(folder, "Film.2021.en.vtt").apply { writeBytes(ByteArray(20)) }
+        val arabic = File(folder, "Film.2021.ar.srt").apply { writeBytes(ByteArray(18)) }
+        val otherFilm = File(folder, "Other.en.vtt").apply { writeBytes(ByteArray(9)) }
+
+        val rows = listOf(filmRow("film", DownloadStatus.COMPLETED, film.path))
+        val orphans = StorageInspector.orphanFiles(root, rows)
+        val report = StorageInspector.inspect(root, rows)
+
+        // The row points at the video, but the subtitles belong to that download.
+        assertEquals(listOf(otherFilm.canonicalFile), orphans.map { it.canonicalFile })
+        assertEquals(1, report.orphanFiles)
+        assertEquals(9L, report.orphanBytes)
+        assertTrue(english.exists() && arabic.exists())
+        // The report counts them as part of the title, not as files nobody owns.
+        assertEquals(138L, report.entries.single().bytes)
+        assertEquals(3, report.entries.single().files)
+    }
+
+    @Test
+    fun aGalleryMarkerIsNeverTreatedAsGarbage() {
+        val root = temp.newFolder("downloads")
+        val folder = File(root, "Manga/Title/Ch1").apply { mkdirs() }
+        val page = File(folder, "1.jpg").apply { writeBytes(ByteArray(10)) }
+        // The title folder gets a marker too, and no row points at either one.
+        val unitMarker = File(folder, DownloadStorage.NO_MEDIA_FILE).apply { writeBytes(ByteArray(0)) }
+        val titleMarker = File(root, "Manga/Title")
+            .resolve(DownloadStorage.NO_MEDIA_FILE).apply { writeBytes(ByteArray(0)) }
+
+        val rows = listOf(row("ch1", path = folder.path))
+        val orphans = StorageInspector.orphanFiles(root, rows)
+
+        // Deleting the marker would put the downloads back in the gallery for good: the
+        // sweep that writes them only runs once per install.
+        assertEquals(emptyList<File>(), orphans)
+        assertTrue(unitMarker.exists() && titleMarker.exists())
+        assertEquals(0, StorageInspector.inspect(root, rows).orphanFiles)
+    }
 }

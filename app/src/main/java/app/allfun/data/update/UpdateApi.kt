@@ -86,6 +86,13 @@ class UpdateApi(private val http: Http) {
 
             val tag = root.str("tag_name")
                 ?: throw IllegalStateException("The release has no tag.")
+            // Checked here, where the untrusted JSON enters the app. `isNewer` is called
+            // later from a worker and a launch hook that do not expect a throw, and a
+            // release published under a non-version tag used to fail the periodic check
+            // with a stack trace instead of a readable message.
+            if (!AppVersion.isValid(tag)) {
+                throw IllegalStateException("The release tag is not a version: $tag")
+            }
             val assets = root["assets"]?.jsonArray
                 ?.map { it.jsonObject }
                 .orEmpty()
