@@ -91,6 +91,11 @@ class MangaReaderViewModel(
     fun openChapter(index: Int, startPage: Int = 0) {
         val chapter = _state.value.episodes.getOrNull(index) ?: return
         val item = media ?: return
+        // A page save still inside its debounce belongs to the chapter being left. Write it
+        // before the state switches to the new chapter, then let it go: a save that fired
+        // afterwards would resolve its chapter from the new state and credit the wrong row.
+        saveJob?.cancel()
+        saveCurrentProgress()
         _state.update {
             it.copy(
                 episodeIndex = index,
@@ -112,7 +117,7 @@ class MangaReaderViewModel(
                     val page = markOr(startPage, local.size)
                     if (!isCurrent(chapter)) return@launch
                     _state.update { it.copy(pages = local, page = page, loading = false) }
-                    persist(page, local.size)
+                    persist(chapter, page, local.size)
                     return@launch
                 }
                 // The cached path, not `source.pages` directly: reopening a chapter, or
@@ -127,7 +132,7 @@ class MangaReaderViewModel(
                 if (pages.isEmpty()) error("This source returned no pages for that chapter")
                 val page = markOr(startPage, pages.size)
                 _state.update { it.copy(pages = pages, page = page, loading = false) }
-                persist(page, pages.size)
+                persist(chapter, page, pages.size)
                 prefetchNext(index)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -208,11 +213,19 @@ class MangaReaderViewModel(
         if (target == current.page) return
         _state.update { it.copy(page = target) }
         saveJob?.cancel()
-        saveJob = viewModelScope.launch {
-            delay(350)
-            persist(target, current.pages.size)
+        // The chapter is captured now rather than read when the debounce fires. Turning the
+        // page that reaches the chapter-end card is followed almost immediately by the next
+        // chapter opening, and a save that resolved its chapter then would write the old
+        // page number onto the new chapter's progress row.
+        val chapter = current.currentEpisode
+        val total = current.pages.size
+        if (chapter != null) {
+            saveJob = viewModelScope.launch {
+                delay(350)
+                container.progress.save(mediaId, chapter.id, target.toLong(), total.toLong())
+            }
         }
-        prefetchIfNearEnd(target, current.pages.size)
+        prefetchIfNearEnd(target, total)
     }
 
     fun nextChapter() {
@@ -227,14 +240,30 @@ class MangaReaderViewModel(
 
     fun flush() {
         saveJob?.cancel()
-        val current = _state.value
-        if (current.pages.isNotEmpty()) {
-            container.appScope.launch { persist(current.page, current.pages.size) }
-        }
+        saveCurrentProgress()
     }
 
-    private suspend fun persist(page: Int, total: Int) {
-        val chapter = _state.value.currentEpisode ?: return
+    /**
+     * Writes the chapter on screen, at the page on screen, now.
+     *
+     * Called when the chapter is about to change and when the screen closes, so a position
+     * inside the debounce is not lost on the way out.
+     */
+    private fun saveCurrentProgress() {
+        val current = _state.value
+        val chapter = current.currentEpisode ?: return
+        if (current.pages.isEmpty()) return
+        val page = current.page
+        val total = current.pages.size
+        container.appScope.launch { persist(chapter, page, total) }
+    }
+
+    /**
+     * Writes a chapter's position. The chapter is a parameter rather than read from the
+     * state on purpose: the callers either run after a debounce or on the app scope, and by
+     * then the reader may already be in the next chapter.
+     */
+    private suspend fun persist(chapter: EpisodeEntity, page: Int, total: Int) {
         container.progress.save(mediaId, chapter.id, page.toLong(), total.toLong())
     }
 

@@ -41,6 +41,11 @@ object TextAnchor {
     /**
      * Chapter markup reduced to the text a reader sees, for matching a quote against a
      * provider's HTML. Script/style bodies are dropped so their contents never match.
+     *
+     * Entities are decoded as well, because the stored quote comes from `window.getSelection`
+     * on the rendered page: that returns what is shown, so a paragraph containing `&amp;`
+     * or `&nbsp;` was saved as `&` or a space. Leaving the haystack escaped made the anchor
+     * miss exactly the passages with punctuation in them.
      */
     fun plainText(html: String): String {
         if (html.isEmpty()) return ""
@@ -48,6 +53,30 @@ object TextAnchor {
             .replace(Regex("(?is)<(script|style)\\b[^>]*>.*?</\\1>"), " ")
             .replace(Regex("(?i)<br\\s*/?>"), " ")
             .replace(Regex("(?i)</(p|div|h[1-6]|li|blockquote|tr)>"), " ")
-        return normalize(withoutBlocks.replace(Regex("<[^>]*>"), " "))
+        return normalize(decodeEntities(withoutBlocks.replace(Regex("<[^>]*>"), " ")))
+    }
+
+    /**
+     * The handful of entities that appear in prose, decoded to the characters the reader
+     * sees. Kept local rather than pulled from `android.text.Html` so the rule stays
+     * testable on the plain JVM, like everything else here.
+     */
+    private fun decodeEntities(text: String): String {
+        if (text.indexOf('&') < 0) return text
+        return text
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&mdash;", "\u2014")
+            .replace("&ndash;", "\u2013")
+            .replace("&hellip;", "\u2026")
+            .replace("&rsquo;", "\u2019")
+            .replace("&lsquo;", "\u2018")
+            .replace("&ldquo;", "\u201C")
+            .replace("&rdquo;", "\u201D")
     }
 }

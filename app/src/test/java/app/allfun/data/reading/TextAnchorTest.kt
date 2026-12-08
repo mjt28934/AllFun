@@ -51,4 +51,22 @@ class TextAnchorTest {
     fun anEmptyChapterHasNoAnchor() {
         assertNull(TextAnchor.locate("anything", ""))
     }
+
+    @Test
+    fun aQuoteWithEntitiesMatchesTheTextTheReaderActuallySaw() {
+        // The quote comes from window.getSelection, which returns rendered text: "&", not
+        // "&amp;". If the haystack kept the entities, every passage with punctuation in it
+        // would fail to anchor and fall back to a drifting permille position.
+        val html = "<p>The fish &amp; chips were &#39;fine&#39;.</p><p>Later.</p>"
+        val text = TextAnchor.plainText(html)
+        assertEquals("The fish & chips were 'fine'. Later.", text)
+        assertNotNull(TextAnchor.locate("The fish & chips were 'fine'.", text))
+    }
+
+    @Test
+    fun aNonBreakingSpaceIsTheSpaceItLooksLike() {
+        val text = TextAnchor.plainText("<p>Wait&nbsp;for&nbsp;it.</p>")
+        assertEquals("Wait for it.", text)
+        assertNotNull(TextAnchor.locate("Wait for it.", text))
+    }
 }
