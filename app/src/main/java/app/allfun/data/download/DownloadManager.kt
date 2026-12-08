@@ -591,7 +591,7 @@ class DownloadManager(
         val orphans = StorageInspector.orphanFiles(root, dao.all())
         val freed = orphans.sumOf { it.length() }
         orphans.forEach { runCatching { it.delete() } }
-        pruneEmptyDirectories()
+        StorageInspector.pruneEmptyAncestors(root, orphans)
         return freed
     }
 
@@ -603,22 +603,16 @@ class DownloadManager(
         val stale = dao.all().filter {
             it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
         }
+        // Remembered before the rows are deleted: these are the only folders a prune may
+        // touch, which keeps it away from one a running download has just created.
+        val removed = stale.mapNotNull { StorageInspector.ownedPath(root, it.path) }
         stale.forEach { row ->
             deleteFiles(row)
             if (row.kind.isVideo) transfer.discardTorrent(row.key)
             dao.delete(row.key)
         }
-        pruneEmptyDirectories()
+        StorageInspector.pruneEmptyAncestors(root, removed)
         return stale.size
-    }
-
-    private fun pruneEmptyDirectories() {
-        val rootDir = runCatching { root.canonicalFile }.getOrNull() ?: return
-        runCatching {
-            rootDir.walkBottomUp()
-                .filter { it != rootDir && it.isDirectory && it.listFiles()?.isEmpty() == true }
-                .forEach { it.delete() }
-        }
     }
 
     // ------------------------------------------------------------------ offline reads

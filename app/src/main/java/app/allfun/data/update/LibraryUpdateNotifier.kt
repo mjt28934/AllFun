@@ -101,7 +101,7 @@ class LibraryUpdateNotifier(private val context: Context) {
         )
     }
 
-    private companion object {
+    internal companion object {
         const val CHANNEL_ID = "allfun_library_updates"
         const val NOTIFICATION_ID = 4102
         const val REQUEST_OPEN = 411

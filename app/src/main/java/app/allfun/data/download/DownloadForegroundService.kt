@@ -20,12 +20,42 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 /** Keeps user-started transfers alive while AllFun is in the background. */
 class DownloadForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var observer: Job? = null
+
+    /**
+     * Built once. It used to be created inside `notification()`, so a progress tick that
+     * changed nothing still allocated a PendingIntent and went through the system service.
+     */
+    private val openApp: PendingIntent by lazy {
+        PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    /** What the notification says, as a value, so identical states are not re-posted. */
+    private data class State(val items: Int, val running: Int, val progress: Int?) {
+        val idle: Boolean get() = items == 0
+        val label: String
+            get() {
+                if (idle) return ""
+                val what = if (running > 0) {
+                    "Downloading $running item${if (running == 1) "" else "s"}"
+                } else {
+                    "Download queue active"
+                }
+                return progress?.let { "$what · $it%" } ?: what
+            }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -38,25 +68,32 @@ class DownloadForegroundService : Service() {
         val container = (application as AllFunApp).container
         observer = serviceScope.launch {
             combine(container.downloads.downloads, container.settings.settings) { rows, settings ->
-                val active = rows.filter {
-                    it.status.isActive && it.note != "Paused"
-                }
-                if (settings.downloadQueuePaused) emptyList() else active
-            }.collect { active ->
-                if (active.isEmpty()) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
+                if (settings.downloadQueuePaused) {
+                    State(items = 0, running = 0, progress = null)
                 } else {
-                    val running = active.count { it.status == DownloadStatus.RUNNING }
-                    val label = if (running > 0) "Downloading $running item${if (running == 1) "" else "s"}"
-                    else "Download queue active"
+                    val active = rows.filter { it.status.isActive && it.note != "Paused" }
                     val measured = active.mapNotNull { it.progress.takeIf { value -> value in 1..100 } }
-                    val progress = measured.takeIf { it.isNotEmpty() }?.average()?.toInt()
-                    val percent = progress?.let { " · $it%" }.orEmpty()
-                    getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, notification(label + percent, progress))
+                    State(
+                        items = active.size,
+                        running = active.count { it.status == DownloadStatus.RUNNING },
+                        progress = measured.takeIf { it.isNotEmpty() }?.average()?.toInt()
+                    )
                 }
             }
+                // Every row write re-emits the whole table, several times a second across a
+                // queue. Only a change in what the line says is worth a system-service call,
+                // and conflation drops the states a slow notification never reached.
+                .distinctUntilChanged()
+                .conflate()
+                .collect { state ->
+                    if (state.idle) {
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    } else {
+                        getSystemService(NotificationManager::class.java)
+                            .notify(NOTIFICATION_ID, notification(state.label, state.progress))
+                    }
+                }
         }
         return START_STICKY
     }
@@ -100,12 +137,6 @@ class DownloadForegroundService : Service() {
     }
 
     private fun notification(label: String, progress: Int?): Notification {
-        val openApp = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(app.allfun.R.drawable.ic_stat_allfun)
             .setColor(androidx.core.content.ContextCompat.getColor(this, app.allfun.R.color.brand_primary))

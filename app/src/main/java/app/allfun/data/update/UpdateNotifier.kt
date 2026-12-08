@@ -82,7 +82,7 @@ class UpdateNotifier(private val context: Context) {
         )
     }
 
-    private companion object {
+    internal companion object {
         const val CHANNEL_ID = "allfun_updates"
         const val NOTIFICATION_ID = 4101
         const val REQUEST_OPEN = 410

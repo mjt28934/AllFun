@@ -14,6 +14,38 @@ import androidx.core.content.ContextCompat
 import app.allfun.MainActivity
 import app.allfun.R
 import app.allfun.data.db.DownloadEntity
+import app.allfun.data.update.LibraryUpdateNotifier
+import app.allfun.data.update.UpdateNotifier
+
+/**
+ * The notification id a finished title uses.
+ *
+ * One notification per title, so saving a 50-chapter batch leaves one line rather than
+ * fifty. The id is the title's hash, which is stable across restarts and needs no column,
+ * but a hash can land on an id another notification already owns: the queue's foreground
+ * entry (341) or the library/update notices (4101, 4102). That made a finished download
+ * replace "Downloading 2 items", and a second save appear to do nothing. A collision is
+ * walked forward to the next free id instead.
+ */
+internal object DoneNotificationIds {
+
+    /** Ids owned by other notifications in the app. */
+    private val RESERVED = setOf(
+        DownloadForegroundService.NOTIFICATION_ID,
+        LibraryUpdateNotifier.NOTIFICATION_ID,
+        UpdateNotifier.NOTIFICATION_ID
+    )
+
+    fun forMedia(mediaId: String): Int = fromHash(mediaId.hashCode())
+
+    /** The id for a hash, moved off any reserved id. Pure, so the rule can be tested. */
+    internal fun fromHash(hash: Int): Int {
+        var id = hash
+        // Bounded by the size of the reserved set, which is small and fixed.
+        while (id in RESERVED) id++
+        return id
+    }
+}
 
 /**
  * One quiet line when a chapter, episode or film has finished saving, so a long queue does
@@ -40,7 +72,7 @@ class DownloadNotifier(private val context: Context) {
         // previous line for the same title, which is what the user needs to know.
         val open = PendingIntent.getActivity(
             context,
-            row.mediaId.hashCode(),
+            DoneNotificationIds.forMedia(row.mediaId),
             Intent(context, MainActivity::class.java)
                 .putExtra(MainActivity.EXTRA_MEDIA_ID, row.mediaId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -69,7 +101,7 @@ class DownloadNotifier(private val context: Context) {
         if (!canPost) return
         runCatching {
             NotificationManagerCompat.from(context)
-                .notify(row.mediaId.hashCode(), notification)
+                .notify(DoneNotificationIds.forMedia(row.mediaId), notification)
         }
     }
 

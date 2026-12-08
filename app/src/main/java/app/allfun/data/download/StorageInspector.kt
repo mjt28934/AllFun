@@ -124,6 +124,33 @@ object StorageInspector {
     private fun partialOf(path: File): File? =
         path.parentFile?.let { File(it, DownloadStorage.partialName(path.name)) }
 
+    /**
+     * Deletes the directories that were emptied by removing [deleted], and nothing else.
+     *
+     * Cleanup used to sweep every empty directory under the downloads root. A manga
+     * download creates its chapter folder before the first page arrives, so running
+     * "Clean orphaned files" in that window deleted a folder the running download was
+     * about to write into - on a picked folder the next page then failed with "could not
+     * be saved". Walking up from what was actually removed only ever touches a folder this
+     * pass emptied, so a folder that was already empty for another reason, and a folder a
+     * transfer has just created, are both left alone.
+     */
+    fun pruneEmptyAncestors(root: File, deleted: Collection<File>): List<File> {
+        val rootDir = runCatching { root.canonicalFile }.getOrNull() ?: return emptyList()
+        val removed = mutableListOf<File>()
+        deleted.forEach { gone ->
+            var dir = runCatching { gone.absoluteFile.parentFile?.canonicalFile }.getOrNull()
+                ?: return@forEach
+            while (dir != rootDir && isInside(rootDir, dir)) {
+                if (dir.listFiles()?.isEmpty() != true) break
+                if (!runCatching { dir.delete() }.getOrDefault(false)) break
+                removed += dir
+                dir = dir.parentFile?.let { runCatching { it.canonicalFile }.getOrNull() } ?: break
+            }
+        }
+        return removed
+    }
+
     /** Canonical path only when it stays inside [root]; null otherwise. */
     fun ownedPath(root: File, raw: String?): File? {
         val rootDir = runCatching { root.canonicalFile }.getOrNull() ?: return null
