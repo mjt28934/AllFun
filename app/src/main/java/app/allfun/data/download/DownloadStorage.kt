@@ -159,6 +159,24 @@ class DownloadStorage(private val context: Context) {
         }
     }
 
+    /**
+     * Creates [name] without first asking the provider whether it already exists.
+     *
+     * [createFile] resolves an existing document first, which costs one provider query per
+     * call. The staging writer creates a `name.part` document that is almost never already
+     * there, so on a picked folder that query was pure overhead on every manga page. A
+     * provider that still refuses the create (a leftover part from an interrupted run)
+     * falls back to the existing document, which is then truncated by the write.
+     */
+    fun createFileUnchecked(dir: Uri, name: String, mime: String): Uri? = when (dir.scheme) {
+        "file" -> createFile(dir, name, mime)
+        else -> {
+            val document = doc(dir) ?: return null
+            runCatching { document.createFile(mime, name)?.uri }.getOrNull()
+                ?: document.findFile(name)?.uri
+        }
+    }
+
     fun child(dir: Uri, name: String): Uri? = when (dir.scheme) {
         "file" -> dir.path?.let { Uri.fromFile(File(it, name)) }
         else -> doc(dir)?.findFile(name)?.uri
@@ -327,7 +345,7 @@ class DownloadStorage(private val context: Context) {
             part.delete()
             return Uri.fromFile(target)
         }
-        val part = createFile(dir, name + PART_SUFFIX, mime) ?: return null
+        val part = createFileUnchecked(dir, name + PART_SUFFIX, mime) ?: return null
         write(part, bytes)
         // The rename has to go through a tree-scoped document. A document created inside a
         // picked folder has a `/tree/<root>/document/<id>` URI, and wrapping one from

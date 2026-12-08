@@ -169,6 +169,13 @@ class TorrentDownloadEngine(context: Context) {
                 // the same staging folder and libtorrent rechecks them when it is resumed.
                 keepPartial = true
                 throw cancelled
+            } catch (error: Throwable) {
+                // A failure keeps them for the same reason a pause does: the row stays
+                // retryable, and throwing away 900 MB because one peer dropped cost the
+                // user the whole film. Only a staging folder with nothing in it is
+                // dropped, so a magnet with bad metadata leaves nothing behind.
+                keepPartial = work.walkTopDown().any { it.isFile && it.length() > 0L }
+                throw error
             } finally {
                 handle?.takeIf { it.isValid() }?.let { runCatching { session.remove(it) } }
                 if (!keepPartial) work.deleteRecursively()
@@ -180,6 +187,15 @@ class TorrentDownloadEngine(context: Context) {
     fun discardPartial(stagingKey: String) {
         TorrentStaging.directory(root, stagingKey).deleteRecursively()
     }
+
+    /**
+     * Where a finished torrent waits while it is copied into a folder the user picked.
+     *
+     * Inside the same root as the pieces, so the storage report's [stagedBytes] counts it
+     * and nothing has to know about a second app-private directory.
+     */
+    fun importDir(stagingKey: String): File =
+        File(root, "import-" + TorrentStaging.key(stagingKey))
 
     fun stagedBytes(): Long = root.takeIf { it.exists() }
         ?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L

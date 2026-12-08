@@ -364,6 +364,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY queueOrder, createdAt")
     suspend fun all(): List<DownloadEntity>
 
+    @Query("SELECT * FROM downloads WHERE mediaId = :mediaId ORDER BY queueOrder, createdAt")
+    fun observeForMedia(mediaId: String): Flow<List<DownloadEntity>>
+
     @Query("SELECT * FROM downloads WHERE mediaId = :mediaId")
     suspend fun forMedia(mediaId: String): List<DownloadEntity>
 
@@ -396,6 +399,15 @@ interface DownloadDao {
         error: String?,
         note: String?,
         completedAt: Long?
+    )
+
+    @Query("UPDATE downloads SET status = :status, path = :path, error = :error, note = :note WHERE key = :key AND status = 'COMPLETED'")
+    suspend fun markCompletedMissing(
+        key: String,
+        status: DownloadStatus,
+        path: String?,
+        error: String?,
+        note: String?
     )
 
     @Query("DELETE FROM downloads WHERE key = :key")

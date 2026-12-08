@@ -28,7 +28,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,7 +86,7 @@ class DownloadManager(
 
     val downloads: Flow<List<DownloadEntity>> = dao.observeAll()
 
-    private val transfer = DownloadTransfer(http, storage, torrentDownloads, appContext)
+    private val transfer = DownloadTransfer(http, storage, torrentDownloads)
 
     private val downloader = Downloader(
         sourceHub = sourceHub,
@@ -109,6 +108,9 @@ class DownloadManager(
 
     /** One-shot bookkeeping that does not belong in the user's settings or a backup. */
     private val localPrefs = appContext.getSharedPreferences("downloads", Context.MODE_PRIVATE)
+
+    /** Guards the launch-time check that a completed row's file still exists. */
+    private val verifying = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** The kind of each running row, so the queue can honour a per-kind width. */
     private val runningKinds = ConcurrentHashMap<String, MediaKind>()
@@ -204,9 +206,10 @@ class DownloadManager(
     }
 
     suspend fun restore() {
-        dao.all().forEach { row ->
-            when (row.status) {
-                DownloadStatus.RUNNING -> dao.update(
+        val rows = dao.all()
+        rows.forEach { row ->
+            if (row.status == DownloadStatus.RUNNING) {
+                dao.update(
                     key = row.key,
                     status = DownloadStatus.QUEUED,
                     progress = row.progress,
@@ -217,34 +220,6 @@ class DownloadManager(
                     note = "Resuming after restart",
                     completedAt = null
                 )
-                DownloadStatus.COMPLETED -> {
-                    val path = storage.parse(row.path)
-                    // One listing, not a size walk over every page of every saved chapter.
-                    val ok = storage.hasContent(path)
-                    if (!ok) {
-                        // A revoked folder grant is not a lost file: keep the URI so the
-                        // download starts working again if the same folder is re-granted,
-                        // and tell the user what to do instead of making them re-download.
-                        val grantMissing = path?.scheme == "content" && !storage.owns(path)
-                        dao.update(
-                            key = row.key,
-                            status = if (grantMissing) {
-                                DownloadStatus.COMPLETED
-                            } else {
-                                DownloadStatus.FAILED
-                            },
-                            progress = row.progress,
-                            bytes = row.downloadedBytes,
-                            total = row.totalBytes,
-                            path = if (grantMissing) row.path else null,
-                            error = if (grantMissing) null else
-                                "The downloaded file is missing. Download it again.",
-                            note = if (grantMissing) "Choose the downloads folder again" else null,
-                            completedAt = row.completedAt
-                        )
-                    }
-                }
-                else -> Unit
             }
         }
         if (!settings.current().downloadQueuePaused && dao.active().any { it.note != "Paused" }) {
@@ -260,11 +235,51 @@ class DownloadManager(
             }
         }
         pump()
+        // Asking the storage provider whether every finished download is still there costs
+        // one query per completed row, and there is no answer the queue is waiting for. It
+        // used to run before `pump()`, so a library of a few hundred rows held up the first
+        // transfer behind a check nobody was watching. It now follows the queue, once.
+        if (rows.any { it.status == DownloadStatus.COMPLETED } && verifying.compareAndSet(false, true)) {
+            scope.launch {
+                try {
+                    verifyCompleted(rows)
+                } finally {
+                    verifying.set(false)
+                }
+            }
+        }
+    }
+
+    /**
+     * Marks completed rows whose file is gone, keeping the URI when only the folder grant
+     * was revoked so a re-granted folder starts working again.
+     *
+     * The update is conditional on the row still being COMPLETED: this pass runs after the
+     * queue starts, and a row re-downloaded in the meantime must not be failed by a stale
+     * check.
+     */
+    private suspend fun verifyCompleted(rows: List<DownloadEntity>) {
+        for (row in rows) {
+            if (row.status != DownloadStatus.COMPLETED) continue
+            val path = storage.parse(row.path)
+            if (storage.hasContent(path)) continue
+            // A revoked folder grant is not a lost file: keep the URI so the download
+            // starts working again if the same folder is re-granted, and tell the user
+            // what to do instead of making them re-download.
+            val grantMissing = path?.scheme == "content" && !storage.owns(path)
+            dao.markCompletedMissing(
+                key = row.key,
+                status = if (grantMissing) DownloadStatus.COMPLETED else DownloadStatus.FAILED,
+                path = if (grantMissing) row.path else null,
+                error = if (grantMissing) null else
+                    "The downloaded file is missing. Download it again.",
+                note = if (grantMissing) "Choose the downloads folder again" else null
+            )
+        }
     }
 
     /** Rows for one title, so a detail screen can show real per-chapter state. */
-    fun forMedia(mediaId: String): Flow<List<DownloadEntity>> =
-        dao.observeAll().map { rows -> rows.filter { it.mediaId == mediaId } }
+    fun forMedia(mediaId: String): Flow<List<DownloadEntity>> = dao.observeForMedia(mediaId)
 
     suspend fun forMediaOnce(mediaId: String): List<DownloadEntity> = dao.forMedia(mediaId)
 
@@ -590,7 +605,7 @@ class DownloadManager(
         }
         stale.forEach { row ->
             deleteFiles(row)
-            if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
+            if (row.kind.isVideo) transfer.discardTorrent(row.key)
             dao.delete(row.key)
         }
         pruneEmptyDirectories()
@@ -800,7 +815,7 @@ class DownloadManager(
                     if (runTokens.containsKey(row.key)) return@forEach
                     if (live[row.key]?.status?.isActive == true) return@forEach
                     deleteFiles(row)
-                    if (row.kind.isVideo) torrentDownloads.discardPartial(row.key)
+                    if (row.kind.isVideo) transfer.discardTorrent(row.key)
                 }
             } finally {
                 // Releasing the gate lets an enqueue that arrived mid-cleanup proceed with

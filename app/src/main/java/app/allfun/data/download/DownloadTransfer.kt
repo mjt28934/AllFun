@@ -25,6 +25,7 @@ import okhttp3.Dispatcher
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
@@ -45,8 +46,7 @@ import kotlin.coroutines.resumeWithException
 internal class DownloadTransfer(
     private val http: Http,
     private val storage: DownloadStorage,
-    private val torrentDownloads: TorrentDownloadEngine,
-    private val appContext: android.content.Context
+    private val torrentDownloads: TorrentDownloadEngine
 ) {
 
     /**
@@ -99,48 +99,83 @@ internal class DownloadTransfer(
         // "finished" count keeps the stored percentage from jumping backwards.
         val progressLock = Mutex()
         var lastReported = 0
-        coroutineScope {
-            val window = minOf(MAX_PARALLEL_PAGES_PER_CHAPTER * 2, urls.size)
-            // Workers share one cursor, so it must be safe across threads: each page index
-            // is claimed exactly once even when the IO dispatcher runs them in parallel.
-            val cursor = AtomicInteger(0)
-            val workers = List(window) {
-                async {
-                    while (true) {
-                        val index = cursor.getAndIncrement()
-                        if (index >= urls.size) break
-                        val url = urls[index]
-                        val name = DownloadLayout.pageName(index, url)
-                        // Reuse a page already written by an interrupted run; only fetch missing.
-                        val existing = alreadySaved[name]?.takeIf { it.size > 0L }
-                        val pageBytes = if (existing == null) {
-                            val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
-                            val data = fetchBytes(url, permits)
-                            val written = storage.writeStaged(directory, name, mime, data)
-                                ?: throw IOException("Page ${index + 1} could not be saved.")
-                            uris[index] = written
-                            data.size.toLong()
-                        } else {
-                            uris[index] = storage.parse(existing.url)
-                            existing.size
-                        }
-                        val finished = done.incrementAndGet()
-                        val total = bytes.addAndGet(pageBytes)
-                        if (finished == urls.size || finished % publishEvery == 0) {
-                            progressLock.withLock {
-                                if (finished > lastReported) {
-                                    lastReported = finished
-                                    onProgress((finished * 100) / urls.size, finished, total)
-                                }
-                            }
-                        }
+        // One failure does not cancel its siblings any more: the pages that did arrive are
+        // written and reusable, so the chapter is only failed after a second pass over the
+        // pages that did not. Keyed by page index, which exactly one worker owns at a time.
+        val failures = ConcurrentHashMap<Int, Throwable>()
+
+        suspend fun fetchPageAt(index: Int) {
+            val url = urls[index]
+            val name = DownloadLayout.pageName(index, url)
+            // Reuse a page already written by an interrupted run; only fetch missing.
+            val existing = alreadySaved[name]?.takeIf { it.size > 0L }
+            val pageBytes = if (existing == null) {
+                val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
+                val data = fetchBytes(url, permits)
+                val written = storage.writeStaged(directory, name, mime, data)
+                    ?: throw IOException("Page ${index + 1} could not be saved.")
+                uris[index] = written
+                data.size.toLong()
+            } else {
+                uris[index] = storage.parse(existing.url)
+                existing.size
+            }
+            val finished = done.incrementAndGet()
+            val total = bytes.addAndGet(pageBytes)
+            if (finished == urls.size || finished % publishEvery == 0) {
+                progressLock.withLock {
+                    if (finished > lastReported) {
+                        lastReported = finished
+                        onProgress((finished * 100) / urls.size, finished, total)
                     }
                 }
             }
-            workers.awaitAll()
         }
+
+        suspend fun runPass(pending: List<Int>) {
+            if (pending.isEmpty()) return
+            coroutineScope {
+                val window = minOf(MAX_PARALLEL_PAGES_PER_CHAPTER * 2, pending.size)
+                // Workers share one cursor, so it must be safe across threads: each page in
+                // the pass is claimed exactly once even when the IO dispatcher runs them in
+                // parallel.
+                val cursor = AtomicInteger(0)
+                List(window) {
+                    async {
+                        while (true) {
+                            val position = cursor.getAndIncrement()
+                            if (position >= pending.size) break
+                            val index = pending[position]
+                            try {
+                                fetchPageAt(index)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                // A failed page is recorded, not thrown: its siblings keep
+                                // going and the pass below only revisits what is missing.
+                                // An Error (out of memory) still propagates and ends the
+                                // chapter rather than limping on with less headroom.
+                                failures[index] = error
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+
+        runPass(urls.indices.toList())
+        // A slow or flaky host often fails one page of a chapter and answers the same
+        // request a moment later. Retrying only the pages that are still missing costs one
+        // request per failed page and turns "chapter failed" into "chapter took longer".
+        // A page the host refused (404, 403) is not asked again.
+        val missing = urls.indices.filter { uris[it] == null }
+        runPass(
+            missing.filter { index ->
+                DownloadRetry.shouldRetryAfterChapter((failures[index] as? PageHttpException)?.code)
+            }
+        )
         val ordered = uris.mapIndexed { index, uri ->
-            uri ?: throw IOException("Page ${index + 1} did not download.")
+            uri ?: throw failures[index] ?: IOException("Page ${index + 1} did not download.")
         }
         return PagesResult(ordered, bytes.get())
     }
@@ -313,7 +348,19 @@ internal class DownloadTransfer(
 
     /** The app-private staging folder a torrent uses before being copied into a picked folder. */
     fun torrentStaging(key: String): File =
-        File(appContext.filesDir, "torrent-staging/${key.hashCode()}")
+        // The engine owns the root and the SHA-256 name. This used to be
+        // `key.hashCode()` under a second root, so the copy and the pieces lived under two
+        // different names and neither cleanup path could find the other's remains.
+        torrentDownloads.importDir(key)
+
+    /**
+     * Drops everything a removed torrent row left behind: the verified pieces in the
+     * engine's cache and the finished copy waiting to be imported.
+     */
+    fun discardTorrent(key: String) {
+        torrentDownloads.discardPartial(key)
+        torrentStaging(key).deleteRecursively()
+    }
 
     /** Calls blocked on a video body, cancelled the moment the queue is paused. */
     private val activeCalls = java.util.concurrent.ConcurrentHashMap<String, Call>()
@@ -344,10 +391,15 @@ internal class DownloadTransfer(
     }
 
     /**
-     * Komikku retries a failed transfer three times, waiting 2, 4 and 8 seconds. Doing the
-     * same here keeps a flaky host from failing a whole chapter on one bad response.
+     * Retries [block] with the shared backoff and permanent-error rules in [DownloadRetry].
+     *
+     * Used for pages here and for films and torrents from [Downloader], so the wait and the
+     * refusal to retry a 404 cannot drift between the paths the way they had.
      */
-    private suspend fun <T> retryTransfer(block: suspend () -> T): T {
+    internal suspend fun <T> retryTransfer(
+        maxRetries: Int = DownloadRetry.MAX_RETRIES,
+        block: suspend () -> T
+    ): T {
         var attempt = 0
         while (true) {
             try {
@@ -355,17 +407,10 @@ internal class DownloadTransfer(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                // A missing or forbidden page is permanent; retrying it only delays the
-                // chapter's real failure by 14 seconds.
-                if (error is PageHttpException &&
-                    error.code in 400..499 &&
-                    error.code != 408 &&
-                    error.code != 429
-                ) {
-                    throw error
-                }
-                if (attempt >= MAX_RETRIES) throw error
-                delay((2L shl attempt) * 1_000L)
+                val code = (error as? PageHttpException)?.code
+                if (code != null && DownloadRetry.isPermanent(code)) throw error
+                if (attempt >= maxRetries) throw error
+                delay(DownloadRetry.delayMillis(attempt))
                 attempt++
             }
         }
@@ -380,9 +425,6 @@ internal class DownloadTransfer(
 
         /** How often a file with no Content-Length reports progress. */
         private const val PROGRESS_INTERVAL_MS = 500L
-
-        /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
-        private const val MAX_RETRIES = 3
 
         /** A page image is normally well under a megabyte; this only stops a runaway body. */
         private const val MAX_PAGE_BYTES = 32L * 1024 * 1024

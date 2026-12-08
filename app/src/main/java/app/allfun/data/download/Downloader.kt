@@ -245,8 +245,10 @@ internal class Downloader(
             // the title. Cancelling one episode used to delete the folder recursively and
             // take the other downloaded episodes with it.
             sink.onProgress(row, token, row.progress, row.downloadedBytes, Uri.fromFile(finalFile).toString(), row.totalBytes)
-            val downloaded = transfer.torrent(ref, finalFile, row.key) { percent, bytes, total ->
-                sink.onProgress(row, token, percent, bytes, Uri.fromFile(finalFile).toString(), total)
+            val downloaded = transfer.retryTransfer(maxRetries = TORRENT_RETRIES) {
+                transfer.torrent(ref, finalFile, row.key) { percent, bytes, total ->
+                    sink.onProgress(row, token, percent, bytes, Uri.fromFile(finalFile).toString(), total)
+                }
             }
             // Only after the video is on disk: a failed torrent must not leave an orphan
             // subtitle that looks like a finished download.
@@ -254,22 +256,24 @@ internal class Downloader(
             sink.onComplete(row, token, downloaded.path, downloaded.length())
             return
         }
-        val staging = transfer.torrentStaging(row.key).apply { deleteRecursively(); mkdirs() }
-        try {
-            val downloaded = transfer.torrent(ref, File(staging, name), row.key) { percent, bytes, total ->
+        // Deliberately not wiped first: a retry, or a retry after the import failed, reuses
+        // the copy the engine already wrote instead of downloading the film again. The
+        // folder is removed when the row lands in the downloads folder or is deleted.
+        val staging = transfer.torrentStaging(row.key).apply { mkdirs() }
+        val downloaded = transfer.retryTransfer(maxRetries = TORRENT_RETRIES) {
+            transfer.torrent(ref, File(staging, name), row.key) { percent, bytes, total ->
                 sink.onProgress(row, token, percent, bytes, directory.toString(), total)
             }
-            val target = storage.importFile(
-                directory,
-                File(downloaded.path).name,
-                "video/*",
-                File(downloaded.path)
-            ) ?: throw IOException("The film could not be copied into the downloads folder.")
-            transfer.subtitle(stream, directory, File(downloaded.path).name)
-            sink.onComplete(row, token, target.toString(), downloaded.length())
-        } finally {
-            staging.deleteRecursively()
         }
+        val target = storage.importFile(
+            directory,
+            File(downloaded.path).name,
+            "video/*",
+            File(downloaded.path)
+        ) ?: throw IOException("The film could not be copied into the downloads folder.")
+        transfer.subtitle(stream, directory, File(downloaded.path).name)
+        sink.onComplete(row, token, target.toString(), downloaded.length())
+        staging.deleteRecursively()
     }
 
     private suspend fun downloadDirect(
@@ -287,7 +291,7 @@ internal class Downloader(
             ?: storage.createPartial(directory, name, "video/*")
             ?: throw IOException("The film could not be created in the downloads folder.")
         var written = 0L
-        retryTransfer {
+        transfer.retryTransfer {
             // Everything already written by an earlier attempt is kept: the retry asks the
             // server for the rest of it rather than starting a 900 MB film over.
             onDisk = storage.sizeOf(partialUri)
@@ -373,24 +377,13 @@ internal class Downloader(
         return base
     }
 
-    /** Komikku waits 2, 4 then 8 seconds between attempts at a flaky host. */
-    private suspend fun <T> retryTransfer(block: suspend () -> T): T {
-        var attempt = 0
-        while (true) {
-            try {
-                return block()
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (error: Throwable) {
-                if (attempt >= MAX_RETRIES) throw error
-                kotlinx.coroutines.delay((2L shl attempt) * 1_000L)
-                attempt++
-            }
-        }
-    }
-
     private companion object {
-        /** Extra attempts after a transfer fails: Komikku waits 2, 4 then 8 seconds. */
-        const val MAX_RETRIES = 3
+        /**
+         * A torrent gets one retry rather than the page path's three. Rechecking a large
+         * film takes a while and its metadata may take two minutes to arrive, so a dead
+         * magnet should fail in bounded time; a transient swarm error still gets a second
+         * chance, and the pieces verified on the first attempt are reused.
+         */
+        const val TORRENT_RETRIES = 1
     }
 }
