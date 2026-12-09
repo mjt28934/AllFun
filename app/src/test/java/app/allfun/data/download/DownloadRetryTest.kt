@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 /**
  * When a transfer is worth another attempt.
@@ -52,12 +53,47 @@ class DownloadRetryTest {
     }
 
     @Test
-    fun `a failed page gets a second pass unless the host refused it`() {
+    fun `a failed page gets a second pass unless another attempt cannot change it`() {
+        // No record of a failure at all: the page was never tried, so it is worth a pass.
         assertTrue(DownloadRetry.shouldRetryAfterChapter(null))
-        assertTrue(DownloadRetry.shouldRetryAfterChapter(503))
-        assertTrue(DownloadRetry.shouldRetryAfterChapter(408))
-        assertFalse(DownloadRetry.shouldRetryAfterChapter(404))
-        assertFalse(DownloadRetry.shouldRetryAfterChapter(403))
+        assertTrue(DownloadRetry.shouldRetryAfterChapter(IOException("connection reset")))
+        assertTrue(DownloadRetry.shouldRetryAfterChapter(HttpStatusException(503, "busy")))
+        assertTrue(DownloadRetry.shouldRetryAfterChapter(HttpStatusException(408, "timeout")))
+        assertFalse(DownloadRetry.shouldRetryAfterChapter(HttpStatusException(404, "gone")))
+        assertFalse(DownloadRetry.shouldRetryAfterChapter(HttpStatusException(403, "denied")))
+        // A page the app itself refused for size is final, and an Error ends the chapter.
+        assertFalse(
+            DownloadRetry.shouldRetryAfterChapter(PermanentTransferException("over the 32 MB limit"))
+        )
+        assertFalse(DownloadRetry.shouldRetryAfterChapter(OutOfMemoryError()))
+    }
+
+    @Test
+    fun `an out of memory error is not retried`() {
+        // The retry helper catches Throwable. Without this rule it paused four times and
+        // spent memory that was already gone.
+        assertFalse(DownloadRetry.shouldRetry(OutOfMemoryError()))
+        assertFalse(DownloadRetry.shouldRetry(StackOverflowError()))
+    }
+
+    @Test
+    fun `a local ceiling is not retried`() {
+        assertFalse(DownloadRetry.shouldRetry(PermanentTransferException("over the 32 MB limit")))
+    }
+
+    @Test
+    fun `an HTTP refusal follows the permanent rule`() {
+        assertFalse(DownloadRetry.shouldRetry(HttpStatusException(404, "gone")))
+        assertFalse(DownloadRetry.shouldRetry(HttpStatusException(403, "denied")))
+        assertTrue(DownloadRetry.shouldRetry(HttpStatusException(503, "busy")))
+        assertTrue(DownloadRetry.shouldRetry(HttpStatusException(408, "timeout")))
+        assertTrue(DownloadRetry.shouldRetry(HttpStatusException(429, "slow down")))
+    }
+
+    @Test
+    fun `a socket failure is retried`() {
+        assertTrue(DownloadRetry.shouldRetry(IOException("unexpected end of stream")))
+        assertTrue(DownloadRetry.shouldRetry(java.net.SocketTimeoutException("read timed out")))
     }
 
     @Test

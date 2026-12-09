@@ -171,7 +171,7 @@ internal class DownloadTransfer(
         val missing = urls.indices.filter { uris[it] == null }
         runPass(
             missing.filter { index ->
-                DownloadRetry.shouldRetryAfterChapter((failures[index] as? HttpStatusException)?.code)
+                DownloadRetry.shouldRetryAfterChapter(failures[index])
             }
         )
         val ordered = uris.mapIndexed { index, uri ->
@@ -220,7 +220,9 @@ internal class DownloadTransfer(
                             }
                             val body = it.body
                             if (body.contentLength() > MAX_PAGE_BYTES) {
-                                throw IOException("That page is larger than the 32 MB limit")
+                                throw PermanentTransferException(
+                                    "That page is larger than the 32 MB limit"
+                                )
                             }
                             val bytes = readBounded(body.byteStream())
                             if (continuation.isActive) continuation.resume(bytes)
@@ -245,7 +247,9 @@ internal class DownloadTransfer(
             val read = input.read(buffer)
             if (read < 0) break
             total += read
-            if (total > MAX_PAGE_BYTES) throw IOException("That page is larger than the 32 MB limit")
+            if (total > MAX_PAGE_BYTES) {
+                throw PermanentTransferException("That page is larger than the 32 MB limit")
+            }
             output.write(buffer, 0, read)
         }
         return output.toByteArray()
@@ -406,8 +410,10 @@ internal class DownloadTransfer(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Throwable) {
-                val code = (error as? HttpStatusException)?.code
-                if (code != null && DownloadRetry.isPermanent(code)) throw error
+                // One rule for both loops: a refused answer and a local ceiling are final, and
+                // an Error is not retried at all. Catching Throwable without this check
+                // retried an OutOfMemoryError three times with pauses.
+                if (!DownloadRetry.shouldRetry(error)) throw error
                 if (attempt >= maxRetries) throw error
                 delay(DownloadRetry.delayMillis(attempt))
                 attempt++

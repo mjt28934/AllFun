@@ -12,6 +12,17 @@ import java.io.IOException
  * four times over fourteen seconds.
  */
 internal class HttpStatusException(val code: Int, message: String) : IOException(message)
+
+/**
+ * A failure another attempt cannot change, where no HTTP answer is involved.
+ *
+ * The page path refuses a body over 32 MB before reading it. That is a rule of this app,
+ * not a flaky host, so asking the same URL again spends the whole body a second time for a
+ * certain failure. The retry helper cannot tell that from a dropped socket by type, hence
+ * this one.
+ */
+internal class PermanentTransferException(message: String) : IOException(message)
+
 /**
  * When a failed transfer is worth another attempt, and how long to wait first.
  *
@@ -42,8 +53,24 @@ internal object DownloadRetry {
     /**
      * Whether a page that failed should get one more pass after the chapter is finished.
      *
-     * A page that failed with no HTTP answer (a dropped connection, a timeout) is worth a
-     * second pass; a page the host refused is not. `null` means "not an HTTP answer".
+     * The same rule as [shouldRetry], applied to a recorded failure rather than a code.
      */
-    fun shouldRetryAfterChapter(code: Int?): Boolean = code == null || !isPermanent(code)
+    fun shouldRetryAfterChapter(error: Throwable?): Boolean =
+        error == null || shouldRetry(error)
+
+    /**
+     * Whether this failure is worth another attempt at all.
+     *
+     * An [Error] is out of memory or a broken invariant; retrying it three more times with
+     * pauses spends the memory that is already gone, and the page path relies on an `Error`
+     * ending the chapter immediately. A local rule this app imposed - a body over its own
+     * size ceiling - is also final. Everything else, including a dropped socket and a 5xx,
+     * is what a second attempt exists for.
+     */
+    fun shouldRetry(error: Throwable): Boolean = when (error) {
+        is Error -> false
+        is PermanentTransferException -> false
+        is HttpStatusException -> !isPermanent(error.code)
+        else -> true
+    }
 }

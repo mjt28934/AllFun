@@ -73,7 +73,6 @@ import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.formatBytes
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
-import sh.calvin.reorderable.ReorderableCollectionItemScope
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 import java.text.DateFormat
@@ -285,9 +284,9 @@ fun DownloadsScreen(
                         groups = visibleGroups,
                         filter = filter,
                         collapsed = collapsed,
-                        onToggle = { mediaId ->
-                            collapsed[mediaId] = collapsed[mediaId] != true
-                        },
+                        // The queue has already combined the tab and the title into a key,
+                        // so this only has to flip that one entry.
+                        onToggle = { key -> collapsed[key] = collapsed[key] != true },
                         onReorder = vm::reorderGroup,
                         onMoveGroupTop = vm::moveGroupToTop,
                         onMoveGroupBottom = vm::moveGroupToBottom,
@@ -422,7 +421,7 @@ private fun DownloadQueue(
     val entries = buildList {
         groups.forEach { group ->
             add(QueueEntry.Header(group))
-            if (collapsed[group.mediaId] != true) {
+            if (collapsed[collapseKey(filter, group.mediaId)] != true) {
                 group.rows.forEach { add(QueueEntry.Row(group, it)) }
             }
         }
@@ -461,8 +460,8 @@ private fun DownloadQueue(
                 is QueueEntry.Header -> TitleHeader(
                     group = entry.group,
                     filter = filter,
-                    expanded = collapsed[entry.group.mediaId] != true,
-                    onToggle = { onToggle(entry.group.mediaId) },
+                    expanded = collapsed[collapseKey(filter, entry.group.mediaId)] != true,
+                    onToggle = { onToggle(collapseKey(filter, entry.group.mediaId)) },
                     onPauseAll = { onPauseAll(entry.group.rows) },
                     onResumeAll = { onResumeAll(entry.group.rows) },
                     onCancelAll = { onCancelGroup(entry.group) },
@@ -471,10 +470,30 @@ private fun DownloadQueue(
                     onShow = { onOpen(entry.group.mediaId) }
                 )
 
-                is QueueEntry.Row -> ReorderableItem(reorderState, entry.key) { isDragging ->
+                is QueueEntry.Row -> if (entry.row.status.isActive) {
+                    ReorderableItem(reorderState, entry.key) { isDragging ->
+                        DownloadRow(
+                            row = entry.row,
+                            isDragging = isDragging,
+                            // Only a queued row may be dragged. A saved or failed row is not
+                            // in the queue order at all: mergeGroupOrder would refuse the
+                            // move, so a live handle would promise something it cannot do.
+                            dragModifier = Modifier.draggableHandle(),
+                            onMoveTop = { onMoveTop(entry.row.key) },
+                            onMoveBottom = { onMoveBottom(entry.row.key) },
+                            onShow = { onOpen(entry.group.mediaId) },
+                            onPause = { onPause(entry.row.key) },
+                            onResume = { onResume(entry.row.key) },
+                            onRetry = { onRetry(entry.row.key) },
+                            onCancel = { onCancel(entry.row) },
+                            onRemove = { onRemove(entry.row) }
+                        )
+                    }
+                } else {
                     DownloadRow(
                         row = entry.row,
-                        isDragging = isDragging,
+                        isDragging = false,
+                        dragModifier = Modifier,
                         onMoveTop = { onMoveTop(entry.row.key) },
                         onMoveBottom = { onMoveBottom(entry.row.key) },
                         onShow = { onOpen(entry.group.mediaId) },
@@ -489,6 +508,16 @@ private fun DownloadQueue(
         }
     }
 }
+
+/**
+ * Which title headings are collapsed, per tab.
+ *
+ * The tab is part of the key on purpose. One title usually has rows in more than one tab,
+ * and a heading collapsed while looking at the queue used to hide that title's saved files
+ * too - opening Saved then showed a list of headings and no rows, which reads as an empty tab.
+ */
+private fun collapseKey(filter: DownloadFilter, mediaId: String): String =
+    "${filter.name}:$mediaId"
 
 /** One line of the queue: a title's heading, or one chapter filed under it. */
 private sealed interface QueueEntry {
@@ -736,9 +765,20 @@ private fun TitleHeader(
  * Komikku has both - a drag is quick, a menu works one-handed.
  */
 @Composable
-private fun ReorderableCollectionItemScope.DownloadRow(
+@Suppress("ModifierParameter")
+// The Compose rule wants a composable's Modifier parameter to be named `modifier` and to
+// wrap the composable itself. This one cannot: it is the handle's gesture, and naming it
+// `modifier` would say the whole row was draggable, which is the bug this fixes.
+private fun DownloadRow(
     row: DownloadEntity,
     isDragging: Boolean,
+    /**
+     * The handle's drag gesture, or plain [Modifier] when the row cannot be dragged.
+     *
+     * It has to arrive this way: `draggableHandle` only exists inside a reorderable item's
+     * scope, and a saved row is never wrapped in one.
+     */
+    dragModifier: Modifier,
     onMoveTop: () -> Unit,
     onMoveBottom: () -> Unit,
     onShow: () -> Unit,
@@ -751,6 +791,7 @@ private fun ReorderableCollectionItemScope.DownloadRow(
     var menu by remember { mutableStateOf(false) }
     val completed = row.status == DownloadStatus.COMPLETED
     val running = row.status == DownloadStatus.RUNNING && row.progress in 0..100
+    val draggable = row.status.isActive
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -758,13 +799,14 @@ private fun ReorderableCollectionItemScope.DownloadRow(
             .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        // A saved row keeps the icon's width so titles stay aligned, but it is not a handle:
+        // there is no queue position to move.
         Icon(
             imageVector = Icons.Outlined.DragHandle,
-            contentDescription = "Reorder ${row.unitTitle}",
-            tint = AllFun.colors.textTertiary,
-            modifier = Modifier
+            contentDescription = if (draggable) "Reorder ${row.unitTitle}" else null,
+            tint = if (draggable) AllFun.colors.textTertiary else Color.Transparent,
+            modifier = dragModifier
                 .size(40.dp)
-                .draggableHandle()
                 .padding(8.dp)
         )
         Column(
