@@ -385,6 +385,16 @@ interface DownloadDao {
     @Query("SELECT COALESCE(MAX(queueOrder), 0) FROM downloads")
     suspend fun maxQueueOrder(): Long
 
+    /**
+     * Opens a gap in the queue order by moving everything after [after] down by [delta].
+     *
+     * Used when a chapter is queued for a title that already sits in the middle of the
+     * queue: its new row has to land inside that title's block, so the rows below it make
+     * room instead of the new row being appended at the very end.
+     */
+    @Query("UPDATE downloads SET queueOrder = queueOrder + :delta WHERE queueOrder > :after")
+    suspend fun shiftQueueOrderAfter(after: Long, delta: Long)
+
     @Query("UPDATE downloads SET queueOrder = :order WHERE key = :key")
     suspend fun setQueueOrder(key: String, order: Long)
 

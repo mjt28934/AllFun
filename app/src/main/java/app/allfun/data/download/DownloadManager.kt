@@ -309,24 +309,27 @@ class DownloadManager(
         // the new download could write pages that the cleanup then deletes.
         wanted.forEach { episode -> pendingDeletes[key(mediaId, episode.id)]?.await() }
         val queued = orderLock.withLock {
-            var order = dao.maxQueueOrder()
-            var count = 0
-            wanted.forEach { episode ->
-                val key = key(mediaId, episode.id)
+            // Work out the whole batch before writing any of it: the number of rows decides
+            // how far the queue below this title has to move.
+            val pending = wanted.mapNotNull { episode ->
                 val existing = dao.one(mediaId, episode.id)
-                if (existing != null && (
-                        existing.status == DownloadStatus.COMPLETED ||
-                            existing.status == DownloadStatus.RUNNING ||
-                            existing.status == DownloadStatus.QUEUED ||
-                            existing.status == DownloadStatus.WAITING
-                        )
-                ) {
-                    return@forEach
-                }
-                order++
+                val alreadyThere = existing != null && (
+                    existing.status == DownloadStatus.COMPLETED ||
+                        existing.status == DownloadStatus.RUNNING ||
+                        existing.status == DownloadStatus.QUEUED ||
+                        existing.status == DownloadStatus.WAITING
+                    )
+                if (alreadyThere) null else episode
+            }
+            if (pending.isEmpty()) return@withLock 0
+            // New chapters join their own title's block rather than the global end, so the
+            // rows the screen draws in order are the rows that download in order.
+            val plan = queueInsertion(dao.active(), mediaId, dao.maxQueueOrder(), pending.size)
+            plan.shiftAfter?.let { dao.shiftQueueOrderAfter(it, plan.shiftBy) }
+            pending.forEachIndexed { index, episode ->
                 dao.upsert(
                     DownloadEntity(
-                        key = key,
+                        key = key(mediaId, episode.id),
                         mediaId = mediaId,
                         unitId = episode.id,
                         kind = media.kind,
@@ -337,12 +340,11 @@ class DownloadManager(
                         note = null,
                         unitNumber = episode.number,
                         unitSeason = episode.season,
-                        queueOrder = order
+                        queueOrder = plan.startAt + index + 1
                     )
                 )
-                count++
             }
-            count
+            pending.size
         }
         if (queued > 0) {
             startDownloadService()
