@@ -24,6 +24,18 @@ import kotlinx.coroutines.launch
 val DownloadEntity.isPaused: Boolean
     get() = note == "Paused" && (status == DownloadStatus.QUEUED || status == DownloadStatus.WAITING)
 
+/**
+ * Whether a row's stored percentage is worth drawing.
+ *
+ * A running row is not the only one with bytes behind it. Pausing a film at 60% keeps
+ * those 60% on disk, and a row queued again after a restart starts from them, so gating
+ * the bar and the percentage on [DownloadStatus.RUNNING] made a paused row read as just
+ * "Paused" with no sign that most of it had already arrived. A completed row is left out:
+ * a full bar says nothing that "Saved" does not.
+ */
+internal fun showsProgress(status: DownloadStatus, progress: Int): Boolean =
+    status != DownloadStatus.COMPLETED && progress in 1..100
+
 /** One title's downloads, the unit Komikku's queue groups by. */
 data class DownloadGroup(
     val mediaId: String,

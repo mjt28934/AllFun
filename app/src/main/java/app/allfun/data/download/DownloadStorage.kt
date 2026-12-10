@@ -664,11 +664,37 @@ class DownloadStorage(private val context: Context) {
         ) {
             return Uri.fromFile(source)
         }
+        // `createFile` hands back a document that already has this name, and a film's name
+        // is its title: a second attempt would otherwise truncate the first copy before the
+        // new bytes arrive.
+        val existed = exists(dir, name)
         val target = createFile(dir, name, mime) ?: return null
-        resolver.openOutputStream(target, "wt")?.use { output ->
-            source.inputStream().use { input -> input.copyTo(output, 512 * 1024) }
-        } ?: return null
-        return target
+        try {
+            // Kept as one expression: a stream held in a local is what the Recycle check
+            // reports on, and a `?.use` chain is what the rest of this file uses.
+            val wrote = source.inputStream().use { input ->
+                resolver.openOutputStream(target, "wt")?.use { out ->
+                    input.copyTo(out, 512 * 1024)
+                    true
+                } == true
+            }
+            if (!wrote) throw IOException("Could not copy a file inside the downloads folder.")
+            return target
+        } catch (error: Throwable) {
+            // A copy that dies half way left a film-sized fragment under the film's real
+            // name. The row never learns its path, so nothing owns the fragment, and it
+            // plays as a corrupt video until "Clean orphaned files" finds it. Only a
+            // document this call created is removed; one that was already there is not
+            // ours to delete.
+            if (!existed) runCatching { delete(target) }
+            throw error
+        }
+    }
+
+    /** Whether [dir] already holds a document called [name]. */
+    private fun exists(dir: Uri, name: String): Boolean = when (dir.scheme) {
+        "file" -> dir.path?.let { File(it, name).exists() } == true
+        else -> doc(dir)?.findFile(name) != null
     }
 
     private fun copy(from: Uri, to: Uri) {

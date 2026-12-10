@@ -200,4 +200,22 @@ class DownloadsQueueTest {
         assertEquals(2_500_000L, group.completedBytes)
         assertEquals(2, group.only(DownloadFilter.SAVED).rows.size)
     }
+
+    /**
+     * A paused or re-queued row keeps the bytes it already has, so its percentage stays on
+     * screen. It used to be drawn only while the status was RUNNING, which made pausing a
+     * film at 60% look as if nothing had been downloaded at all.
+     */
+    @Test
+    fun `a row keeps its percentage when it is paused or queued again`() {
+        assertTrue(showsProgress(DownloadStatus.RUNNING, 42))
+        assertTrue(showsProgress(DownloadStatus.WAITING, 60))
+        assertTrue(showsProgress(DownloadStatus.QUEUED, 60))
+        assertTrue(showsProgress(DownloadStatus.FAILED, 40))
+        // Nothing arrived yet, so there is nothing to draw.
+        assertFalse(showsProgress(DownloadStatus.QUEUED, 0))
+        assertFalse(showsProgress(DownloadStatus.RUNNING, -1))
+        // A saved row says "Saved": a full bar would add nothing.
+        assertFalse(showsProgress(DownloadStatus.COMPLETED, 100))
+    }
 }

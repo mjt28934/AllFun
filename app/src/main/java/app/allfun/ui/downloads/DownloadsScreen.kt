@@ -118,9 +118,15 @@ fun DownloadsScreen(
 
     // A queue with years of finished chapters is mostly archive, so the screen opens on what
     // is moving. Saved and Failed exist as their own answers instead of crowding it.
-    val visibleGroups = state.groups
-        .mapNotNull { group -> group.only(filter) }
-        .filter { it.rows.isNotEmpty() }
+    //
+    // Remembered: this runs on every recomposition, and a drag recomposes the list on every
+    // frame. `only` copies each group and its five lazy fields, so rebuilding it per frame
+    // allocated hundreds of objects a second for an answer that cannot have changed.
+    val visibleGroups = remember(state.groups, filter) {
+        state.groups
+            .mapNotNull { group -> group.only(filter) }
+            .filter { it.rows.isNotEmpty() }
+    }
 
     LaunchedEffect(Unit) {
         vm.messages.collect { snackbar.showSnackbar(it) }
@@ -790,7 +796,9 @@ private fun DownloadRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     val completed = row.status == DownloadStatus.COMPLETED
-    val running = row.status == DownloadStatus.RUNNING && row.progress in 0..100
+    // Not just a running row: a paused or re-queued one keeps the bytes it already has, and
+    // that percentage is the only thing that says so.
+    val showingProgress = showsProgress(row.status, row.progress)
     val draggable = row.status.isActive
     Row(
         modifier = Modifier
@@ -827,7 +835,7 @@ private fun DownloadRow(
                 )
                 // The percent used to also start the status line, so a running row printed
                 // the same number twice. It lives here only.
-                if (running) {
+                if (showingProgress) {
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "${row.progress}%",
@@ -847,7 +855,7 @@ private fun DownloadRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (running) {
+            if (showingProgress) {
                 Spacer(Modifier.height(6.dp))
                 AnimatedProgress(
                     progress = row.progress / 100f,
