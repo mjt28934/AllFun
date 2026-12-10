@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +64,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -70,7 +73,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -202,6 +207,11 @@ fun PlayerScreen(
     var playbackError by remember { mutableStateOf<String?>(null) }
     var showTechnical by remember { mutableStateOf(false) }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+
+    // The Android view and the height its chrome takes are needed to keep captions out from
+    // under the controls; both are only known once the player and the chrome are laid out.
+    var playerViewState by remember { mutableStateOf<PlayerView?>(null) }
+    var bottomChromeHeight by remember { mutableIntStateOf(0) }
 
     // Connect to the process-wide session instead of building a throwaway player, so
     // audio/video keeps going when the screen is backgrounded and the system media
@@ -557,6 +567,8 @@ fun PlayerScreen(
                     useController = false
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                     setKeepScreenOn(settings.playerKeepScreenOn)
+                    subtitleView?.setStyle(PlayerCaptionStyle)
+                    playerViewState = this
                 }
             },
             update = { playerView ->
@@ -589,9 +601,7 @@ fun PlayerScreen(
                             val signed = if (offset.x < size.width / 2f) -step else step
                             val start = latestPosition.value
                             seekBy(signed)
-                            val target = (start + signed)
-                                .coerceIn(0L, latestDuration.value.coerceAtLeast(0L))
-                            showFeedback(PlayerGestureFeedback.Seek(target - start, target))
+                            showFeedback(skipFeedback(start, signed, latestDuration.value))
                         },
                         onLongPress = {
                             if (latestPlaybackRate.value != 2f) {
@@ -696,13 +706,47 @@ fun PlayerScreen(
                 }
         )
 
-        PlayerGestureOverlay(
-            feedback = gestureFeedback,
-            modifier = Modifier.align(Alignment.Center)
-        )
-
         val chromeVisible = controlsVisible && !isInPip.value &&
             state.error == null && playbackError == null
+
+        // Captions are drawn inside the video rectangle, which in a full-bleed film reaches the
+        // bottom edge — exactly where the chrome sits. Cues arrive with an explicit line position,
+        // so Media3's bottom-padding knob is ignored; instead the subtitle view itself is given
+        // less height, which moves the text, and everything the chrome covers, upward by the
+        // measured overlap. A letterboxed picture keeps its full height.
+        val density = LocalDensity.current
+        LaunchedEffect(playerViewState, chromeVisible, bottomChromeHeight, videoFit) {
+            val host = playerViewState ?: return@LaunchedEffect
+            // Measure after the layout this change just asked for, not before it.
+            withFrameNanos { }
+            val fadeHeadroom = with(density) { 40.dp.toPx() }
+            val margin = with(density) { 10.dp.toPx() }
+            val chromePx = if (chromeVisible) {
+                (bottomChromeHeight - fadeHeadroom).coerceAtLeast(0f)
+            } else {
+                0f
+            }
+            host.post {
+                val subtitles = host.subtitleView ?: return@post
+                // The content frame is the video rectangle and does not shrink with the
+                // subtitle view, so it is the stable height to measure against.
+                val content = subtitles.parent as? android.view.View
+                val videoHeight = content?.height?.takeIf { it > 0 } ?: subtitles.height
+                if (videoHeight <= 0) return@post
+                val lift = captionLiftFraction(
+                    videoHeightPx = videoHeight,
+                    playerHeightPx = host.height,
+                    chromeHeightPx = chromePx.roundToInt(),
+                    marginPx = margin
+                )
+                val target = (videoHeight * (1f - lift)).roundToInt()
+                val params = subtitles.layoutParams ?: return@post
+                if (params.height != target) {
+                    params.height = target
+                    subtitles.layoutParams = params
+                }
+            }
+        }
 
         AnimatedVisibility(
             visible = chromeVisible,
@@ -715,15 +759,15 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                Color.Black.copy(alpha = 0.86f),
-                                Color.Black.copy(alpha = 0.34f),
-                                Color.Transparent
+                            colorStops = arrayOf(
+                                0f to Color.Black.copy(alpha = 0.90f),
+                                0.55f to Color.Black.copy(alpha = 0.52f),
+                                1f to Color.Transparent
                             )
                         )
                     )
                     .statusBarsPadding()
-                    .padding(bottom = 22.dp)
+                    .padding(bottom = 26.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -800,12 +844,7 @@ fun PlayerScreen(
                         val step = -seekSeconds * 1000L
                         val start = latestPosition.value
                         seekBy(step)
-                        showFeedback(
-                            PlayerGestureFeedback.Seek(
-                                step,
-                                (start + step).coerceAtLeast(0L)
-                            )
-                        )
+                        showFeedback(skipFeedback(start, step, latestDuration.value))
                     }
                 )
                 PlayerPlayButton(
@@ -824,12 +863,7 @@ fun PlayerScreen(
                         val step = seekSeconds * 1000L
                         val start = latestPosition.value
                         seekBy(step)
-                        showFeedback(
-                            PlayerGestureFeedback.Seek(
-                                step,
-                                start + step
-                            )
-                        )
+                        showFeedback(skipFeedback(start, step, latestDuration.value))
                     }
                 )
             }
@@ -846,15 +880,17 @@ fun PlayerScreen(
                     .fillMaxWidth()
                     .background(
                         Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.60f),
-                                Color.Black.copy(alpha = 0.92f)
+                            colorStops = arrayOf(
+                                0f to Color.Transparent,
+                                0.30f to Color.Black.copy(alpha = 0.52f),
+                                0.72f to Color.Black.copy(alpha = 0.80f),
+                                1f to Color.Black.copy(alpha = 0.94f)
                             )
                         )
                     )
                     .navigationBarsPadding()
-                    .padding(top = 40.dp)
+                    .onSizeChanged { bottomChromeHeight = it.height }
+                    .padding(top = 48.dp)
             ) {
                 Column(Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
                     val shownMs = if (scrubbing) (scrubFraction * durationMs).toLong() else positionMs
@@ -915,6 +951,9 @@ fun PlayerScreen(
                         PlayerActionPill(
                             text = videoFit.label,
                             icon = Icons.Outlined.AspectRatio,
+                            // Fit, Fill and Zoom have different lengths; a minimum width keeps
+                            // the chips after this one from jumping when the mode changes.
+                            modifier = Modifier.widthIn(min = 86.dp),
                             onClick = {
                                 speedMenuOpen = false
                                 qualityMenuOpen = false
@@ -1096,6 +1135,15 @@ fun PlayerScreen(
                 }
             }
         }
+
+        // Drawn last so a gesture's feedback is never hidden behind the centre controls; lifted
+        // a little so it does not sit on top of the play button either.
+        PlayerGestureOverlay(
+            feedback = gestureFeedback,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .offset(y = (-72).dp)
+        )
 
         if (state.loading) {
             Box(Modifier.fillMaxSize()) {

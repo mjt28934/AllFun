@@ -82,6 +82,21 @@ internal val PlayerBorder = Color.White.copy(alpha = 0.20f)
 /** Ink panel behind grouped chrome, dark enough for white text over a bright frame. */
 internal val PlayerPanel = Color.Black.copy(alpha = 0.62f)
 
+/**
+ * Captions are read over whatever the frame happens to be, and a white line over a bright
+ * scene disappears. A translucent ink box is the same treatment the chrome uses, so subtitles
+ * stay legible without turning into a second visual language.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal val PlayerCaptionStyle = androidx.media3.ui.CaptionStyleCompat(
+    android.graphics.Color.WHITE,
+    android.graphics.Color.TRANSPARENT,
+    0xB3000000.toInt(),
+    androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_NONE,
+    android.graphics.Color.TRANSPARENT,
+    null
+)
+
 /** A square chrome button. The app never uses capsules for icon buttons, so neither does this. */
 @Composable
 internal fun PlayerPillButton(
@@ -369,9 +384,20 @@ internal fun PlayerSeekBar(
             val length = (end - start).coerceAtLeast(1f)
             val centerY = size.height / 2f
             val track = 3.dp.toPx()
+            val thumb = 5.dp.toPx()
 
+            // Ink groove under the whole bar. The chrome can sit over a white frame, where a
+            // translucent track vanishes; the groove gives the played line something to read
+            // against and marks where the bar is without making it look like a slider.
             drawLine(
-                color = PlayerWhite.copy(alpha = 0.20f),
+                color = Color.Black.copy(alpha = 0.52f),
+                start = Offset(start, centerY),
+                end = Offset(end, centerY),
+                strokeWidth = 6.dp.toPx(),
+                cap = StrokeCap.Butt
+            )
+            drawLine(
+                color = PlayerWhite.copy(alpha = 0.26f),
                 start = Offset(start, centerY),
                 end = Offset(end, centerY),
                 strokeWidth = track,
@@ -379,7 +405,7 @@ internal fun PlayerSeekBar(
             )
             if (buffered > played) {
                 drawLine(
-                    color = PlayerWhite.copy(alpha = 0.34f),
+                    color = PlayerWhite.copy(alpha = 0.44f),
                     start = Offset(start + length * played, centerY),
                     end = Offset(start + length * buffered, centerY),
                     strokeWidth = track,
@@ -396,11 +422,17 @@ internal fun PlayerSeekBar(
                 )
             }
             // A small round grab handle, the one round thing left on the bar so a finger
-            // can see where it is pointing.
+            // can see where it is pointing. It stays fully on the bar at both ends.
+            val thumbX = (start + length * played).coerceIn(thumb, (end - thumb).coerceAtLeast(thumb))
+            drawCircle(
+                color = Color.Black.copy(alpha = 0.45f),
+                radius = thumb + 2.dp.toPx(),
+                center = Offset(thumbX, centerY)
+            )
             drawCircle(
                 color = accent,
-                radius = 5.dp.toPx(),
-                center = Offset(start + length * played, centerY)
+                radius = thumb,
+                center = Offset(thumbX, centerY)
             )
         }
     }
@@ -409,6 +441,13 @@ internal fun PlayerSeekBar(
 /** Transient feedback for double-tap seeks, drag seeks, brightness, volume and 2× speed. */
 internal sealed interface PlayerGestureFeedback {
     data class Seek(val deltaMs: Long, val targetMs: Long) : PlayerGestureFeedback
+
+    /**
+     * A skip that could not move because the film is already at an end. It is reported on its
+     * own instead of as a seek of zero: clamping made a forward skip at the end look like a
+     * rewind of nothing.
+     */
+    data class Edge(val atEnd: Boolean, val positionMs: Long) : PlayerGestureFeedback
     data class Volume(val percent: Int) : PlayerGestureFeedback
     data class Brightness(val percent: Int) : PlayerGestureFeedback
     data class Speed(val rate: Float) : PlayerGestureFeedback
@@ -437,6 +476,11 @@ internal fun PlayerGestureOverlay(
                 (if (current.deltaMs < 0) "-" else "+") +
                     formatPlaybackTime(kotlin.math.abs(current.deltaMs)) +
                     "  ·  " + formatPlaybackTime(current.targetMs)
+            )
+            is PlayerGestureFeedback.Edge -> Triple(
+                if (current.atEnd) Icons.Outlined.FastForward else Icons.Outlined.FastRewind,
+                if (current.atEnd) "At the end" else "At the start",
+                formatPlaybackTime(current.positionMs)
             )
             is PlayerGestureFeedback.Volume -> Triple(
                 Icons.AutoMirrored.Outlined.VolumeUp,
