@@ -94,6 +94,8 @@ import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import app.allfun.data.AppContainer
+import app.allfun.data.model.StreamDelivery
+import app.allfun.data.model.StreamFormats
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.settings.PlaybackSpeed
@@ -1423,7 +1425,11 @@ private fun StreamPicker(
 
 @Composable
 private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
+    val delivery = StreamFormats.deliveryOf(stream)
     val torrent = stream.torrent
+    // Naming the delivery is what tells apart two rows that otherwise both read
+    // "Direct": a playlist can start before a torrent finds a single peer.
+    val kind = StreamFormats.label(delivery) ?: "Direct"
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1432,7 +1438,8 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stream.name ?: if (torrent != null) "Torrent" else "Direct stream",
+                text = stream.name
+                    ?: if (delivery == StreamDelivery.TORRENT) "Torrent" else "Direct stream",
                 color = AllFun.colors.textPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
@@ -1440,8 +1447,7 @@ private fun StreamRow(stream: StreamInfo, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = "${StremioTorrents.quality(stream)} \u00B7 " +
-                    if (torrent != null) "Torrent" else "Direct",
+                text = "${StremioTorrents.quality(stream)} \u00B7 $kind",
                 // The palette, not literals: these two were pinned to the dark-theme values
                 // and turned into pale-on-pale text when the light theme was selected.
                 color = if (torrent != null) AllFun.colors.markMovies else AllFun.colors.success,
@@ -1525,6 +1531,14 @@ private fun PlaybackException.isDecodeFailure(): Boolean = when (errorCode) {
  */
 private fun mediaItemFor(stream: StreamInfo, preferredLanguage: String): MediaItem {
     val builder = MediaItem.Builder().setUri(stream.url)
+    // ExoPlayer infers the source from the file extension, which misses a playlist
+    // behind a signed CDN path or a query string. Naming the mime type here is what
+    // makes an HLS or DASH stream play as one instead of failing to open.
+    when (StreamFormats.deliveryOf(stream)) {
+        StreamDelivery.HLS -> builder.setMimeType(MimeTypes.APPLICATION_M3U8)
+        StreamDelivery.DASH -> builder.setMimeType(MimeTypes.APPLICATION_MPD)
+        StreamDelivery.FILE, StreamDelivery.TORRENT -> Unit
+    }
     val tracks = stream.subtitles.ifEmpty {
         // Single-subtitle sources (Jellyfin aside) only set subtitleUrl.
         stream.subtitleUrl?.let { listOf(SubtitleTrack(lang = "und", url = it)) }.orEmpty()

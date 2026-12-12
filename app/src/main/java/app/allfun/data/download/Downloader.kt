@@ -7,6 +7,7 @@ import app.allfun.data.db.EpisodeDao
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaDao
 import app.allfun.data.model.MediaKind
+import app.allfun.data.model.StreamFormats
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.MediaSource
@@ -195,11 +196,9 @@ internal class Downloader(
         // torrent before a segmented HLS/DASH playlist that has no single file behind it.
         // Resolution decides first, because a download is kept and rewatched — unlike
         // playback, where the smallest release that starts fast is the better default.
-        fun isSegmented(candidate: StreamInfo): Boolean {
-            val lower = candidate.url.substringBefore('?').lowercase()
-            return candidate.transcoded || lower.endsWith(".m3u8") || lower.endsWith(".mpd")
-        }
-        val stream = streams[StremioTorrents.bestDownloadIndex(streams) { !isSegmented(it) }]
+        val stream = streams[StremioTorrents.bestDownloadIndex(streams) {
+            !it.transcoded && !StreamFormats.isSegmented(it)
+        }]
         val base = currentBase()
         val segments = DownloadLayout.titleSegments(row)
         val directory = storage.createDir(base, segments)
@@ -214,8 +213,7 @@ internal class Downloader(
         if (!stream.url.startsWith("http://", true) && !stream.url.startsWith("https://", true)) {
             throw IOException("This provider returned a link AllFun cannot download.")
         }
-        val lowerUrl = stream.url.substringBefore('?').lowercase()
-        if (lowerUrl.endsWith(".m3u8") || lowerUrl.endsWith(".mpd")) {
+        if (StreamFormats.isSegmented(stream)) {
             throw IOException(
                 "This provider streams in segments (HLS/DASH), so there is no single file to " +
                     "save. Stream it instead; AllFun will not store an unplayable playlist."

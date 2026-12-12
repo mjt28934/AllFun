@@ -179,6 +179,11 @@ dependencies {
     implementation("uy.kohesive.injekt:injekt-core:1.16.0")
 
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    // Segmented delivery. ExoPlayer's core module carries no HLS or DASH source, so a
+    // playlist handed over by an addon would otherwise be refused at playback. Both
+    // fetch ordinary HTTP segments, which is why they are the answer to a slow swarm.
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
     // Background playback and the system media notification/controls.
     implementation("androidx.media3:media3-session:1.5.1")
