@@ -538,7 +538,6 @@ fun AllFunRoot(container: AppContainer) {
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
                         container = container,
-                        onManageExtensions = { nav.navigate(Routes.extensions()) },
                         onOpenUpdates = { nav.navigate(Routes.UPDATES) },
                         onOpenDownloads = { nav.navigate(Routes.DOWNLOADS) }
                     )

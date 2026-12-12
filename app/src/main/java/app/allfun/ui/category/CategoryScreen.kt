@@ -275,6 +275,7 @@ fun CategoryScreen(
                 onOpenSearch = {
                     searchOpen = true
                 },
+                onOpenExtensions = onOpenExtensions,
                 onOpenFilters = vm::openFilters
             )
 
@@ -586,6 +587,7 @@ private fun CategoryTopBar(
     state: CategoryViewModel.UiState,
     collapsed: Boolean,
     onOpenSearch: () -> Unit,
+    onOpenExtensions: () -> Unit,
     onOpenFilters: () -> Unit
 ) {
     AppTopBar(
@@ -598,6 +600,13 @@ private fun CategoryTopBar(
                 icon = Icons.Outlined.Search,
                 contentDescription = "Search ${category.label}",
                 onClick = onOpenSearch
+            )
+            // Extensions no longer hide inside Settings: the list of installed sources is
+            // one tap from the shelf it feeds.
+            TopBarAction(
+                icon = Icons.Outlined.Extension,
+                contentDescription = "Manage sources and extensions",
+                onClick = onOpenExtensions
             )
             TopBarAction(
                 icon = Icons.Outlined.Tune,
@@ -612,9 +621,9 @@ private fun CategoryTopBar(
 }
 
 /**
- * The shelf's own summary: one honest count line and the two text actions. The category
- * name and tagline live in the fixed top bar, so repeating them here only pushed the grid
- * further down the screen.
+ * The shelf's own summary: one honest count line and a Refresh action. The category name
+ * and tagline live in the fixed top bar, and extensions are one icon away there, so
+ * repeating either here only pushed the grid further down the screen.
  */
 @Composable
 private fun CategoryHero(
@@ -622,8 +631,7 @@ private fun CategoryHero(
     sourceCount: Int,
     issueCount: Int,
     filtered: Boolean,
-    onRefresh: () -> Unit,
-    onManageExtensions: () -> Unit
+    onRefresh: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -653,11 +661,6 @@ private fun CategoryHero(
             AllFunButton(
                 text = "Refresh",
                 onClick = onRefresh,
-                variant = AllFunButtonVariant.TEXT
-            )
-            AllFunButton(
-                text = "Sources",
-                onClick = onManageExtensions,
                 variant = AllFunButtonVariant.TEXT
             )
         }
@@ -717,8 +720,7 @@ private fun CategorySections(
                 sourceCount = state.feed?.sources.orEmpty().size,
                 issueCount = unmatched.size,
                 filtered = state.hasActiveFilters,
-                onRefresh = onRetry,
-                onManageExtensions = onManageExtensions
+                onRefresh = onRetry
             )
         }
 

@@ -35,7 +35,6 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -164,7 +163,6 @@ private fun subtitleLanguageOptions(current: String): List<String> {
 @Composable
 fun SettingsScreen(
     container: AppContainer,
-    onManageExtensions: () -> Unit = {},
     onOpenUpdates: () -> Unit = {},
     onOpenDownloads: () -> Unit = {}
 ) {
@@ -210,7 +208,6 @@ fun SettingsScreen(
                 listState = hubState,
                 onOpenPage = { page = it },
                 onOpenDownloads = onOpenDownloads,
-                onManageExtensions = onManageExtensions,
                 onOpenUpdates = onOpenUpdates,
                 modifier = Modifier
                     .fillMaxSize()
@@ -282,12 +279,11 @@ private fun SettingsHub(
     listState: LazyListState,
     onOpenPage: (SettingsPage) -> Unit,
     onOpenDownloads: () -> Unit,
-    onManageExtensions: () -> Unit,
     onOpenUpdates: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var query by rememberSaveable { mutableStateOf("") }
-    val entries = settingsEntries(settings, onOpenDownloads, onManageExtensions, onOpenUpdates)
+    val entries = settingsEntries(settings, onOpenDownloads, onOpenUpdates)
     val needle = query.trim().lowercase(Locale.ROOT)
     val visible = entries.filter { entry ->
         needle.isBlank() ||
@@ -360,7 +356,7 @@ private fun SettingsHub(
 
 private fun settingsSection(entry: SettingsEntry): String = when (entry.title) {
     "Appearance", "Library", "Reading", "Playback" -> "EXPERIENCE"
-    "Downloads", "Extensions", "Storage" -> "CONTENT"
+    "Downloads", "Storage" -> "CONTENT"
     else -> "SYSTEM"
 }
 
@@ -384,7 +380,6 @@ private fun SettingsEntryRow(
 private fun settingsEntries(
     settings: Settings,
     onOpenDownloads: () -> Unit,
-    onManageExtensions: () -> Unit,
     onOpenUpdates: () -> Unit
 ): List<SettingsEntry> = listOf(
     SettingsEntry(
@@ -432,14 +427,6 @@ private fun settingsEntries(
         value = "Open",
         action = onOpenDownloads,
         keywords = "offline download queue saved files chapters episodes films"
-    ),
-    SettingsEntry(
-        title = "Extensions",
-        subtitle = "Sources, add-ons and plugins",
-        icon = Icons.Outlined.Extension,
-        value = "Manage",
-        action = onManageExtensions,
-        keywords = "repositories stremio jellyfin source addon plugin install update"
     ),
     SettingsEntry(
         title = "Storage",
