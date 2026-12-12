@@ -167,7 +167,12 @@ object BackupValidation {
         addedAt = addedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
         updatedAt = updatedAt.takeIf { it > 0L } ?: System.currentTimeMillis(),
         lastOpenedAt = lastOpenedAt,
-        memo = memo
+        memo = memo,
+        artist = artist,
+        backdropUrl = backdropUrl,
+        cast = cast,
+        newChapterCount = newChapterCount,
+        lastCheckedAt = lastCheckedAt
     )
 
     private fun BackupEpisode.toEntity() = EpisodeEntity(

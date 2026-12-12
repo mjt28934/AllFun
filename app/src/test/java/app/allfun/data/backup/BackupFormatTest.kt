@@ -148,4 +148,45 @@ class BackupFormatTest {
         // Empty is the signal the importer uses to keep the device's own choices.
         assertTrue(actual.preferredSources.isEmpty())
     }
+
+    @Test
+    fun detailMetadataSurvivesJsonRoundTrip() {
+        val expected = BackupFile(
+            media = listOf(
+                BackupMedia(
+                    id = "a",
+                    kind = "MOVIE",
+                    sourceId = "source",
+                    sourceKey = "a",
+                    title = "A",
+                    artist = "Art by Someone",
+                    backdropUrl = "https://cdn.example/backdrop.jpg",
+                    cast = "Ada, Grace",
+                    newChapterCount = 2,
+                    lastCheckedAt = 1_700_000_000_000L
+                )
+            )
+        )
+
+        val actual = json.decodeFromString<BackupFile>(json.encodeToString(expected)).media.single()
+
+        assertEquals("Art by Someone", actual.artist)
+        assertEquals("https://cdn.example/backdrop.jpg", actual.backdropUrl)
+        assertEquals("Ada, Grace", actual.cast)
+        assertEquals(2, actual.newChapterCount)
+        assertEquals(1_700_000_000_000L, actual.lastCheckedAt)
+    }
+
+    @Test
+    fun olderMediaRowsWithoutDetailMetadataStillLoad() {
+        val file = json.decodeFromString<BackupFile>(
+            """{"format":"allfun-backup","schemaVersion":1,"media":[""" +
+                """{"id":"a","kind":"MOVIE","sourceId":"s","sourceKey":"a","title":"A"}]}"""
+        )
+
+        val row = file.media.single()
+        assertNull(row.artist)
+        assertEquals("", row.cast)
+        assertEquals(0, row.newChapterCount)
+    }
 }

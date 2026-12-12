@@ -26,6 +26,7 @@ import app.allfun.data.settings.Settings
 import app.allfun.data.settings.ThemeMode
 import app.allfun.data.settings.ThemeTone
 import app.allfun.data.settings.VideoFit
+import app.allfun.data.torrent.TorrentEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -255,7 +256,13 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             val freed = withContext(Dispatchers.IO) {
                 val before = sizeOf(container.cacheDir)
-                container.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                // Everything here is regenerable except what the torrent engine owns: a
+                // live magnet's metadata and the pieces of the stream being watched are
+                // not caches in the "safe to throw away" sense, and re-fetching them can
+                // stall on a swarm that never sends the file list twice.
+                container.cacheDir.listFiles()
+                    ?.filterNot { it.name in TorrentEngine.CACHED_DIRECTORIES }
+                    ?.forEach { it.deleteRecursively() }
                 before - sizeOf(container.cacheDir)
             }
             refreshStorage()

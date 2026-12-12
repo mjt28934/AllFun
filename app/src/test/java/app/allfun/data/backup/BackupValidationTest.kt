@@ -1,6 +1,7 @@
 package app.allfun.data.backup
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,5 +134,40 @@ class BackupValidationTest {
     fun newerSchemaIsRefusedBeforeAnythingIsValidated() {
         val file = BackupFile(schemaVersion = BackupManager.SCHEMA_VERSION + 1)
         assertTrue(file.schemaVersion > BackupManager.SCHEMA_VERSION)
+    }
+
+    @Test
+    fun detailMetadataSurvivesARestore() {
+        val file = BackupFile(
+            media = listOf(
+                media("a").copy(
+                    artist = "Art by Someone",
+                    backdropUrl = "https://cdn.example/backdrop.jpg",
+                    cast = "Ada, Grace",
+                    newChapterCount = 3,
+                    lastCheckedAt = 1_700_000_000_000L
+                )
+            )
+        )
+
+        val row = BackupValidation.validate(file).media.single()
+
+        assertEquals("Art by Someone", row.artist)
+        assertEquals("https://cdn.example/backdrop.jpg", row.backdropUrl)
+        assertEquals("Ada, Grace", row.cast)
+        assertEquals(3, row.newChapterCount)
+        assertEquals(1_700_000_000_000L, row.lastCheckedAt)
+    }
+
+    @Test
+    fun backupWithoutDetailMetadataRestoresUnknownValues() {
+        val file = BackupFile(media = listOf(media("a")))
+
+        val row = BackupValidation.validate(file).media.single()
+
+        assertNull(row.artist)
+        assertNull(row.backdropUrl)
+        assertEquals("", row.cast)
+        assertEquals(0, row.newChapterCount)
     }
 }

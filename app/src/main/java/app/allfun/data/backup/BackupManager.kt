@@ -147,7 +147,18 @@ data class BackupMedia(
     val addedAt: Long = 0L,
     val updatedAt: Long = 0L,
     val lastOpenedAt: Long? = null,
-    val memo: String? = null
+    val memo: String? = null,
+    /**
+     * Detail-page metadata the extension supplied. Missing from backups written before
+     * these fields existed, so those restore with the same "unknown" defaults as a fresh
+     * row; a backup made from now on carries them.
+     */
+    val artist: String? = null,
+    val backdropUrl: String? = null,
+    val cast: String = "",
+    /** Library-check state; absent in older backups and then simply re-checked. */
+    val newChapterCount: Int = 0,
+    val lastCheckedAt: Long = 0L
 )
 
 @Serializable
@@ -482,7 +493,12 @@ class BackupManager(
         addedAt = addedAt,
         updatedAt = updatedAt,
         lastOpenedAt = lastOpenedAt,
-        memo = memo
+        memo = memo,
+        artist = artist,
+        backdropUrl = backdropUrl,
+        cast = cast,
+        newChapterCount = newChapterCount,
+        lastCheckedAt = lastCheckedAt
     )
 
     private fun EpisodeEntity.toBackup() = BackupEpisode(

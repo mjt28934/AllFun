@@ -62,8 +62,8 @@ class TorrentEngine(context: Context) {
         fun onError(message: String, technical: String?)
     }
 
-    private val root = File(context.cacheDir, "torrent-stream")
-    private val metadataRoot = File(context.cacheDir, "torrent-metadata")
+    private val root = File(context.cacheDir, STREAM_DIRECTORY)
+    private val metadataRoot = File(context.cacheDir, METADATA_DIRECTORY)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     // Written on the main thread and read from libtorrent's listener thread, so the
@@ -487,6 +487,19 @@ class TorrentEngine(context: Context) {
 
         /** Directory a warmed, not-yet-playing session owns. */
         private const val WARM_UP_DIRECTORY = "warm-up"
+
+        /**
+         * Cache folders the engine owns and sweeps on its own schedule. "Clear cache" in
+         * Settings leaves them alone: deleting the metadata of a live magnet throws away
+         * the file list the swarm already handed over, and the next attempt can stall on a
+         * swarm that never sends it again. The stream folder is the piece buffer of the
+         * stream being watched, so it must survive too.
+         */
+        const val STREAM_DIRECTORY = "torrent-stream"
+        const val METADATA_DIRECTORY = "torrent-metadata"
+
+        /** The folders above, as a set a cleaner can skip by name. */
+        val CACHED_DIRECTORIES = setOf(STREAM_DIRECTORY, METADATA_DIRECTORY)
 
         /** Pseudo-URL consumed by [TorrentDataSource]; never opened by the OS. */
         const val PLAYBACK_URI = "torrent://allfun/stream"

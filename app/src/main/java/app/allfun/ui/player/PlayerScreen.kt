@@ -413,6 +413,9 @@ fun PlayerScreen(
             onDispose { }
         } else {
             playbackError = null
+            // Captured here, not read in onDispose: by then the state may already point at
+            // the next episode, and the outgoing player's position belongs to this one.
+            val episodeId = state.episodeId
             // The service creates its data source after this, so publish the stream's
             // Referer/User-Agent/authorization headers first.
             PlaybackHeaders.current = stream.headers
@@ -422,7 +425,12 @@ fun PlayerScreen(
                     // release (or Jellyfin's transcoded copy) fixes, so try the next one
                     // once instead of stopping at "Cannot play this". Network and 404
                     // errors are shown normally: switching releases would only hide them.
-                    if (error.isDecodeFailure() && vm.fallbackAfterDecodeFailure()) return
+                    if (error.isDecodeFailure()) {
+                        // The fallback release plays the same episode: keep the place the
+                        // viewer had already reached instead of seeking back to the start.
+                        vm.reportPosition(exo.currentPosition, exo.duration)
+                        if (vm.fallbackAfterDecodeFailure()) return
+                    }
                     playbackError = buildString {
                         append(error.errorCodeName)
                         error.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it) }
@@ -462,7 +470,7 @@ fun PlayerScreen(
             exo.playWhenReady = true
             player = exo
             onDispose {
-                vm.saveProgress(exo.currentPosition, exo.duration)
+                vm.saveProgress(exo.currentPosition, exo.duration, episodeId)
                 exo.removeListener(listener)
                 player = null
             }
@@ -1266,6 +1274,7 @@ fun PlayerScreen(
                             playbackError = null
                             showDetails = false
                             showTechnical = false
+                            player?.let { vm.reportPosition(it.currentPosition, it.duration) }
                             vm.retry()
                         }
                     )
@@ -1277,6 +1286,7 @@ fun PlayerScreen(
                             playbackError = null
                             showDetails = false
                             showTechnical = false
+                            player?.let { vm.reportPosition(it.currentPosition, it.duration) }
                             vm.chooseAnotherStream()
                         }
                     )
@@ -1307,7 +1317,12 @@ fun PlayerScreen(
         if (state.showStreamPicker) {
             StreamPicker(
                 streams = state.streams,
-                onChoose = vm::chooseStream,
+                // Report before choosing: the new stream continues from where the viewer
+                // is now, not from where this episode was opened or last auto-saved.
+                onChoose = { index ->
+                    player?.let { vm.reportPosition(it.currentPosition, it.duration) }
+                    vm.chooseStream(index)
+                },
                 onClose = vm::closeStreamPicker
             )
         }

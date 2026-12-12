@@ -6,6 +6,7 @@ import app.allfun.data.AppContainer
 import app.allfun.data.content.category
 import app.allfun.data.db.EpisodeEntity
 import app.allfun.data.db.MediaEntity
+import app.allfun.data.model.PlaybackResume
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.net.ConnectionClass
@@ -91,6 +92,16 @@ class PlayerViewModel(
     private var media: MediaEntity? = null
     private var episodes: List<EpisodeEntity> = emptyList()
 
+    /**
+     * Where the current episode really is, as last reported by the player.
+     *
+     * It is deliberately not [State.startPositionMs]: that one is the position the current
+     * stream was seeked to, and the restart paths below (switch release, decode fallback,
+     * Retry) must continue from the viewer's place instead of seeking back to it.
+     */
+    private var lastPositionMs = 0L
+    private var lastDurationMs = 0L
+
     init {
         load()
     }
@@ -133,13 +144,11 @@ class PlayerViewModel(
         // A saved position at the very end would seek to the last second and end again
         // on reopen; a finished video starts over instead.
         val episodeDuration = episode.durationMs ?: 0L
-        val resumeAt = if (episodeDuration > 0L &&
-            startPositionMs >= episodeDuration - END_EPSILON_MS
-        ) {
-            0L
-        } else {
-            startPositionMs
-        }
+        val resumeAt = PlaybackResume.at(startPositionMs, episodeDuration)
+        // A different episode starts where its own row remembers, so every restart of
+        // this stream continues from there rather than from the previous episode.
+        lastPositionMs = resumeAt
+        lastDurationMs = episodeDuration
         // A new episode replaces the old torrent; leaving it running would keep seeding
         // while the UI claims to be on a different video.
         container.torrents.stop()
@@ -225,6 +234,22 @@ class PlayerViewModel(
     }
 
     /**
+     * Records the viewer's real position, so a stream started again continues from there.
+     *
+     * The player reports this before every action that replaces the stream (choosing a
+     * release, Retry, a decode fallback) and every few seconds while playing. Ignored for
+     * a non-positive position: an unprepared player reports 0 and must not erase a place
+     * that is already known.
+     */
+    fun reportPosition(positionMs: Long, durationMs: Long) {
+        if (positionMs > 0L) lastPositionMs = positionMs
+        if (durationMs > 0L) lastDurationMs = durationMs
+    }
+
+    /** The seek position a stream started again should use. */
+    private fun resumePoint(): Long = PlaybackResume.at(lastPositionMs, lastDurationMs)
+
+    /**
      * Moves to the next release after the device failed to decode the current one.
      *
      * Returns false when there is nothing left to try, so the caller shows the decode
@@ -266,6 +291,10 @@ class PlayerViewModel(
                 preferredQuality = StremioTorrents.quality(stream),
                 showStreamPicker = false,
                 stream = null,
+                // A switch, a fallback or a retry keeps the viewer where they were; the
+                // screen seeks the new stream to this value and would otherwise use the
+                // position the episode was first opened at.
+                startPositionMs = resumePoint(),
                 loading = true,
                 error = null,
                 torrentStatus = null
@@ -291,7 +320,7 @@ class PlayerViewModel(
         _state.update {
             it.copy(error = null, torrentStatus = null, loading = true)
         }
-        open(_state.value.episodeIndex, _state.value.startPositionMs)
+        open(_state.value.episodeIndex, resumePoint())
     }
 
     /** Opens the source list from the player's own controls, without waiting for an error. */
@@ -387,7 +416,7 @@ class PlayerViewModel(
         if (current.selectedStreamIndex in current.streams.indices) {
             play(current.streams, current.selectedStreamIndex)
         } else {
-            open(current.episodeIndex, 0L)
+            open(current.episodeIndex, resumePoint())
         }
     }
 
@@ -401,10 +430,18 @@ class PlayerViewModel(
         if (previous >= 0) open(previous, 0L)
     }
 
-    fun saveProgress(positionMs: Long, durationMs: Long) {
+    /**
+     * Saves the position reached in [episodeId].
+     *
+     * [episodeId] defaults to the stream on screen, but a player being torn down passes the
+     * episode it was actually playing: the state already points at the next one by then,
+     * and the old position must not be written onto the new episode's row.
+     */
+    fun saveProgress(positionMs: Long, durationMs: Long, episodeId: String = _state.value.episodeId) {
         if (positionMs <= 0L) return
-        val episodeId = _state.value.episodeId
         if (episodeId.isBlank()) return
+        // Only a position of the current episode can be where that stream continues from.
+        if (episodeId == _state.value.episodeId) reportPosition(positionMs, durationMs)
         val total = when {
             durationMs > 0L -> durationMs
             else -> episodes.firstOrNull { it.id == episodeId }?.durationMs ?: 0L
@@ -413,11 +450,6 @@ class PlayerViewModel(
         container.appScope.launch {
             container.progress.save(mediaId, episodeId, positionMs, total)
         }
-    }
-
-    private companion object {
-        /** A saved position this close to the end counts as "finished". */
-        const val END_EPSILON_MS = 5_000L
     }
 }
 
