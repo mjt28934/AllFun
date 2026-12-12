@@ -16,8 +16,6 @@ fun formatDuration(ms: Long?): String {
     }
 }
 
-fun formatClock(ms: Long): String = formatDuration(ms)
-
 /**
  * "1 video", "4 episodes". Counts are shown in a lot of places, so pluralising once
  * here keeps the shelf, detail page and source lists from disagreeing.

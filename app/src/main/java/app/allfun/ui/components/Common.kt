@@ -628,24 +628,3 @@ fun EmptyState(
 }
 
 val ScreenPadding = 20.dp
-
-@Composable
-fun ThumbRow(
-    items: List<MediaEntity>,
-    progressFor: (MediaEntity) -> Float? = { null },
-    onOpen: (MediaEntity) -> Unit
-) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        items(items.size) { index ->
-            val media = items[index]
-            MediaCard(
-                media = media,
-                onClick = { onOpen(media) },
-                progress = progressFor(media)
-            )
-        }
-    }
-}

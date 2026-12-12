@@ -203,28 +203,6 @@ fun PosterSkeleton(
     }
 }
 
-/**
- * Horizontal shelf placeholder used while a category or search is actually loading.
- * It is never shown when no request is running.
- */
-@Composable
-fun ShelfSkeleton(
-    modifier: Modifier = Modifier,
-    count: Int = 4,
-    posterWidth: Int = 128
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        repeat(count) {
-            PosterSkeleton(Modifier.width(posterWidth.dp))
-        }
-    }
-}
-
 /** Grid placeholder with the same adaptive columns as the real content grid. */
 @Composable
 fun GridSkeleton(

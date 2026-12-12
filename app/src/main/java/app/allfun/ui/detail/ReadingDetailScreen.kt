@@ -1253,12 +1253,3 @@ private fun downloadStatusLabel(status: DownloadStatus): String = when (status) 
     DownloadStatus.FAILED -> "Download failed"
     DownloadStatus.CANCELED -> "Download cancelled"
 }
-
-private fun statusIcon(status: String?): ImageVector? = when (status?.lowercase()) {
-    "ongoing", "publishing" -> Icons.Outlined.Schedule
-    "completed", "finished", "complete" -> Icons.Outlined.DoneAll
-    "licensed" -> Icons.Outlined.AttachMoney
-    "hiatus", "on hiatus" -> Icons.Outlined.Pause
-    "cancelled", "canceled" -> Icons.Outlined.Block
-    else -> null
-}

@@ -83,6 +83,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,6 +119,7 @@ import app.allfun.data.content.ProviderStatus
 import app.allfun.data.content.category
 import app.allfun.data.content.refId
 import app.allfun.data.db.LibraryRow
+import app.allfun.data.net.UserError
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
@@ -213,11 +215,18 @@ fun CategoryScreen(
     val statuses = state.feed?.statuses.orEmpty()
     val issues = statuses.filter { !it.available || it.message != null }
 
+    // AnimatedContent keeps the outgoing error screen during its exit transition. Retrying
+    // clears `state.error` immediately, so the outgoing screen would otherwise read null
+    // and crash on the way out. Hold the last error for the length of the animation.
+    var heldError by remember { mutableStateOf<UserError?>(null) }
+    SideEffect { state.error?.let { heldError = it } }
+    val error = state.error ?: heldError
+
     val phase = when {
         state.loading && state.feed == null -> CategoryPhase.LOADING
         state.feed?.sources?.isEmpty() == true &&
             libraryForCategory.isEmpty() -> CategoryPhase.NO_SOURCES
-        state.error != null && state.allItems.isEmpty() -> CategoryPhase.ERROR
+        error != null && state.allItems.isEmpty() -> CategoryPhase.ERROR
         else -> CategoryPhase.SECTIONS
     }
 
@@ -333,7 +342,7 @@ fun CategoryScreen(
                     )
 
                     CategoryPhase.ERROR -> ErrorState(
-                        error = state.error!!,
+                        error = error!!,
                         onRetry = vm::refresh,
                         secondary = "Manage extensions" to onOpenExtensions
                     )
@@ -581,11 +590,8 @@ private fun CategoryTopBar(
 ) {
     AppTopBar(
         title = category.shortLabel,
-        meta = buildString {
-            val count = state.feed?.sources?.size ?: 0
-            append(count)
-            append(if (count == 1) " source" else " sources")
-        },
+        // The shelf below already states the title and source counts. Repeating them here
+        // made the two headings read as duplicate chrome.
         collapsed = collapsed,
         actions = {
             TopBarAction(
@@ -605,45 +611,13 @@ private fun CategoryTopBar(
     )
 }
 
-/** The refresh arrow turns while a request is actually running, then settles upright. */
-@Composable
-private fun RefreshAction(refreshing: Boolean, onClick: () -> Unit) {
-    val reduceMotion = LocalReduceMotion.current
-    val rotation = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(refreshing, reduceMotion) {
-        if (refreshing && !reduceMotion) {
-            rotation.animateTo(
-                targetValue = 360f,
-                animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-                    animation = tween(900, easing = androidx.compose.animation.core.LinearEasing)
-                )
-            )
-        } else {
-            rotation.snapTo(0f)
-        }
-    }
-    IconButton(
-        onClick = onClick,
-        enabled = !refreshing,
-        modifier = Modifier.size(40.dp)
-    ) {
-        Icon(
-            Icons.Outlined.Refresh,
-            contentDescription = "Refresh category",
-            modifier = Modifier
-                .size(21.dp)
-                .graphicsLayer { rotationZ = rotation.value }
-        )
-    }
-}
-
 /**
- * The category's own heading: a serif title, one honest count line and two text actions.
- * It lives inside the grid, so it leaves the screen as the reader scrolls.
+ * The shelf's own summary: one honest count line and the two text actions. The category
+ * name and tagline live in the fixed top bar, so repeating them here only pushed the grid
+ * further down the screen.
  */
 @Composable
 private fun CategoryHero(
-    category: ContentCategory,
     titleCount: Int,
     sourceCount: Int,
     issueCount: Int,
@@ -654,27 +628,8 @@ private fun CategoryHero(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 12.dp, bottom = 8.dp)
+            .padding(top = 10.dp, bottom = 8.dp)
     ) {
-        // No accent rule here. The sort tabs sit directly above this heading and already
-        // draw one under the selected label, so a second 28 dp bar 10 dp below it read as
-        // a doubled underline rather than as a section marker.
-        Text(
-            text = category.label,
-            style = MaterialTheme.typography.displaySmall,
-            color = AllFun.colors.textPrimary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = category.tagline,
-            style = MaterialTheme.typography.bodySmall,
-            color = AllFun.colors.textSecondary,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(8.dp))
         Text(
             text = buildList {
                 add(if (titleCount == 1) "1 title" else "$titleCount titles")
@@ -758,7 +713,6 @@ private fun CategorySections(
     ) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
             CategoryHero(
-                category = category,
                 titleCount = visibleItems.size,
                 sourceCount = state.feed?.sources.orEmpty().size,
                 issueCount = unmatched.size,
@@ -768,11 +722,16 @@ private fun CategorySections(
             )
         }
 
-        item(span = { GridItemSpan(maxLineSpan) }, key = "provider-identity") {
-            ProviderIdentityRow(
-                statuses = state.feed?.statuses.orEmpty(),
-                onManageExtensions = onManageExtensions
-            )
+        val providerStatuses = state.feed?.statuses.orEmpty()
+        val showProviderRow = providerStatuses.size > 1 ||
+            providerStatuses.any { !it.available }
+        if (showProviderRow) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "provider-identity") {
+                ProviderIdentityRow(
+                    statuses = providerStatuses,
+                    onManageExtensions = onManageExtensions
+                )
+            }
         }
 
         // Issues belong at the top: a source that failed is the reason the grid is
@@ -892,7 +851,7 @@ private fun CategorySections(
         }
 
         item(span = { GridItemSpan(maxLineSpan) }, key = "footer") {
-            CategoryGridFooter(category, state, onLoadMore)
+            CategoryGridFooter(state, onLoadMore)
         }
     }
 }
@@ -907,6 +866,9 @@ private fun ProviderIdentityRow(
     onManageExtensions: () -> Unit
 ) {
     if (statuses.isEmpty()) return
+    // With one healthy source the chip repeats the top bar and the count line. Only spend
+    // a band on this when there is something to choose or a problem to report.
+    if (statuses.size == 1 && statuses.all { it.available }) return
     Column(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
         Overline("Sources in this shelf")
         Spacer(Modifier.height(6.dp))
@@ -939,7 +901,6 @@ private fun ProviderIdentityRow(
 
 @Composable
 private fun CategoryGridFooter(
-    category: ContentCategory,
     state: CategoryViewModel.UiState,
     onLoadMore: () -> Unit
 ) {
@@ -971,12 +932,6 @@ private fun CategoryGridFooter(
                     .padding(vertical = 4.dp)
             )
         }
-        Text(
-            text = "Titles come from your installed ${category.shortLabel.lowercase()} sources.",
-            style = MaterialTheme.typography.labelSmall,
-            color = AllFun.colors.textSecondary,
-            modifier = Modifier.padding(top = 8.dp)
-        )
     }
 }
 

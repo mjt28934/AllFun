@@ -220,29 +220,45 @@ fun LibraryScreen(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-        ) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f)
+        if (state.collections.isEmpty()) {
+            // Nothing to filter yet. A single action is clearer than a row where
+            // "Collections" and "Manage" have no items to act on.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
             ) {
-                item {
-                    AllFunChip("Collections", state.collectionId == null, { vm.setCollection(null) })
+                TextButton(onClick = {
+                    collectionName = ""
+                    createCollection = true
+                }) {
+                    Text("+ New collection")
                 }
-                items(state.collections, key = { it.id }) { collection ->
-                    AllFunChip(
-                        collection.name,
-                        state.collectionId == collection.id,
-                        { vm.setCollection(if (state.collectionId == collection.id) null else collection.id) }
-                    )
-                }
-                item { AllFunChip("+ New", false, { collectionName = ""; createCollection = true }) }
             }
-            TextButton(onClick = { manageCollections = true }) { Text("Manage") }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    item {
+                        AllFunChip("Collections", state.collectionId == null, { vm.setCollection(null) })
+                    }
+                    items(state.collections, key = { it.id }) { collection ->
+                        AllFunChip(
+                            collection.name,
+                            state.collectionId == collection.id,
+                            { vm.setCollection(if (state.collectionId == collection.id) null else collection.id) }
+                        )
+                    }
+                    item { AllFunChip("+ New", false, { collectionName = ""; createCollection = true }) }
+                }
+                TextButton(onClick = { manageCollections = true }) { Text("Manage") }
+            }
         }
 
         if (state.selectionMode) {

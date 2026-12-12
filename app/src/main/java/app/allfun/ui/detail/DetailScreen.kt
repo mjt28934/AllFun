@@ -271,9 +271,7 @@ private fun MoviesDetailScreen(
                 barColor = barColor,
                 onBack = onBack
             ) {
-                val saved = media?.inLibrary == true
                 val favorite = media?.favorite == true
-                val category = media?.kind?.category()
                 if (canDownload) {
                     val allDone = downloads.isNotEmpty() &&
                         downloads.none { it.status.isActive } &&
@@ -301,18 +299,6 @@ private fun MoviesDetailScreen(
                     },
                     onClick = { vm.toggleFavorite() },
                     tint = if (favorite) AllFun.colors.accent else AllFun.colors.textPrimary
-                )
-                TopBarAction(
-                    icon = if (saved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    contentDescription = when {
-                        category == ContentCategory.MOVIES && saved ->
-                            "Remove from watchlist"
-                        category == ContentCategory.MOVIES -> "Add to watchlist"
-                        saved -> "Remove from library"
-                        else -> "Add to library"
-                    },
-                    onClick = { vm.toggleLibrary() },
-                    tint = if (saved) AllFun.colors.accent else AllFun.colors.textPrimary
                 )
             }
         }
@@ -680,15 +666,16 @@ private fun SourceSection(
         subtitle = when {
             state.loading && streamMode -> "Checking which addons can stream this title…"
             state.loading -> "Checking your other installed sources…"
-            streamMode -> when (confirmed) {
-                0 -> "No installed addon can stream this title right now"
-                1 -> "1 addon can stream this title"
-                else -> "$confirmed addons can stream this title"
-            }
-            confirmed > 1 -> "$confirmed sources confirmed this title"
-            confirmed == 1 -> "Only one source confirmed this title"
             state.error != null -> "Source check failed"
-            else -> "No provider confirmed this title right now"
+            confirmed == 0 -> if (streamMode) {
+                "No installed addon can stream this title right now"
+            } else {
+                "No provider confirmed this title right now"
+            }
+            confirmed > 1 && streamMode -> "$confirmed addons can stream this title"
+            confirmed > 1 -> "$confirmed sources confirmed this title"
+            // One working source needs no summary: its row already says it is available.
+            else -> null
         }
     )
     if (state.loading || state.switching) {

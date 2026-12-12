@@ -1792,17 +1792,3 @@ private fun String?.hostLabel(): String = this
     ?.removePrefix("www.")
     ?.takeIf { it.isNotBlank() }
     ?: "repository"
-
-/**
- * Repository indexes store a two-letter code ("en", "th"). Showing the language name
- * makes the Discover list readable without a hand-maintained table.
- */
-private fun languageLabel(code: String?): String? {
-    val raw = code?.trim().orEmpty()
-    if (raw.isEmpty()) return null
-    if (raw.length > 3) return raw
-    val name = runCatching { java.util.Locale(raw).displayLanguage }.getOrNull()
-    return name?.takeIf { it.isNotBlank() && !it.equals(raw, ignoreCase = true) }
-        ?.replaceFirstChar { it.uppercase() }
-        ?: raw
-}
