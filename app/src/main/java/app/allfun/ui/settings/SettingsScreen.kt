@@ -440,11 +440,11 @@ private fun settingsEntries(
     ),
     SettingsEntry(
         title = "Network",
-        subtitle = "Connection test and request timeouts",
+        subtitle = "Wi-Fi only downloads, connection test and timeouts",
         icon = Icons.Outlined.Wifi,
         value = "Open",
         page = SettingsPage.NETWORK,
-        keywords = "connection repository timeout internet proxy"
+        keywords = "connection repository timeout internet proxy mobile data metered wifi only download"
     ),
     SettingsEntry(
         title = "Backup",
@@ -1007,6 +1007,28 @@ private fun SettingsPageContent(
 
             SettingsPage.NETWORK -> item {
                 SettingsSection("Network") {
+                    SwitchRow(
+                        title = "Download only on Wi-Fi",
+                        subtitle = "Off: downloads use whatever connection is available, " +
+                            "including mobile data. On: the queue waits for an unmetered " +
+                            "network and resumes by itself when one returns.",
+                        checked = settings.wifiOnlyDownloads,
+                        onChange = vm::setWifiOnlyDownloads
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = if (settings.wifiOnlyDownloads) {
+                            "Mobile data will not be used. Rows parked for Wi-Fi resume as " +
+                                "soon as this is turned off, or when an unmetered network " +
+                                "connects."
+                        } else {
+                            "Any connection is used, Wi-Fi or mobile data. Turn this on to " +
+                                "keep downloads off a metered plan."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AllFun.colors.textSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         text = "AllFun talks to sources directly from this device; there is no " +
                             "account or proxy server in between. Requests time out after 20 " +

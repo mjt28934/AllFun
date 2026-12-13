@@ -16,6 +16,7 @@ import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.SubtitleTrack
 import app.allfun.data.net.Http
 import app.allfun.data.net.NetworkState
+import app.allfun.data.net.mayDownload
 import app.allfun.data.net.userMessage
 import app.allfun.data.settings.SettingsStore
 import app.allfun.data.source.SourceHub
@@ -721,7 +722,7 @@ class DownloadManager(
                 return@withLock
             }
             // Wi-Fi only parks the queue on a metered connection instead of spending data.
-            if (settingsNow.wifiOnlyDownloads && network.isMetered()) {
+            if (!mayDownload(settingsNow.wifiOnlyDownloads, network.isMetered())) {
                 dao.markWaitingForWifi()
                 return@withLock
             }

@@ -190,6 +190,19 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun clearSearchHistory() = launchSettings { clearSearchHistory() }
 
+    /**
+     * Wi-Fi only is a rule the queue reads on every pump, so changing it has to wake the
+     * queue itself. Without the kick, rows parked as "Waiting for Wi-Fi" stayed parked on
+     * a metered link until a network change or a relaunch, even though the user had just
+     * allowed mobile data.
+     */
+    fun setWifiOnlyDownloads(enabled: Boolean) {
+        viewModelScope.launch {
+            container.settings.setWifiOnlyDownloads(enabled)
+            container.downloads.kick()
+        }
+    }
+
     // ---- Storage ----------------------------------------------------------------------
 
     fun refreshStorage() {

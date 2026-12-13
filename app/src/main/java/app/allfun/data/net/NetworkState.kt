@@ -116,6 +116,18 @@ internal fun connectionClassFor(metered: Boolean, linkKbps: Int): ConnectionClas
 internal fun canReachInternet(hasInternet: Boolean, isValidated: Boolean): Boolean =
     hasInternet && isValidated
 
+/**
+ * Whether a transfer may spend data on the current link.
+ *
+ * This is the whole "Wi-Fi only" rule, kept separate from the platform calls so the
+ * matrix can be tested: any connection is allowed unless the user asked for Wi-Fi only,
+ * and then only a link Android reports as unmetered qualifies. Mobile data is metered,
+ * so it parks instead of downloading; a Wi-Fi link the user marked metered behaves the
+ * same way, because that is what the mark means.
+ */
+internal fun mayDownload(wifiOnly: Boolean, metered: Boolean): Boolean =
+    !wifiOnly || !metered
+
 /** Below ~1.5 Mbit/s almost nothing streams comfortably. */
 private const val SLOW_LINK_KBPS = 1_500
 
