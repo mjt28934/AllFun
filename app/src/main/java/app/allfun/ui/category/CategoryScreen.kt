@@ -613,6 +613,7 @@ private fun CategoryTopBar(
 ) {
     AppTopBar(
         title = category.shortLabel,
+        eyebrow = "BROWSE",
         // The shelf below already states the title and source counts. Repeating them here
         // made the two headings read as duplicate chrome.
         collapsed = collapsed,

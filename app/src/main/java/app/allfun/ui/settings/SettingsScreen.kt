@@ -300,6 +300,7 @@ private fun SettingsHub(
         item {
             AppTopBar(
                 title = "Settings",
+                eyebrow = "PREFERENCES",
                 meta = "AllFun ${BuildConfig.VERSION_NAME} · saved as you change them"
             )
             SearchField(

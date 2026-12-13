@@ -43,10 +43,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -227,25 +230,43 @@ fun MediaCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(coverShape)
-                .background(colors.surface2)
-                .border(
-                    // Selected covers are outlined as well as ticked: one small tick is easy
-                    // to lose in a grid, and the outline reads at a glance across the whole
-                    // selection.
-                    width = if (selected) 2.dp else 1.dp,
-                    color = when {
-                        selected -> colors.accent
-                        colors.isDark -> Color.White.copy(alpha = 0.08f)
-                        else -> colors.hairline
-                    },
+                .shadow(
+                    elevation = if (colors.isDark) 8.dp else 14.dp,
                     shape = coverShape
                 )
+                .clip(coverShape)
+                .background(colors.surface2)
         ) {
             CoverImage(
                 url = media.coverUrl,
                 title = media.title,
                 modifier = Modifier.fillMaxSize()
+            )
+            // A permanent scrim, not only one under the badges: it seats the artwork in the
+            // page and keeps every label legible over a bright cover.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(104.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
+                        )
+                    )
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .border(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = when {
+                            selected -> colors.accent
+                            colors.isDark -> Color.White.copy(alpha = 0.10f)
+                            else -> colors.hairline
+                        },
+                        shape = coverShape
+                    )
             )
             if (media.newChapterCount > 0) {
                 // TopStart is the one corner the format badge and favourite heart leave
@@ -318,30 +339,30 @@ fun MediaCard(
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(9.dp))
         Text(
             text = media.title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
             color = colors.textPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
         if (!meta.isNullOrBlank() || showType) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (showType) {
                     Box(
                         Modifier
-                            .size(6.dp)
+                            .size(5.dp)
                             .clip(CircleShape)
                             .background(media.kind.markColor())
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(5.dp))
                 }
                 Text(
                     text = meta.orEmpty(),
                     style = AllFunType.mono,
+                    fontSize = 11.sp,
                     color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -349,10 +370,11 @@ fun MediaCard(
             }
         }
         if (percent.isNotBlank()) {
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = percent,
                 style = AllFunType.mono,
+                fontSize = 11.sp,
                 color = colors.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -363,6 +385,7 @@ fun MediaCard(
             Text(
                 text = caption,
                 style = AllFunType.mono,
+                fontSize = 11.sp,
                 color = colors.textSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -411,36 +434,49 @@ fun MediaListRow(
     ) {
         Box(
             modifier = Modifier
-                .width(40.dp)
-                .height(60.dp)
+                .width(44.dp)
+                .height(66.dp)
+                .shadow(4.dp, RoundedCornerShape(radii.cover))
                 .clip(RoundedCornerShape(radii.cover))
                 .background(colors.surface2)
         ) {
             CoverImage(media.coverUrl, media.title, Modifier.fillMaxSize())
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 text = media.title,
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            Spacer(Modifier.height(2.dp))
             val meta = listOfNotNull(
                 media.author,
-                media.totalUnits.takeIf { it > 0 }?.let { countLabel(it, media.unitLabel) },
-                // Format is the first thing that can be cut: author and chapter count are
-                // what a reader scans for in a mixed list.
-                media.kind.label
+                media.totalUnits.takeIf { it > 0 }?.let { countLabel(it, media.unitLabel) }
             ).joinToString(" · ")
-            Text(
-                text = meta,
-                style = AllFunType.mono,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Author and count take the flexible space. Format is the kind-coloured mark
+                // at the end, the same one the grid uses, so it never eats the count's width.
+                Text(
+                    text = meta,
+                    style = AllFunType.mono,
+                    fontSize = 11.sp,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (meta.isNotBlank()) Spacer(Modifier.width(6.dp))
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(media.kind.markColor())
+                        .semantics { contentDescription = media.kind.label }
+                )
+            }
             if (downloadLabel != null) {
                 Spacer(Modifier.height(2.dp))
                 Text(

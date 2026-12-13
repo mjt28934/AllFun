@@ -98,6 +98,7 @@ fun LibraryScreen(
     ) {
         AppTopBar(
             title = "Library",
+            eyebrow = "YOUR SHELF",
             meta = buildString {
                 append("${state.all.size} ")
                 append(if (state.all.size == 1) "title" else "titles")

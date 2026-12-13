@@ -28,7 +28,11 @@ private fun DesignSpecimen(dark: Boolean) {
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AppTopBar(title = "Library", meta = "18 titles · Recently updated") {
+            AppTopBar(
+                title = "Library",
+                eyebrow = "YOUR SHELF",
+                meta = "18 titles · Recently updated"
+            ) {
                 TopBarAction(Icons.Outlined.Search, "Search", {})
             }
             SearchField(

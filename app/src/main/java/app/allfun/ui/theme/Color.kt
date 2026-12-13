@@ -145,15 +145,15 @@ private fun toneSurfaces(tone: ThemeTone, dark: Boolean, amoled: Boolean): ToneS
     if (dark) {
         return when (tone) {
             ThemeTone.WARM -> ToneSurfaces(
-                bg = if (amoled) Color(0xFF000000) else Color(0xFF0F0E0C),
-                surface1 = if (amoled) Color(0xFF0B0A08) else Color(0xFF171511),
-                surface2 = if (amoled) Color(0xFF14120F) else Color(0xFF1F1C17),
-                surface3 = if (amoled) Color(0xFF1C1915) else Color(0xFF292520),
-                hairline = Color(0xFF2E2A24),
-                outlineStrong = Color(0xFF433D34),
-                textPrimary = Color(0xFFEDE7DB),
-                textSecondary = Color(0xFFABA397),
-                textTertiary = Color(0xFF918979)
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF0B0A08),
+                surface1 = if (amoled) Color(0xFF0A0907) else Color(0xFF14120E),
+                surface2 = if (amoled) Color(0xFF12100D) else Color(0xFF1D1A15),
+                surface3 = if (amoled) Color(0xFF1A1712) else Color(0xFF2A251E),
+                hairline = Color(0xFF322C24),
+                outlineStrong = Color(0xFF4A4238),
+                textPrimary = Color(0xFFF0EADE),
+                textSecondary = Color(0xFFB0A79A),
+                textTertiary = Color(0xFF8B8376)
             )
             ThemeTone.SLATE -> ToneSurfaces(
                 bg = if (amoled) Color(0xFF000000) else Color(0xFF0C0E11),
@@ -192,15 +192,15 @@ private fun toneSurfaces(tone: ThemeTone, dark: Boolean, amoled: Boolean): ToneS
     }
     return when (tone) {
         ThemeTone.WARM -> ToneSurfaces(
-            bg = Color(0xFFF6F2EA),
-            surface1 = Color(0xFFFBF8F2),
-            surface2 = Color(0xFFEFE9DE),
+            bg = Color(0xFFF5F0E7),
+            surface1 = Color(0xFFFCFAF5),
+            surface2 = Color(0xFFEDE6D8),
             surface3 = Color(0xFFFFFFFF),
-            hairline = Color(0xFFDDD5C6),
-            outlineStrong = Color(0xFFB9AF9C),
-            textPrimary = Color(0xFF1E1B16),
-            textSecondary = Color(0xFF5E574B),
-            textTertiary = Color(0xFF6C6455)
+            hairline = Color(0xFFDFD6C6),
+            outlineStrong = Color(0xFFB3A896),
+            textPrimary = Color(0xFF1C1915),
+            textSecondary = Color(0xFF57503F),
+            textTertiary = Color(0xFF6B6353)
         )
         ThemeTone.SLATE -> ToneSurfaces(
             bg = Color(0xFFF3F5F7),

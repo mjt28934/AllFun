@@ -176,7 +176,10 @@ fun AllFunButton(
     }
 }
 
-/** 32 dp chip with a padded hit area; selected chips are a container, never a border. */
+/**
+ * A 34 dp chip with a padded hit area. The selected chip is a solid accent fill: at a
+ * glance it reads as one state, not as a slightly different outline.
+ */
 @Composable
 fun AllFunChip(
     label: String,
@@ -193,20 +196,23 @@ fun AllFunChip(
     ) {
         Box(
             modifier = Modifier
-                .heightIn(min = 32.dp)
+                .heightIn(min = 34.dp)
                 .clip(shape)
                 .then(
-                    if (selected) Modifier.background(colors.accentContainer)
-                    else Modifier.border(1.dp, colors.hairline, shape)
+                    if (selected) Modifier.background(colors.accent)
+                    else Modifier
+                        .background(colors.surface2)
+                        .border(1.dp, colors.hairline, shape)
                 )
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (selected) colors.accent else colors.textSecondary,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) colors.onAccent else colors.textSecondary,
                 maxLines = 1
             )
         }
@@ -232,11 +238,11 @@ fun SearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = 50.dp)
             .clip(shape)
-            .background(colors.surface2)
+            .background(colors.surface1)
             .border(1.dp, if (focused) colors.accent else colors.hairline, shape)
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
@@ -448,8 +454,9 @@ fun AllFunTabs(
                 Spacer(Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .height(2.dp)
-                        .width(if (selected) 24.dp else 0.dp)
+                        .height(3.dp)
+                        .width(if (selected) 26.dp else 0.dp)
+                        .clip(RoundedCornerShape(2.dp))
                         .background(if (selected) colors.accent else Color.Transparent)
                 )
             }
@@ -472,18 +479,20 @@ fun Overline(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Screen header: serif title, one meta line, and a short action row on the right. Three
- * 48 dp actions is the most a 360 dp screen can hold before the title and meta start
- * ellipsizing; anything beyond that belongs in an overflow menu.
- * The shell adds the status-bar inset; this adds the 16 dp rhythm below it.
+ * Screen header: optional eyebrow, serif title, one meta line, and a short action row on
+ * the right. Three 48 dp actions is the most a 360 dp screen can hold before the title and
+ * meta start ellipsizing; anything beyond that belongs in an overflow menu.
+ * The shell adds the status-bar inset; this adds the rhythm below it.
  */
 @Composable
 fun AppTopBar(
     title: String,
     modifier: Modifier = Modifier,
     meta: String? = null,
+    /** Small caps above the title, e.g. "YOUR SHELF". Rendered as passed. */
+    eyebrow: String? = null,
     onBack: (() -> Unit)? = null,
-    /** True once the screen has scrolled: the title drops from 32 sp to 20 sp. */
+    /** True once the screen has scrolled: the title drops from 36 sp to 20 sp. */
     collapsed: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {}
 ) {
@@ -492,7 +501,12 @@ fun AppTopBar(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = if (collapsed) 56.dp else 0.dp)
-            .padding(start = if (onBack != null) 4.dp else 20.dp, end = 8.dp, top = if (collapsed) 8.dp else 16.dp)
+            .padding(
+                start = if (onBack != null) 4.dp else 20.dp,
+                end = 8.dp,
+                top = if (collapsed) 6.dp else 12.dp,
+                bottom = if (collapsed) 4.dp else 6.dp
+            )
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (onBack != null) {
@@ -505,6 +519,16 @@ fun AppTopBar(
                 }
             }
             Column(Modifier.weight(1f)) {
+                if (!eyebrow.isNullOrBlank() && !collapsed) {
+                    Text(
+                        text = eyebrow,
+                        style = AllFunType.eyebrow,
+                        color = colors.textTertiary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
                 Text(
                     text = title,
                     style = when {
@@ -521,9 +545,10 @@ fun AppTopBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 if (!meta.isNullOrBlank() && !collapsed) {
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AllFunType.mono,
                         color = colors.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -531,7 +556,7 @@ fun AppTopBar(
                 }
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions
             )

@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,7 +47,6 @@ import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -61,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -103,6 +104,7 @@ import app.allfun.ui.settings.SettingsScreen
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunTheme
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 import app.allfun.ui.update.UpdatesScreen
@@ -185,30 +187,36 @@ private class LaunchDecision {
 }
 
 /**
- * The bottom bar is the app's one piece of permanent chrome: a full-width surface1 strip
- * with a top hairline, five equal items and a 2x24 accent rule over the selected one.
- * It grows with the text scale instead of clipping the labels.
+ * A floating dock, not a wall-to-wall strip: it sits 16 dp in from the edges and 10 dp
+ * above the navigation bar, so the page stays visible underneath and the app reads as
+ * one sheet with a control resting on it. Five equal items; the selected one gets a
+ * solid accent icon well and a semibold label.
  */
 @Composable
 private fun AllFunBottomBar(currentRoute: String?, onSelect: (Tab) -> Unit) {
     val colors = AllFun.colors
-    Column(
+    val radii = LocalAllFunRadii.current
+    val shape = RoundedCornerShape(radii.dock)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.surface1)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
     ) {
-        HorizontalDivider(thickness = 1.dp, color = colors.hairline)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                // Sized by its own content with a 64 dp floor, not a fixed 64 dp: the labels
-                // then keep their full height at large font scales. fillMaxHeight() on each
-                // item still resolves, because IntrinsicSize.Min measures this row into a
-                // bounded height instead of the whole Scaffold's.
-                .heightIn(min = 64.dp)
+                .shadow(16.dp, shape, clip = false)
+                .clip(shape)
+                .background(colors.surface1)
+                .border(1.dp, colors.hairline, shape)
+                // Sized by its own content with a 62 dp floor, not a fixed height: the labels
+                // keep their full height at large font scales, and IntrinsicSize.Min lets
+                // each item fill that measured height.
+                .heightIn(min = 62.dp)
                 .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { tab ->
                 BottomBarItem(
@@ -255,7 +263,7 @@ private fun RowScope.BottomBarItem(
             modifier = Modifier.padding(vertical = 8.dp)
         ) {
             val pill by animateColorAsState(
-                targetValue = if (selected) colors.accentContainer else Color.Transparent,
+                targetValue = if (selected) colors.accent else Color.Transparent,
                 animationSpec = tween(
                     if (LocalReduceMotion.current) 0 else Motion.FAST,
                     easing = Motion.EaseOut
@@ -264,16 +272,16 @@ private fun RowScope.BottomBarItem(
             )
             Box(
                 modifier = Modifier
-                    .width(42.dp)
-                    .height(26.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .width(44.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
                     .background(pill),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (selected) tab.selectedIcon else tab.icon,
                     contentDescription = null,
-                    tint = if (selected) colors.accent else colors.textSecondary,
+                    tint = if (selected) colors.onAccent else colors.textSecondary,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -281,6 +289,7 @@ private fun RowScope.BottomBarItem(
             Text(
                 text = tab.label,
                 style = AllFunType.navLabel,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) colors.textPrimary else colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
