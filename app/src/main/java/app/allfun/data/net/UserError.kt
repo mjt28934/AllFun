@@ -50,6 +50,12 @@ fun Throwable.toUserError(subject: String = "this"): UserError {
                 "The source could not complete that request."
             text.contains("timeout") || text.contains("timed out") ->
                 "The request timed out. Check your connection and try again."
+            // Failures AllFun raises itself already read as a sentence - "This provider
+            // returned no pages for that chapter.", "The downloads folder is not available."
+            // Replacing those with "check your connection" sent people looking at their
+            // Wi-Fi for a missing folder or an empty chapter. Low-level socket text rarely
+            // ends in a full stop, so that is what separates the two.
+            raw.endsWith(".") -> raw
             else -> "Could not load $subject. Check your connection or try again."
         }
         is SecurityException -> "AllFun is not allowed to open that file."

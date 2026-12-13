@@ -858,6 +858,9 @@ class DownloadManager(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
+            // The row only stores the sentence the user reads, so the cause is logged here.
+            // Without it a failed chapter is indistinguishable from any other io failure.
+            Log.w(TAG, "download failed for ${row.unitTitle}", error)
             fail(row, token, error.userMessage("this download"))
         }
     }
