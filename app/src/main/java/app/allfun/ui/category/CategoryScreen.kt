@@ -148,6 +148,7 @@ import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.LocalDockInset
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 
@@ -728,7 +729,14 @@ private fun CategorySections(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = GRID_MIN_CELL),
         state = gridState,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = 2.dp,
+            // Clears the floating dock so the last row is reachable; the grid itself runs
+            // underneath the dock as it scrolls.
+            bottom = 32.dp + LocalDockInset.current
+        ),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {

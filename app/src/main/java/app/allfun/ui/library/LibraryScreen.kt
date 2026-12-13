@@ -70,6 +70,7 @@ import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.formatBytes
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.LocalDockInset
 import app.allfun.ui.theme.LocalReduceMotion
 
 @Composable
@@ -362,7 +363,14 @@ fun LibraryScreen(
             } else if (state.view == LibraryView.GRID) {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(state.grid.minWidth.dp),
-                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 16.dp,
+                        // The dock floats over the page, so the grid keeps scrolling behind
+                        // it and the last row can still be pulled clear.
+                        bottom = 24.dp + LocalDockInset.current
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
@@ -385,7 +393,9 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 24.dp + LocalDockInset.current)
+                ) {
                     itemsIndexed(state.items, key = { _, row -> row.media.id }) { index, row ->
                         val download = state.downloads[row.media.id]
                         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

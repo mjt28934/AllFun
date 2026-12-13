@@ -113,6 +113,7 @@ import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.LocalDockInset
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -295,7 +296,7 @@ private fun SettingsHub(
     LazyColumn(
         modifier = modifier,
         state = listState,
-        contentPadding = PaddingValues(bottom = 32.dp)
+        contentPadding = PaddingValues(bottom = 32.dp + LocalDockInset.current)
     ) {
         item {
             AppTopBar(

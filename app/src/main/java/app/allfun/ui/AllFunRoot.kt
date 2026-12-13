@@ -24,11 +24,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -53,6 +55,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +107,9 @@ import app.allfun.ui.settings.SettingsScreen
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunTheme
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.DockHeight
 import app.allfun.ui.theme.LocalAllFunRadii
+import app.allfun.ui.theme.LocalDockInset
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 import app.allfun.ui.update.UpdatesScreen
@@ -189,16 +194,21 @@ private class LaunchDecision {
 /**
  * A floating dock, not a wall-to-wall strip: it sits 16 dp in from the edges and 10 dp
  * above the navigation bar, so the page stays visible underneath and the app reads as
- * one sheet with a control resting on it. Five equal items; the selected one gets a
- * solid accent icon well and a semibold label.
+ * one sheet with a control resting on it. The surface is slightly translucent, so a cover
+ * scrolling past shows through instead of disappearing behind a slab. Five equal items;
+ * the selected one gets a solid accent icon well and a semibold label.
  */
 @Composable
-private fun AllFunBottomBar(currentRoute: String?, onSelect: (Tab) -> Unit) {
+private fun AllFunBottomBar(
+    currentRoute: String?,
+    onSelect: (Tab) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
     val shape = RoundedCornerShape(radii.dock)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
@@ -395,34 +405,26 @@ fun AllFunRoot(container: AppContainer) {
         }
 
         Box(Modifier.fillMaxSize()) {
-            Scaffold(
-                contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            bottomBar = {
-                if (showBar) {
-                    AllFunBottomBar(
-                        currentRoute = currentRoute,
-                        onSelect = { tab ->
-                            nav.navigate(tab.route) {
-                                popUpTo(Routes.MOVIES) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        }
-                    )
-                }
+            // The dock floats over the page rather than owning a band of the Scaffold, so a
+            // list can scroll underneath it and the gap around it shows the page instead of a
+            // solid strip. Screens read LocalDockInset and pad their own content instead.
+            val dockInset = if (!showBar) {
+                0.dp
+            } else {
+                val navigationBar =
+                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                DockHeight + navigationBar + 16.dp
             }
-        ) { padding ->
-            NavHost(
-                navController = nav,
-                startDestination = Routes.MOVIES,
-                enterTransition = enterTransition,
-                exitTransition = exitTransition,
-                popEnterTransition = popEnterTransition,
-                popExitTransition = popExitTransition,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = padding.calculateBottomPadding())
-            ) {
+            CompositionLocalProvider(LocalDockInset provides dockInset) {
+                NavHost(
+                    navController = nav,
+                    startDestination = Routes.MOVIES,
+                    enterTransition = enterTransition,
+                    exitTransition = exitTransition,
+                    popEnterTransition = popEnterTransition,
+                    popExitTransition = popExitTransition,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                 composable(Routes.MOVIES) {
                     CategoryScreen(
                         container = container,
@@ -640,6 +642,34 @@ fun AllFunRoot(container: AppContainer) {
                     )
                 }
             }
+            }
+            if (showBar) {
+                // Content fades out as it reaches the dock, so a cover passing underneath
+                // dims into the page instead of being cut off by a hard horizontal edge.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(dockInset + 24.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color.Transparent,
+                                0.55f to AllFun.colors.bg.copy(alpha = 0.85f),
+                                1f to AllFun.colors.bg
+                            )
+                        )
+                )
+                AllFunBottomBar(
+                    currentRoute = currentRoute,
+                    onSelect = { tab ->
+                        nav.navigate(tab.route) {
+                            popUpTo(Routes.MOVIES) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
             }
             if (showLaunch.value) {
                 LaunchCurtain(onFinished = { showLaunch.value = false })
