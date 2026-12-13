@@ -429,8 +429,10 @@ fun MediaListRow(
             )
             val meta = listOfNotNull(
                 media.author,
-                media.kind.label,
-                media.totalUnits.takeIf { it > 0 }?.let { countLabel(it, media.unitLabel) }
+                media.totalUnits.takeIf { it > 0 }?.let { countLabel(it, media.unitLabel) },
+                // Format is the first thing that can be cut: author and chapter count are
+                // what a reader scans for in a mixed list.
+                media.kind.label
             ).joinToString(" · ")
             Text(
                 text = meta,

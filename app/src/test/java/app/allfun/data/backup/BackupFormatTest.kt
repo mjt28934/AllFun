@@ -118,7 +118,7 @@ class BackupFormatTest {
         assertEquals(AccentPalette.AMBER.name, actual.accent)
         assertEquals(CornerStyle.ROUNDED.name, actual.cornerStyle)
         assertEquals(AppTextSize.SYSTEM.name, actual.appTextSize)
-        assertEquals(LibraryGrid.COMPACT.name, actual.libraryGrid)
+        assertEquals(LibraryGrid.COMFORTABLE.name, actual.libraryGrid)
         assertTrue(actual.readerKeepScreenOn)
         assertTrue(actual.autoPlayNext)
         assertEquals(SeekStep.TEN.name, actual.seekStep)

@@ -472,7 +472,9 @@ fun Overline(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Screen header: serif title, one meta line, up to four 24 dp actions on the right.
+ * Screen header: serif title, one meta line, and a short action row on the right. Three
+ * 48 dp actions is the most a 360 dp screen can hold before the title and meta start
+ * ellipsizing; anything beyond that belongs in an overflow menu.
  * The shell adds the status-bar inset; this adds the 16 dp rhythm below it.
  */
 @Composable

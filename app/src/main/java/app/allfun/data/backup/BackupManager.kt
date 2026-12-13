@@ -74,7 +74,7 @@ data class BackupSettings(
     val cornerStyle: String = CornerStyle.ROUNDED.name,
     val appTextSize: String = AppTextSize.SYSTEM.name,
     val libraryView: String = LibraryView.GRID.name,
-    val libraryGrid: String = LibraryGrid.COMPACT.name,
+    val libraryGrid: String = LibraryGrid.COMFORTABLE.name,
     val librarySort: String = LibrarySort.RECENTLY_UPDATED.name,
     val mangaFit: String = MangaFit.WIDTH.name,
     val readingDirection: String = ReadingDirection.LTR.name,

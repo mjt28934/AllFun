@@ -156,9 +156,11 @@ private const val LIBRARY_PREVIEW = 6
 
 /**
  * Narrowest poster the grids accept. Browse, search results and their loading skeletons
- * all use it so the column count never changes between those three states.
+ * all use it so the column count never changes between those three states. 128 dp is the
+ * same floor Komikku's library and browse grids use: on a 360 dp phone it yields two
+ * columns, which is the least width at which a two-line title and its source fit.
  */
-private val GRID_MIN_CELL = 108.dp
+private val GRID_MIN_CELL = 128.dp
 
 /**
  * The single category browse experience. Movies, books and manga share the same cards,
@@ -282,7 +284,9 @@ fun CategoryScreen(
             if (phase == CategoryPhase.SECTIONS) {
                 CategorySortBar(
                     sort = state.sort,
-                    onSort = vm::selectSort
+                    onSort = vm::selectSort,
+                    onRefresh = vm::refresh,
+                    refreshing = state.refreshing
                 )
             }
 
@@ -557,21 +561,38 @@ private fun SearchHint(category: ContentCategory, onOpenGlobalSearch: () -> Unit
 }
 
 /**
- * A segmented control rather than loose chips: the four orders are one object, the
- * selection travels between them, and every label stays visible without scrolling.
+ * The shelf's sort tabs plus the one action that belongs beside them. A segmented control
+ * rather than loose chips: the four orders are one object and every label stays visible
+ * without scrolling. Refresh sits here rather than on its own row because the toolbar
+ * strip already exists, and a second line only pushed the first cover further down.
  */
 @Composable
 private fun CategorySortBar(
     sort: CategorySort,
-    onSort: (CategorySort) -> Unit
+    onSort: (CategorySort) -> Unit,
+    onRefresh: () -> Unit,
+    refreshing: Boolean
 ) {
     val options = CategorySort.entries
-    AllFunTabs(
-        labels = options.map { it.shortLabel },
-        selectedIndex = options.indexOf(sort).coerceAtLeast(0),
-        onSelect = { index -> onSort(options[index]) },
-        modifier = Modifier.padding(horizontal = 20.dp)
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AllFunTabs(
+            labels = options.map { it.shortLabel },
+            selectedIndex = options.indexOf(sort).coerceAtLeast(0),
+            onSelect = { index -> onSort(options[index]) },
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 20.dp)
+        )
+        TopBarAction(
+            icon = Icons.Outlined.Refresh,
+            contentDescription = "Refresh this category",
+            onClick = onRefresh,
+            enabled = !refreshing
+        )
+    }
 }
 
 /**
@@ -596,11 +617,17 @@ private fun CategoryTopBar(
         // made the two headings read as duplicate chrome.
         collapsed = collapsed,
         actions = {
-            TopBarAction(
-                icon = Icons.Outlined.Search,
-                contentDescription = "Search ${category.label}",
-                onClick = onOpenSearch
-            )
+            // With nothing installed, search and filters have nothing to act on; the
+            // empty state's "Add a source" is the only step that matters. Until the first
+            // feed arrives (sources == null) both stay visible so nothing flashes.
+            val hasSources = state.feed?.sources?.isNotEmpty() ?: true
+            if (hasSources) {
+                TopBarAction(
+                    icon = Icons.Outlined.Search,
+                    contentDescription = "Search ${category.label}",
+                    onClick = onOpenSearch
+                )
+            }
             // Extensions no longer hide inside Settings: the list of installed sources is
             // one tap from the shelf it feeds.
             TopBarAction(
@@ -608,63 +635,53 @@ private fun CategoryTopBar(
                 contentDescription = "Manage sources and extensions",
                 onClick = onOpenExtensions
             )
-            TopBarAction(
-                icon = Icons.Outlined.Tune,
-                contentDescription = "Filter ${category.label}",
-                onClick = onOpenFilters,
-                tint = if (state.hasActiveFilters) AllFun.colors.accent
-                else AllFun.colors.textSecondary
-            )
+            if (hasSources) {
+                TopBarAction(
+                    icon = Icons.Outlined.Tune,
+                    contentDescription = "Filter ${category.label}",
+                    onClick = onOpenFilters,
+                    tint = if (state.hasActiveFilters) AllFun.colors.accent
+                    else AllFun.colors.textSecondary
+                )
+            }
             QuickAddButton(container = container, snackbar = snackbar)
         }
     )
 }
 
 /**
- * The shelf's own summary: one honest count line and a Refresh action. The category name
- * and tagline live in the fixed top bar, and extensions are one icon away there, so
- * repeating either here only pushed the grid further down the screen.
+ * The shelf's own summary: one honest count line. The category name and tagline live in the
+ * fixed top bar, and the actions sit in the toolbar strip above, so this adds context only
+ * where the counts actually differ from what the top bar says.
  */
 @Composable
 private fun CategoryHero(
     titleCount: Int,
     sourceCount: Int,
     issueCount: Int,
-    filtered: Boolean,
-    onRefresh: () -> Unit
+    filtered: Boolean
 ) {
-    Column(
+    Text(
+        text = buildList {
+            add(if (titleCount == 1) "1 title" else "$titleCount titles")
+            add(
+                when (sourceCount) {
+                    0 -> "no source"
+                    1 -> "1 source"
+                    else -> "$sourceCount sources"
+                }
+            )
+            if (issueCount > 0) {
+                add(if (issueCount == 1) "1 issue" else "$issueCount issues")
+            }
+            if (filtered) add("filtered")
+        }.joinToString(" · "),
+        style = AllFunType.mono,
+        color = if (issueCount > 0) AllFun.colors.danger else AllFun.colors.textTertiary,
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 10.dp, bottom = 8.dp)
-    ) {
-        Text(
-            text = buildList {
-                add(if (titleCount == 1) "1 title" else "$titleCount titles")
-                add(
-                    when (sourceCount) {
-                        0 -> "no source"
-                        1 -> "1 source"
-                        else -> "$sourceCount sources"
-                    }
-                )
-                if (issueCount > 0) {
-                    add(if (issueCount == 1) "1 issue" else "$issueCount issues")
-                }
-                if (filtered) add("filtered")
-            }.joinToString(" · "),
-            style = AllFunType.mono,
-            color = if (issueCount > 0) AllFun.colors.danger else AllFun.colors.textTertiary
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AllFunButton(
-                text = "Refresh",
-                onClick = onRefresh,
-                variant = AllFunButtonVariant.TEXT
-            )
-        }
-    }
+    )
 }
 
 /** Skeletons are only shown while a request is genuinely running. */
@@ -719,8 +736,7 @@ private fun CategorySections(
                 titleCount = visibleItems.size,
                 sourceCount = state.feed?.sources.orEmpty().size,
                 issueCount = unmatched.size,
-                filtered = state.hasActiveFilters,
-                onRefresh = onRetry
+                filtered = state.hasActiveFilters
             )
         }
 

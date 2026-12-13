@@ -22,8 +22,11 @@ import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.CheckBoxOutlineBlank
+import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SortByAlpha
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,8 +71,6 @@ import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.formatBytes
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.LocalReduceMotion
-import java.text.DateFormat
-import java.util.Date
 
 @Composable
 fun LibraryScreen(
@@ -82,6 +84,7 @@ fun LibraryScreen(
     val state by vm.state.collectAsStateWithLifecycle()
     val reduceMotion = LocalReduceMotion.current
     var sortMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
     var pendingRemove by remember { mutableStateOf<String?>(null) }
     var createCollection by remember { mutableStateOf(false) }
     var manageCollections by remember { mutableStateOf(false) }
@@ -101,51 +104,20 @@ fun LibraryScreen(
                 if (state.items.size != state.all.size) {
                     append(" · ${state.items.size} shown")
                 }
-                append(" · ${state.sort.label}")
+                // A sort label on an empty shelf describes nothing.
+                if (state.all.isNotEmpty()) append(" · ${state.sort.label}")
             },
             actions = {
-                if (state.newChapterTitles > 0) {
-                    TopBarAction(
-                        icon = Icons.Outlined.NewReleases,
-                        contentDescription = if (state.newChapterTitles == 1) {
-                            "1 title has new chapters"
-                        } else {
-                            "${state.newChapterTitles} titles have new chapters"
-                        },
-                        onClick = onOpenUpdates,
-                        tint = AllFun.colors.accent
-                    )
-                } else {
-                    TopBarAction(
-                        icon = Icons.Outlined.NewReleases,
-                        contentDescription = "Library updates",
-                        onClick = onOpenUpdates
-                    )
-                }
                 TopBarAction(
-                    icon = Icons.Outlined.History,
-                    contentDescription = "Reading activity",
-                    onClick = onOpenActivity
-                )
-                TopBarAction(
-                    icon = if (state.view == LibraryView.GRID) Icons.Outlined.ViewAgenda
-                    else Icons.Outlined.GridView,
-                    contentDescription = if (state.view == LibraryView.GRID) {
-                        "Switch to list layout"
-                    } else {
-                        "Switch to grid layout"
+                    icon = Icons.Outlined.NewReleases,
+                    contentDescription = when {
+                        state.newChapterTitles == 1 -> "1 title has new chapters"
+                        state.newChapterTitles > 1 -> "${state.newChapterTitles} titles have new chapters"
+                        else -> "Library updates"
                     },
-                    onClick = {
-                        vm.setView(
-                            if (state.view == LibraryView.GRID) LibraryView.LIST
-                            else LibraryView.GRID
-                        )
-                    }
-                )
-                TopBarAction(
-                    icon = if (state.selectionMode) Icons.Outlined.CheckBox else Icons.Outlined.CheckBoxOutlineBlank,
-                    contentDescription = if (state.selectionMode) "Exit selection" else "Select library items",
-                    onClick = { vm.setSelectionMode(!state.selectionMode) }
+                    onClick = onOpenUpdates,
+                    tint = if (state.newChapterTitles > 0) AllFun.colors.accent
+                    else AllFun.colors.textSecondary
                 )
                 Box {
                     TopBarAction(
@@ -194,6 +166,116 @@ fun LibraryScreen(
                         }
                     }
                 }
+                // Layout, selection, reading history and collections are once-a-session
+                // actions. Keeping them behind one menu leaves the title and its count line
+                // their full width on a 360 dp screen.
+                Box {
+                    TopBarAction(
+                        icon = Icons.Outlined.MoreVert,
+                        contentDescription = "More library actions",
+                        onClick = { moreMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = moreMenu,
+                        onDismissRequest = { moreMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (state.view == LibraryView.GRID) "List layout"
+                                    else "Grid layout"
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (state.view == LibraryView.GRID) {
+                                        Icons.Outlined.ViewAgenda
+                                    } else {
+                                        Icons.Outlined.GridView
+                                    },
+                                    contentDescription = null,
+                                    tint = AllFun.colors.textSecondary
+                                )
+                            },
+                            onClick = {
+                                moreMenu = false
+                                vm.setView(
+                                    if (state.view == LibraryView.GRID) LibraryView.LIST
+                                    else LibraryView.GRID
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    if (state.selectionMode) "Exit selection"
+                                    else "Select titles"
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (state.selectionMode) {
+                                        Icons.Outlined.CheckBox
+                                    } else {
+                                        Icons.Outlined.CheckBoxOutlineBlank
+                                    },
+                                    contentDescription = null,
+                                    tint = AllFun.colors.textSecondary
+                                )
+                            },
+                            onClick = {
+                                moreMenu = false
+                                vm.setSelectionMode(!state.selectionMode)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reading activity") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.History,
+                                    contentDescription = null,
+                                    tint = AllFun.colors.textSecondary
+                                )
+                            },
+                            onClick = {
+                                moreMenu = false
+                                onOpenActivity()
+                            }
+                        )
+                        HorizontalDivider(color = AllFun.colors.hairline)
+                        DropdownMenuItem(
+                            text = { Text("New collection") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.CreateNewFolder,
+                                    contentDescription = null,
+                                    tint = AllFun.colors.textSecondary
+                                )
+                            },
+                            onClick = {
+                                moreMenu = false
+                                collectionName = ""
+                                createCollection = true
+                            }
+                        )
+                        if (state.collections.isNotEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Manage collections") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.FolderOpen,
+                                        contentDescription = null,
+                                        tint = AllFun.colors.textSecondary
+                                    )
+                                },
+                                onClick = {
+                                    moreMenu = false
+                                    manageCollections = true
+                                }
+                            )
+                        }
+                    }
+                }
             }
         )
 
@@ -220,44 +302,23 @@ fun LibraryScreen(
             }
         }
 
-        if (state.collections.isEmpty()) {
-            // Nothing to filter yet. A single action is clearer than a row where
-            // "Collections" and "Manage" have no items to act on.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+        // Collections are an opt-in shelf: with none created there is nothing to filter,
+        // so the row stays out of the way and "New collection" lives in the overflow.
+        if (state.collections.isNotEmpty()) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TextButton(onClick = {
-                    collectionName = ""
-                    createCollection = true
-                }) {
-                    Text("+ New collection")
+                item {
+                    AllFunChip("Collections", state.collectionId == null, { vm.setCollection(null) })
                 }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    item {
-                        AllFunChip("Collections", state.collectionId == null, { vm.setCollection(null) })
-                    }
-                    items(state.collections, key = { it.id }) { collection ->
-                        AllFunChip(
-                            collection.name,
-                            state.collectionId == collection.id,
-                            { vm.setCollection(if (state.collectionId == collection.id) null else collection.id) }
-                        )
-                    }
-                    item { AllFunChip("+ New", false, { collectionName = ""; createCollection = true }) }
+                items(state.collections, key = { it.id }) { collection ->
+                    AllFunChip(
+                        collection.name,
+                        state.collectionId == collection.id,
+                        { vm.setCollection(if (state.collectionId == collection.id) null else collection.id) }
+                    )
                 }
-                TextButton(onClick = { manageCollections = true }) { Text("Manage") }
             }
         }
 
@@ -314,7 +375,7 @@ fun LibraryScreen(
                             },
                             fillWidth = true,
                             downloadLabel = state.downloads[row.media.id]?.badge(),
-                            caption = state.downloads[row.media.id]?.detail(),
+                            caption = state.downloads[row.media.id]?.gridCaption(),
                             selected = row.media.id in state.selectedIds,
                             modifier = Modifier
                                 .staggeredReveal(index)
@@ -503,10 +564,7 @@ fun LibraryScreen(
     }
 }
 
-/**
- * "Pick up where you left off" moved into the shelf itself: every card already carries
- * its progress bar, so the Library no longer opens with a second, sideways row.
- */
+/** The one download state worth a badge on a poster; size and date go elsewhere. */
 private fun LibraryDownload.badge(): String? = when {
     active > 0 && waitingForWifi -> "Waiting for Wi-Fi"
     active > 0 -> progress?.let { "Downloading $it%" } ?: "Downloading"
@@ -515,11 +573,26 @@ private fun LibraryDownload.badge(): String? = when {
     else -> null
 }
 
+/**
+ * The cover badge already says "Downloaded", so the grid caption adds only what the badge
+ * cannot: how many files and how much room they take. The date lives on the Downloads
+ * screen, where the row has the whole width.
+ */
+private fun LibraryDownload.gridCaption(): String? = when {
+    completed > 0 -> buildList {
+        add("$completed ${if (completed == 1) "file" else "files"}")
+        if (bytes > 0) add(formatBytes(bytes))
+    }.joinToString(" · ")
+    else -> null
+}
+
 private fun LibraryDownload.detail(): String = buildList {
     if (completed > 0) {
-        add("Downloaded $completed ${if (completed == 1) "file" else "files"}")
+        // The list row has no cover badge, so the word belongs here; the grid caption
+        // relies on that badge and carries only the file facts. The date is on the
+        // Downloads screen, where the line has the whole width.
+        add("Downloaded")
         if (bytes > 0) add(formatBytes(bytes))
-        completedAt?.let { add(DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it))) }
     }
     if (active > 0) {
         add(if (waitingForWifi) "Waiting for Wi-Fi" else progress?.let { "Downloading $it%" } ?: "Downloading")
