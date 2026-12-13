@@ -213,7 +213,7 @@ fun CategoryScreen(
         state.sorted(state.filtered(state.allItems))
     }
     val searchResults = remember(state) {
-        state.sorted(state.filtered(state.searchResults))
+        state.sorted(state.filtered(state.rankedSearchResults))
     }
     val statuses = state.feed?.statuses.orEmpty()
     val issues = statuses.filter { !it.available || it.message != null }

@@ -609,6 +609,61 @@ class ContentRepository(
         }
     }
 
+    /**
+     * Real chapter/episode counts for [refs], keyed by [refId]. A provider that fails or
+     * reports no count is left out, so callers can tell "fewer chapters" apart from "did
+     * not answer" instead of treating silence as zero.
+     */
+    suspend fun unitCounts(refs: List<ContentSourceRef>): Map<String, Int> {
+        val unique = refs.distinctBy { refId(it) }
+        if (unique.isEmpty()) return emptyMap()
+        val limiter = Semaphore(MAX_PARALLEL_DETAILS)
+        val counts = withContext(Dispatchers.IO) {
+            coroutineScope {
+                unique.map { ref ->
+                    async {
+                        val bundle = limiter.withPermit { detailsWithUnits(ref).getOrNull() }
+                        val count = bundle?.let { entry ->
+                            entry.details.totalUnits ?: entry.units.size.takeIf { it > 0 }
+                        }
+                        refId(ref) to count
+                    }
+                }.awaitAll()
+            }
+        }
+        return counts.mapNotNull { (id, count) -> count?.let { id to it } }.toMap()
+    }
+
+    /**
+     * Promotes the provider holding the most units for titles offered by more than one
+     * source. Only duplicate groups are looked up, up to [limit] groups and
+     * [MAX_RANK_LOOKUPS] distinct providers, so a browse grid does not turn into one
+     * chapter request per card. Each lookup goes through the same bounded details cache
+     * the detail screen uses, so opening the winning title afterwards is free.
+     */
+    suspend fun rankByUnits(
+        items: List<ContentItem>,
+        limit: Int = RANK_LIMIT
+    ): List<ContentItem> {
+        if (items.isEmpty()) return items
+        val refs = LinkedHashMap<String, ContentSourceRef>()
+        val selected = ArrayList<Int>()
+        items.forEachIndexed { index, item ->
+            if (selected.size >= limit) return@forEachIndexed
+            if (item.sources.size < 2) return@forEachIndexed
+            val fresh = item.sources.count { refId(it) !in refs }
+            if (refs.size + fresh > MAX_RANK_LOOKUPS) return@forEachIndexed
+            item.sources.forEach { ref -> refs.putIfAbsent(refId(ref), ref) }
+            selected += index
+        }
+        if (selected.isEmpty()) return items
+        val counts = unitCounts(refs.values.toList())
+        if (counts.isEmpty()) return items
+        return items.mapIndexed { index, item ->
+            if (index in selected) item.withMostUnits(counts) else item
+        }
+    }
+
     /** Details for one provider key, cached briefly so filters/selectors can reuse them. */
     suspend fun detailsFor(ref: ContentSourceRef): Result<MediaDetails> {
         val cacheKey = refId(ref)
@@ -917,8 +972,7 @@ class ContentRepository(
     }
 
     /** The identity a title is merged by: its normalised name, or its provider handle. */
-    private fun itemKey(item: ContentItem): String =
-        titleKey(item.title).ifBlank { item.primary.sourceId + "|" + item.primary.key }
+    private fun itemKey(item: ContentItem): String = item.identityKey
 
     /** Every provider that returned this title, in first-seen order. */
     private fun mergeSources(existing: ContentItem, item: ContentItem): List<ContentSourceRef> =
@@ -976,6 +1030,12 @@ class ContentRepository(
         const val MAX_PARALLEL_DETAILS = 4
         const val MAX_CATALOGS_PER_SOURCE = 4
         const val ENRICH_LIMIT = 80
+
+        /** Duplicate groups compared when a grid appears; enough for the first screenful. */
+        const val RANK_LIMIT = 12
+
+        /** Chapter-list requests one ranking pass may spend, across all groups. */
+        const val MAX_RANK_LOOKUPS = 32
 
         /** One entry per destination; three here is already more than can be shown. */
         val MAX_FEED_ENTRIES = ContentCategory.entries.size

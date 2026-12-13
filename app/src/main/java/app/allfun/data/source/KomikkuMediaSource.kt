@@ -117,11 +117,19 @@ class KomikkuMediaSource(
             fetchDetails = true,
             fetchChapters = true
         )
-        return SourceHub.DetailsBundle(detailsOf(key, update.manga), orderChapters(update.chapters))
+        val chapters = orderChapters(update.chapters)
+        return SourceHub.DetailsBundle(
+            detailsOf(key, update.manga, totalUnits = chapters.size),
+            chapters
+        )
     }
 
-    /** The extension's metadata for one title, in AllFun's shape. */
-    private fun detailsOf(key: String, detail: SManga): MediaDetails {
+    /**
+     * The extension's metadata for one title, in AllFun's shape. [totalUnits] is the
+     * chapter count when the caller already has the list; [details] alone does not fetch
+     * chapters, so it passes null rather than inventing a zero.
+     */
+    private fun detailsOf(key: String, detail: SManga, totalUnits: Int? = null): MediaDetails {
         val cover = absolute(detail.thumbnail_url)
         registerHeaders(cover)
         return MediaDetails(
@@ -138,7 +146,7 @@ class KomikkuMediaSource(
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 .orEmpty(),
-            totalUnits = null,
+            totalUnits = totalUnits,
             unitLabel = "Chapter",
             sourceMemo = detail.memo.takeIf { it.isNotEmpty() }?.toString()
         )

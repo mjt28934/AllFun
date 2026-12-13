@@ -6,6 +6,7 @@ import app.allfun.data.AppContainer
 import app.allfun.data.content.CategoryFeed
 import app.allfun.data.content.ContentCategory
 import app.allfun.data.content.ContentItem
+import app.allfun.data.content.ContentSourceRef
 import app.allfun.data.content.ProviderStatus
 import app.allfun.data.content.format
 import app.allfun.data.content.matchesFormat
@@ -84,6 +85,12 @@ class CategoryViewModel(
         val authorFilter: String? = null,
         val sort: CategorySort = CategorySort.POPULAR,
         val enrichment: Map<String, MediaDetails?> = emptyMap(),
+        /**
+         * Winning provider per title key: the source that reported the most chapters or
+         * episodes. Empty until the first comparison answers; the grid shows the
+         * first-seen provider meanwhile.
+         */
+        val bestSource: Map<String, String> = emptyMap(),
         val enriching: Boolean = false,
         val filtersOpen: Boolean = false,
         val extraItems: List<ContentItem> = emptyList(),
@@ -93,7 +100,30 @@ class CategoryViewModel(
         val loadMoreError: String? = null
     ) {
         val allItems: List<ContentItem>
-            get() = feed?.items.orEmpty() + extraItems
+            get() = (feed?.items.orEmpty() + extraItems).map(::withBestSource)
+
+        /** Search results with the same most-chapters promotion applied. */
+        val rankedSearchResults: List<ContentItem>
+            get() = searchResults.map(::withBestSource)
+
+        /**
+         * Promotes the provider chosen by [bestSource] without dropping the others: the
+         * list is only reordered, so the "+N" count and the detail screen's source
+         * selector stay truthful. A winner that is not one of this item's providers (for
+         * example a search result whose key differs) leaves the item untouched.
+         */
+        private fun withBestSource(item: ContentItem): ContentItem {
+            val winner = bestSource[item.identityKey] ?: return item
+            if (refId(item.primary) == winner) return item
+            val index = item.sources.indexOfFirst { refId(it) == winner }
+            if (index <= 0) return item
+            val reordered = ArrayList<ContentSourceRef>(item.sources.size)
+            reordered += item.sources[index]
+            item.sources.forEachIndexed { position, ref ->
+                if (position != index) reordered += ref
+            }
+            return item.copy(sources = reordered)
+        }
 
         fun detailsFor(item: ContentItem): MediaDetails? = enrichment[refId(item.primary)]
 
@@ -239,6 +269,8 @@ class CategoryViewModel(
     private var feedJob: Job? = null
     private var searchJob: Job? = null
     private var enrichJob: Job? = null
+    private var feedRankJob: Job? = null
+    private var searchRankJob: Job? = null
     private var searchGeneration = 0
 
     private var adoptPartials = true
@@ -308,6 +340,7 @@ class CategoryViewModel(
                         refreshing = false,
                         page = 0,
                         extraItems = emptyList(),
+                        bestSource = emptyMap(),
                         canLoadMore = feed.canLoadMore,
                         error = when {
                             feed.sources.isEmpty() -> null
@@ -323,6 +356,7 @@ class CategoryViewModel(
                         }
                     )
                 }
+                rankDuplicates(feed.items)
             } catch (t: Throwable) {
                 if (t is CancellationException) {
                     // A cancelled load must never leave the screen on its spinner.
@@ -344,6 +378,7 @@ class CategoryViewModel(
     fun setQuery(query: String) {
         _state.update { it.copy(query = query) }
         searchJob?.cancel()
+        searchRankJob?.cancel()
         if (query.isBlank()) {
             _state.update {
                 it.copy(
@@ -371,6 +406,7 @@ class CategoryViewModel(
                         searchError = null
                     )
                 }
+                rankDuplicates(response.results[category].orEmpty(), search = true)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 if (generation != searchGeneration) return@launch
@@ -415,6 +451,7 @@ class CategoryViewModel(
                             ?.let { status -> "${status.sourceName}: ${status.message.orEmpty()}" }
                     )
                 }
+                rankDuplicates(_state.value.extraItems)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 _state.update {
@@ -561,6 +598,39 @@ class CategoryViewModel(
     }
 
     /**
+     * Compares the providers that offer the same title and promotes the one holding the
+     * most chapters or episodes. The grid's own order does not change: only the leading
+     * provider, and therefore the card's source label, moves once a real count arrives.
+     * Groups are looked up in small batches and bounded in number, because each group
+     * costs one chapter-list request per provider.
+     */
+    private fun rankDuplicates(items: List<ContentItem>, search: Boolean = false) {
+        val targets = items.filter { it.sources.size > 1 }.take(MAX_RANKED_TITLES)
+        if (search) searchRankJob?.cancel() else feedRankJob?.cancel()
+        if (targets.isEmpty()) return
+        val job = viewModelScope.launch {
+            targets.chunked(RANK_BATCH).forEach { chunk ->
+                val ranked = try {
+                    container.content.rankByUnits(chunk, limit = chunk.size)
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    return@forEach
+                }
+                val winners = chunk.mapIndexedNotNull { index, item ->
+                    val best = ranked.getOrNull(index)?.sources?.firstOrNull()
+                        ?: return@mapIndexedNotNull null
+                    item.identityKey to refId(best)
+                }.toMap()
+                if (winners.isEmpty()) return@forEach
+                _state.update { state ->
+                    state.copy(bestSource = state.bestSource + winners)
+                }
+            }
+        }
+        if (search) searchRankJob = job else feedRankJob = job
+    }
+
+    /**
      * Details are only fetched when the user actually opens the filters, so simply
      * browsing a category never turns into one metadata request per card. Results are
      * published batch by batch: the sheet fills in as real metadata arrives instead of
@@ -593,5 +663,11 @@ class CategoryViewModel(
     private companion object {
         /** Small enough that the first facets appear in about a second. */
         const val ENRICH_BATCH = 8
+
+        /** Duplicate groups compared per pass, so the first screenful is covered. */
+        const val MAX_RANKED_TITLES = 16
+
+        /** One batch per publish, so the card labels update as answers land. */
+        const val RANK_BATCH = 8
     }
 }

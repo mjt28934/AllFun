@@ -90,6 +90,13 @@ data class ContentItem(
     val alternateCount: Int get() = (sources.size - 1).coerceAtLeast(0)
 
     /**
+     * The identity titles are merged by: the normalised name, or a provider handle when
+     * the provider published no name. Two items with the same identity are one title.
+     */
+    val identityKey: String
+        get() = titleKey(title).ifBlank { primary.sourceId + "|" + primary.key }
+
+    /**
      * The kind this card really represents. Video addons encode the declared type in the
      * key (`movie|tt…` / `series|tt…`), which is the provider's own answer, not a guess.
      */
@@ -241,6 +248,44 @@ fun titleKey(title: String): String =
     title.lowercase(Locale.ROOT)
         .replace(Regex("""[\s\p{Punct}]+"""), " ")
         .trim()
+
+/**
+ * Orders providers so the one reporting the most chapters or episodes comes first.
+ *
+ * [counts] holds only real counts, keyed by [refId]. A provider missing from the map did
+ * not answer, and an unknown count never outranks one that did. Equal counts keep the
+ * existing order, so the first-seen provider stays primary when there is nothing to
+ * choose between them. The list length is unchanged: every provider stays reachable on
+ * the detail screen.
+ */
+fun List<ContentSourceRef>.orderedByMostUnits(
+    counts: Map<String, Int>
+): List<ContentSourceRef> {
+    if (size < 2 || counts.isEmpty()) return this
+    var winner = 0
+    var winnerCount = counts[refId(this[0])] ?: -1
+    for (index in 1 until size) {
+        val count = counts[refId(this[index])] ?: continue
+        if (count > winnerCount) {
+            winner = index
+            winnerCount = count
+        }
+    }
+    if (winner == 0 || winnerCount < 0) return this
+    return buildList(size) {
+        add(this@orderedByMostUnits[winner])
+        this@orderedByMostUnits.forEachIndexed { index, ref ->
+            if (index != winner) add(ref)
+        }
+    }
+}
+
+/** This title with its best-stocked provider leading; unchanged when nothing is known. */
+fun ContentItem.withMostUnits(counts: Map<String, Int>): ContentItem {
+    if (sources.size < 2) return this
+    val ordered = sources.orderedByMostUnits(counts)
+    return if (ordered == sources) this else copy(sources = ordered)
+}
 
 /**
  * Category-appropriate format label. Returns null when the provider did not say, so

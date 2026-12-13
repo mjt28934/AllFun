@@ -184,6 +184,63 @@ class ContentModelsTest {
         assertEquals("Source", merged.sourceLabel)
     }
 
+    private fun ref(id: String) = ContentSourceRef(
+        sourceId = id,
+        sourceName = "Source $id",
+        key = "k-$id",
+        type = SourceType.MANGA
+    )
+
+    @Test
+    fun `provider with the most chapters leads the card`() {
+        val title = item("Solo Leveling").copy(
+            sources = listOf(ref("a"), ref("b"), ref("c"))
+        )
+        val counts = mapOf(
+            refId(ref("a")) to 40,
+            refId(ref("b")) to 180,
+            refId(ref("c")) to 12
+        )
+
+        val ranked = title.withMostUnits(counts)
+
+        assertEquals("b", ranked.primary.sourceId)
+        assertEquals(2, ranked.alternateCount)
+        // Every provider is still reachable; only the leading order changed.
+        assertEquals(listOf("a", "c"), ranked.sources.drop(1).map { it.sourceId })
+    }
+
+    @Test
+    fun `equal chapter counts keep the first seen provider`() {
+        val title = item("Berserk").copy(sources = listOf(ref("a"), ref("b")))
+        val counts = mapOf(refId(ref("a")) to 100, refId(ref("b")) to 100)
+
+        val ranked = title.withMostUnits(counts)
+
+        assertEquals("a", ranked.primary.sourceId)
+        assertEquals(listOf("a", "b"), ranked.sources.map { it.sourceId })
+    }
+
+    @Test
+    fun `unknown chapter counts never outrank a known count`() {
+        val title = item("One Piece").copy(sources = listOf(ref("a"), ref("b")))
+
+        // Only b answered: a's silence must not be read as "more chapters".
+        val ranked = title.withMostUnits(mapOf(refId(ref("b")) to 7))
+        assertEquals("b", ranked.primary.sourceId)
+
+        // All unknown: nothing is reordered and no provider is promoted.
+        val unchanged = title.withMostUnits(emptyMap())
+        assertEquals(listOf("a", "b"), unchanged.sources.map { it.sourceId })
+    }
+
+    @Test
+    fun `single provider is never reordered`() {
+        val single = item("Berserk")
+        val ranked = single.withMostUnits(mapOf(refId(single.primary) to 12))
+        assertEquals(single, ranked)
+    }
+
     @Test
     fun `display description renders provider markdown as prose`() {
         val raw = """
