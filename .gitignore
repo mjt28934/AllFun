@@ -16,3 +16,4 @@ build/
 *.jks
 *.keystore
 /tools/**/node_modules/
+/artifacts/
