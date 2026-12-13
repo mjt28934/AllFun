@@ -93,14 +93,14 @@ class LnReaderMediaSource(
         val chapters = novel.optJSONArray("chapters") ?: JSONArray()
         return MediaDetails(
             key = key,
-            title = novel.optString("name").ifBlank { "Untitled" },
+            title = novel.text("name") ?: "Untitled",
             kind = MediaKind.NOVEL,
-            author = novel.optString("author").takeIf { it.isNotBlank() },
-            artist = novel.optString("artist").takeIf { it.isNotBlank() },
-            description = novel.optString("summary").takeIf { it.isNotBlank() },
-            coverUrl = absolute(novel.optString("cover").takeIf { it.isNotBlank() }),
-            status = novel.optString("status").takeIf { it.isNotBlank() },
-            genres = novel.optString("genres")
+            author = novel.text("author"),
+            artist = novel.text("artist"),
+            description = novel.text("summary"),
+            coverUrl = absolute(novel.text("cover")),
+            status = novel.text("status"),
+            genres = (novel.text("genres") ?: "")
                 .split(',', ';')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() },
@@ -115,8 +115,7 @@ class LnReaderMediaSource(
         val total = chapters.length()
         return (0 until total).mapNotNull { index ->
             val chapter = chapters.optJSONObject(index) ?: return@mapNotNull null
-            val path = chapter.optString("path")
-            if (path.isBlank()) return@mapNotNull null
+            val path = chapter.text("path") ?: return@mapNotNull null
             val number = if (chapter.has("chapterNumber") && !chapter.isNull("chapterNumber")) {
                 chapter.optDouble("chapterNumber")
             } else {
@@ -125,7 +124,7 @@ class LnReaderMediaSource(
             UnitStub(
                 id = path,
                 index = index,
-                title = chapter.optString("name").ifBlank { "Chapter ${index + 1}" },
+                title = chapter.text("name") ?: "Chapter ${index + 1}",
                 number = number,
                 url = path
             )
@@ -177,14 +176,24 @@ class LnReaderMediaSource(
         val array = host.toJsonArray(raw)
         return (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
-            val path = item.optString("path").ifBlank { return@mapNotNull null }
+            val path = item.text("path") ?: return@mapNotNull null
             MediaStub(
                 key = path,
-                title = item.optString("name").ifBlank { "Untitled" },
-                coverUrl = absolute(item.optString("cover").takeIf { it.isNotBlank() })
+                title = item.text("name") ?: "Untitled",
+                coverUrl = absolute(item.text("cover"))
             )
         }
     }
+
+    /**
+     * A text field, treating JSON `null` as absent.
+     *
+     * Android's `optString` returns the literal string `"null"` for a JSON null, which is
+     * not blank: without this, a plugin that omits `artist` made the detail screen say
+     * "Art by null", and an absent cover became a URL ending in `/null`.
+     */
+    private fun JSONObject.text(key: String): String? =
+        if (!has(key) || isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
     private fun absolute(path: String?): String? {
         if (path.isNullOrBlank()) return null
