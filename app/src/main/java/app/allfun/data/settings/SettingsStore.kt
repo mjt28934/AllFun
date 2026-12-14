@@ -92,6 +92,20 @@ enum class NovelTheme(val label: String) {
     LIGHT("Light")
 }
 
+/**
+ * The page's typeface, named after the four stacks the WebView can reach.
+ *
+ * AllFun bundles no reader font, so these are the system stacks a phone reliably has: a
+ * book serif, a humanist sans, and a slab/high-legibility pair. [PUBLISHER] leaves the
+ * chapter's own choice alone, which is what an EPUB that ships its typography expects.
+ */
+enum class NovelFont(val label: String) {
+    SERIF("Serif"),
+    SANS("Sans"),
+    HUMANIST("Humanist"),
+    PUBLISHER("Publisher")
+}
+
 /** Seconds skipped by the player's rewind and forward buttons. */
 enum class SeekStep(val label: String, val seconds: Int) {
     FIVE("5 s", 5),
@@ -126,6 +140,7 @@ data class Settings(
     val novelFontSize: Int = 100,
     val novelLineSpacing: Float = 1.72f,
     val novelTheme: NovelTheme = NovelTheme.DARK,
+    val novelFont: NovelFont = NovelFont.SERIF,
     val novelPaged: Boolean = false,
     val dynamicColor: Boolean = false,
     val themeMode: ThemeMode = ThemeMode.DARK,
@@ -226,6 +241,7 @@ class SettingsStore(private val context: Context) {
         val novelFontSize = intPreferencesKey("novel_font_size")
         val novelLineSpacing = floatPreferencesKey("novel_line_spacing")
         val novelTheme = stringPreferencesKey("novel_theme")
+        val novelFont = stringPreferencesKey("novel_font")
         val novelPaged = booleanPreferencesKey("novel_paged")
         val dynamicColor = booleanPreferencesKey("dynamic_color")
         val themeMode = stringPreferencesKey("theme_mode")
@@ -282,6 +298,7 @@ class SettingsStore(private val context: Context) {
                 novelFontSize = prefs[Keys.novelFontSize] ?: 100,
                 novelLineSpacing = (prefs[Keys.novelLineSpacing] ?: 1.72f).coerceIn(1.2f, 2.4f),
                 novelTheme = prefs[Keys.novelTheme].toEnum(NovelTheme.DARK),
+                novelFont = prefs[Keys.novelFont].toEnum(NovelFont.SERIF),
                 novelPaged = prefs[Keys.novelPaged] ?: false,
                 dynamicColor = prefs[Keys.dynamicColor] ?: false,
                 themeMode = prefs[Keys.themeMode].toEnum(ThemeMode.DARK),
@@ -347,6 +364,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setNovelTheme(theme: NovelTheme) {
         context.dataStore.edit { it[Keys.novelTheme] = theme.name }
+    }
+
+    suspend fun setNovelFont(font: NovelFont) {
+        context.dataStore.edit { it[Keys.novelFont] = font.name }
     }
 
     suspend fun setNovelPaged(enabled: Boolean) {
@@ -618,6 +639,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.novelFontSize] = settings.novelFontSize.coerceIn(70, 180)
             prefs[Keys.novelLineSpacing] = settings.novelLineSpacing.coerceIn(1.2f, 2.4f)
             prefs[Keys.novelTheme] = settings.novelTheme.name
+            prefs[Keys.novelFont] = settings.novelFont.name
             prefs[Keys.novelPaged] = settings.novelPaged
             prefs[Keys.dynamicColor] = settings.dynamicColor
             prefs[Keys.themeMode] = settings.themeMode.name

@@ -10,6 +10,7 @@ import app.allfun.data.source.SourceIds
 import app.allfun.data.net.UserError
 import app.allfun.data.net.toUserError
 import app.allfun.data.reading.TextAnchor
+import app.allfun.data.settings.NovelFont
 import app.allfun.data.settings.NovelTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -38,6 +39,7 @@ class NovelReaderViewModel(
         val fontSize: Int = 100,
         val lineSpacing: Float = 1.72f,
         val theme: NovelTheme = NovelTheme.DARK,
+        val font: NovelFont = NovelFont.SERIF,
         val paged: Boolean = false,
         val marks: List<ReadingMarkEntity> = emptyList(),
         /** Scroll position within the chapter, 0..1, for the reader's progress bar. */
@@ -73,6 +75,7 @@ class NovelReaderViewModel(
                         fontSize = settings.novelFontSize,
                         lineSpacing = settings.novelLineSpacing,
                         theme = settings.novelTheme,
+                        font = settings.novelFont,
                         paged = settings.novelPaged
                     )
                 }

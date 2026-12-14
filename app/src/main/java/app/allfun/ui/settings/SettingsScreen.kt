@@ -89,6 +89,7 @@ import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
+import app.allfun.data.settings.NovelFont
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
@@ -491,7 +492,11 @@ private fun SettingsPageContent(
     var storageAction by rememberSaveable { mutableStateOf<String?>(null) }
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(bottom = 32.dp)
+        // The floating dock is drawn over the page, not laid out under it, so the last row
+        // of a sub-page needs the dock's height as padding. Without it the final control —
+        // the reader's typeface chips, for one — sat behind the nav bar and could not be
+        // scrolled to.
+        contentPadding = PaddingValues(bottom = 32.dp + LocalDockInset.current)
     ) {
         item {
             SettingsPageHeader(
@@ -784,6 +789,13 @@ private fun SettingsPageContent(
                             selected = settings.novelTheme,
                             label = { it.label },
                             onSelect = vm::setNovelTheme
+                        )
+                        SettingLabel("Typeface")
+                        ChoiceChips(
+                            options = NovelFont.entries.toList(),
+                            selected = settings.novelFont,
+                            label = { it.label },
+                            onSelect = vm::setNovelFont
                         )
                     }
                 }

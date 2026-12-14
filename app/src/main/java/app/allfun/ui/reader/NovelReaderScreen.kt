@@ -33,12 +33,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +62,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -77,6 +82,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -86,6 +92,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.allfun.data.AppContainer
 import app.allfun.data.net.UserError
+import app.allfun.data.settings.NovelFont
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.Settings
 import app.allfun.data.db.ReadingMarkEntity
@@ -154,6 +161,7 @@ fun NovelReaderScreen(
     val fontSize = rememberUpdatedState(effectiveFontSize)
     val lineSpacing = rememberUpdatedState(effectiveLineSpacing)
     val theme = rememberUpdatedState(state.theme)
+    val font = rememberUpdatedState(state.font)
     val paged = rememberUpdatedState(state.paged)
     var chrome by rememberSaveable { mutableStateOf(true) }
     var showChapters by rememberSaveable { mutableStateOf(false) }
@@ -162,6 +170,15 @@ fun NovelReaderScreen(
     var showAddMark by rememberSaveable { mutableStateOf(false) }
     var markNote by rememberSaveable { mutableStateOf("") }
     var selectedQuote by rememberSaveable { mutableStateOf("") }
+    // Chapter search. The hits themselves live in the page, which is the only place that
+    // knows where a match sits; the app keeps the count so the field can show "3 of 27".
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchHits by remember { mutableIntStateOf(0) }
+    var searchAt by remember { mutableIntStateOf(0) }
+    // Height of the search bar in device pixels, so the page can pad itself clear of it.
+    var searchInsetPx by remember { mutableFloatStateOf(0f) }
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
@@ -292,7 +309,13 @@ fun NovelReaderScreen(
                         ): Boolean {
                             val localBook = view.tag?.toString()?.startsWith("file:") == true
                             val scheme = request.url.scheme?.lowercase()
-                            if (!localBook) return false
+                            if (!localBook) {
+                                // A chapter is a scroll position, not a place to navigate
+                                // to. A link followed here replaced the chapter the reader
+                                // was in, taking their place with it; footnote and source
+                                // links are handled in the page and handed to the app.
+                                return true
+                            }
                             // A local book may only navigate inside its own document.
                             // Everything else (web, intent:, file:, content:) is blocked.
                             return request.url.host != "allfun.local" || scheme != "https"
@@ -309,13 +332,24 @@ fun NovelReaderScreen(
                                 fontSize = fontSize.value,
                                 lineSpacing = lineSpacing.value,
                                 theme = theme.value,
+                                font = font.value,
                                 paged = paged.value,
                                 restore = vm.consumeRestore(),
                                 restoreQuote = vm.consumeRestoreQuote(),
                                 chapterId = chapterId,
-                                topInsetPx = topInsetPxRef.value,
+                                topInsetPx = maxOf(topInsetPxRef.value, searchInsetPx),
                                 bottomInsetPx = bottomInsetPxRef.value + endInsetPxRef.value
                             )
+                            // The toolkit is installed with the theme, so this runs after
+                            // it: a search the reader had open across a chapter change
+                            // picks up where it was instead of going blank.
+                            if (searchQuery.isNotBlank() && showSearch) {
+                                view.evaluateJavascript(
+                                    "window.allfunFind && window.allfunFind(" +
+                                        org.json.JSONObject.quote(searchQuery) + ");",
+                                    null
+                                )
+                            }
                         }
                     }
                     addJavascriptInterface(
@@ -333,7 +367,16 @@ fun NovelReaderScreen(
                             pageHandler = { page, total, chapterId ->
                                 vm.onPage(page, total, chapterId)
                             },
-                            endHandler = { chapterId -> vm.onReachedEnd(chapterId) }
+                            endHandler = { chapterId -> vm.onReachedEnd(chapterId) },
+                            findHandler = { total, at ->
+                                // The bridge is called off the main thread; the count is
+                                // Compose state and must be written on it.
+                                scope.launch {
+                                    searchHits = total
+                                    searchAt = at
+                                }
+                            },
+                            linkHandler = { url -> openOutsideLink(context, url) }
                         ),
                         "AllFun"
                     )
@@ -391,8 +434,10 @@ fun NovelReaderScreen(
             effectiveFontSize,
             effectiveLineSpacing,
             state.theme,
+            state.font,
             state.paged,
             topInsetPx,
+            searchInsetPx,
             bottomInsetPx,
             endInsetPx
         ) {
@@ -402,16 +447,32 @@ fun NovelReaderScreen(
                     effectiveFontSize,
                     effectiveLineSpacing,
                     state.theme,
+                    state.font,
                     state.paged,
                     state.fraction,
                     chapterId = state.chapter?.id.orEmpty(),
-                    topInsetPx = topInsetPx,
+                    // A search bar taller than the hidden top bar still has to be cleared
+                    // by the page, or it covers the paragraph the reader is looking at.
+                    topInsetPx = maxOf(topInsetPx, searchInsetPx),
                     // The end-of-chapter card covers the bottom of the page, so the page is
                     // padded by its height: the last paragraph can then be scrolled clear of
                     // the card instead of ending underneath it.
                     bottomInsetPx = bottomInsetPx + endInsetPx
                 )
             }
+        }
+
+        // Typing is debounced: walking a chapter's text on every keystroke also re-scrolls
+        // the page, so the results would chase the reader's finger.
+        LaunchedEffect(showSearch, searchQuery, state.chapter?.id, state.loading) {
+            if (!showSearch || state.loading) return@LaunchedEffect
+            val view = webView ?: return@LaunchedEffect
+            kotlinx.coroutines.delay(200)
+            view.evaluateJavascript(
+                "window.allfunFind && window.allfunFind(" +
+                    org.json.JSONObject.quote(searchQuery) + ");",
+                null
+            )
         }
 
         // The card takes the bottom edge of the page, and the padding above pushes the end of
@@ -496,6 +557,44 @@ fun NovelReaderScreen(
             )
         }
 
+        // Search sits where the top bar was: the bars step aside while it is open, so a
+        // match is never found underneath a toolbar.
+        if (showSearch) {
+            NovelSearchBar(
+                query = searchQuery,
+                hits = searchHits,
+                at = searchAt,
+                chrome = novelChrome(state.theme),
+                onQueryChange = { searchQuery = it },
+                onPrevious = {
+                    webView?.evaluateJavascript(
+                        "window.allfunFindStep && window.allfunFindStep(-1);",
+                        null
+                    )
+                },
+                onNext = {
+                    webView?.evaluateJavascript(
+                        "window.allfunFindStep && window.allfunFindStep(1);",
+                        null
+                    )
+                },
+                onClose = {
+                    showSearch = false
+                    searchQuery = ""
+                    searchHits = 0
+                    searchAt = 0
+                    searchInsetPx = 0f
+                    webView?.evaluateJavascript(
+                        "window.allfunClearFind && window.allfunClearFind();",
+                        null
+                    )
+                    focusRequester.requestFocus()
+                },
+                onSize = { searchInsetPx = it },
+                modifier = Modifier.align(Alignment.TopCenter)
+            )
+        }
+
         AnimatedVisibility(
             // The end-of-chapter card carries its own Previous/Next and chapter position, and
             // it sits at the bottom edge. Showing the reader's footer too would draw one over
@@ -512,6 +611,17 @@ fun NovelReaderScreen(
             Surface(color = chromeColors.bg, contentColor = chromeColors.text) {
                 Column(Modifier.fillMaxWidth()) {
                     HorizontalDivider(thickness = 1.dp, color = chromeColors.hairline)
+                    // Reading tools live in the footer rather than the top bar: five icons
+                    // beside the title left the title a third of the screen on a phone.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NovelToolButton("Search chapter", chromeColors) { showSearch = true }
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -611,10 +721,12 @@ fun NovelReaderScreen(
     if (showSettings) {
         NovelReaderSettingsSheet(
             theme = state.theme,
+            font = state.font,
             fontSize = effectiveFontSize,
             lineSpacing = effectiveLineSpacing,
             paged = state.paged,
             onSetTheme = { value -> scope.launch { container.settings.setNovelTheme(value) } },
+            onSetFont = { value -> scope.launch { container.settings.setNovelFont(value) } },
             onPreviewFontSize = { value -> previewFontSize = value },
             onCommitFontSize = { value ->
                 previewFontSize = null
@@ -801,10 +913,12 @@ private fun NovelTopBar(
 @Composable
 private fun NovelReaderSettingsSheet(
     theme: NovelTheme,
+    font: NovelFont,
     fontSize: Int,
     lineSpacing: Float,
     paged: Boolean,
     onSetTheme: (NovelTheme) -> Unit,
+    onSetFont: (NovelFont) -> Unit,
     onPreviewFontSize: (Int) -> Unit,
     onCommitFontSize: (Int) -> Unit,
     onPreviewLineSpacing: (Float) -> Unit,
@@ -837,6 +951,20 @@ private fun NovelReaderSettingsSheet(
                     label = option.label,
                     selected = theme == option,
                     onClick = { onSetTheme(option) }
+                )
+            }
+        }
+        Overline("Typeface")
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(top = 8.dp, bottom = 20.dp)
+        ) {
+            NovelFont.entries.forEach { option ->
+                AllFunChip(
+                    label = option.label,
+                    selected = font == option,
+                    onClick = { onSetFont(option) }
                 )
             }
         }
@@ -1075,13 +1203,129 @@ private fun NovelReaderButton(
     }
 }
 
+/**
+ * The chapter search field.
+ *
+ * It reports what the page found rather than keeping its own list: matches are ranges over
+ * the document's text, which only the document can measure, and the current match may be
+ * thousands of characters away.
+ */
+@Composable
+private fun NovelSearchBar(
+    query: String,
+    hits: Int,
+    at: Int,
+    chrome: NovelChrome,
+    onQueryChange: (String) -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit,
+    onSize: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { if (it.height > 0) onSize(it.height.toFloat()) }
+            .background(chrome.bg)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "Search this chapter",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = chrome.secondary
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = chrome.text),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(chrome.accent),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                        ),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                            onSearch = { onNext() }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                    )
+                }
+                if (query.length >= 2) {
+                    Text(
+                        text = if (hits == 0) "None" else "$at / $hits",
+                        style = AllFunType.mono,
+                        color = chrome.secondary,
+                        modifier = Modifier.padding(horizontal = 10.dp)
+                    )
+                }
+                IconButton(onClick = onPrevious, enabled = hits > 0, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        Icons.Outlined.KeyboardArrowUp,
+                        contentDescription = "Previous match",
+                        tint = if (hits > 0) chrome.text else chrome.secondary
+                    )
+                }
+                IconButton(onClick = onNext, enabled = hits > 0, modifier = Modifier.size(40.dp)) {
+                    Icon(
+                        Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = "Next match",
+                        tint = if (hits > 0) chrome.text else chrome.secondary
+                    )
+                }
+                IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Close search", tint = chrome.text)
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = chrome.hairline)
+        }
+    }
+}
+
+/** A compact reading tool for the footer, smaller than the chapter buttons. */
+@Composable
+private fun NovelToolButton(text: String, chrome: NovelChrome, onClick: () -> Unit) {
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .height(32.dp)
+            .clip(shape)
+            .border(1.dp, chrome.hairline, shape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = chrome.text,
+            maxLines = 1
+        )
+    }
+}
+
 private class ScrollBridge(
     private val scrollHandler: (Float) -> Unit,
     private val tapHandler: () -> Unit,
     private val scrollingHandler: () -> Unit,
     private val selectionHandler: (String) -> Unit,
     private val pageHandler: (Int, Int, String) -> Unit,
-    private val endHandler: (String) -> Unit
+    private val endHandler: (String) -> Unit,
+    private val findHandler: (Int, Int) -> Unit,
+    private val linkHandler: (String) -> Unit
 ) {
     @JavascriptInterface
     fun onScroll(fraction: String) {
@@ -1116,6 +1360,18 @@ private class ScrollBridge(
      */
     @JavascriptInterface
     fun onChapterEnd(chapterId: String) = endHandler(chapterId)
+
+    /** Result of the in-page search: how many matches, and which one is in view. */
+    @JavascriptInterface
+    fun onFind(total: String, index: String) =
+        findHandler(total.toIntOrNull() ?: 0, index.toIntOrNull() ?: 0)
+
+    /**
+     * A link inside the chapter. It is handed to the app rather than followed in the
+     * WebView: following it replaced the chapter the reader was in.
+     */
+    @JavascriptInterface
+    fun onLink(url: String) = linkHandler(url)
 }
 
 private data class ReaderPalette(
@@ -1138,6 +1394,20 @@ private fun loadingDocument(palette: ReaderPalette): String = """
     </style></head>
     <body>Loading chapter…</body></html>
 """.trimIndent()
+
+/**
+ * The CSS font stack for the reader's typeface choice, or null to leave the page's own.
+ *
+ * These are the families a phone actually resolves; a web font would need an asset base
+ * URL this reader does not use, and `loadDataWithBaseURL(null, ...)` cannot fetch one.
+ */
+internal fun fontStack(font: NovelFont): String? = when (font) {
+    NovelFont.SERIF -> "Georgia,\"Noto Serif\",\"Source Serif Pro\",\"Times New Roman\",serif"
+    NovelFont.SANS -> "\"Roboto\",\"Helvetica Neue\",Arial,sans-serif"
+    NovelFont.HUMANIST -> "\"Noto Sans\",\"Segoe UI\",\"PT Sans\",Verdana,sans-serif"
+    // The chapter's own choice, including an EPUB's embedded fonts.
+    NovelFont.PUBLISHER -> null
+}
 
 private fun paletteFor(theme: NovelTheme): ReaderPalette = when (theme) {
     NovelTheme.DARK -> ReaderPalette(
@@ -1168,6 +1438,7 @@ private fun injectReaderTheme(
     fontSize: Int,
     lineSpacing: Float,
     theme: NovelTheme,
+    font: NovelFont,
     paged: Boolean,
     restore: Float,
     restoreQuote: String? = null,
@@ -1197,8 +1468,10 @@ private fun injectReaderTheme(
                 "body{height:auto;column-count:auto;column-width:auto;column-gap:normal;}"
         } +
         "body{box-sizing:border-box !important;" +
-        // A book face, not the WebView's sans default.
-        "font-family:Georgia,\"Noto Serif\",\"Source Serif Pro\",\"Times New Roman\",serif !important;" +
+        // A book face, not the WebView's sans default. The stack is chosen by the reader's
+        // font setting; Publisher asks for none at all, so an EPUB that ships its own
+        // typography keeps it.
+        (fontStack(font)?.let { "font-family:$it !important;" } ?: "") +
         "font-size:${fontSize}% !important;line-height:${lineSpacing} !important;" +
         "font-kerning:normal !important;font-variant-ligatures:common-ligatures !important;" +
         "text-rendering:optimizeLegibility !important;" +
@@ -1229,7 +1502,8 @@ private fun injectReaderTheme(
         "blockquote{border-left:3px solid ${palette.link} !important;margin:1.2em 0 !important;" +
         "padding-left:14px !important;color:${palette.quote} !important;font-style:italic !important;}" +
         "hr{border:0 !important;height:1px !important;width:38% !important;margin:2em auto !important;" +
-        "background:${palette.quote} !important;opacity:.35 !important;}"
+        "background:${palette.quote} !important;opacity:.35 !important;}" +
+        NovelFindScript.highlightCss()
 
     val quoteLiteral = org.json.JSONObject.quote(restoreQuote.orEmpty())
     // Escaped rather than interpolated raw: a chapter id is an app-generated key, but the
@@ -1449,4 +1723,26 @@ private fun injectReaderTheme(
         })();
     """.trimIndent()
     view.evaluateJavascript(js, null)
+    // Search, the read-aloud highlight and link handling all live in the page. Installed
+    // on every theme pass because that is also the first thing that runs once a chapter
+    // document has loaded; the script itself is a no-op on the second call.
+    view.evaluateJavascript(NovelFindScript.install(), null)
+}
+
+/**
+ * Opens a chapter's web link outside the reader.
+ *
+ * Only http(s) is accepted. The markup comes from an extension or an imported book, and
+ * an `intent:`, `file:` or `content:` URL must not become a navigation the reader did
+ * not ask for.
+ */
+private fun openOutsideLink(context: android.content.Context, url: String) {
+    val uri = android.net.Uri.parse(url)
+    if (uri.scheme?.lowercase() !in setOf("http", "https")) return
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
 }

@@ -16,6 +16,7 @@ import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
+import app.allfun.data.settings.NovelFont
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.ReaderMode
@@ -132,6 +133,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setLineSpacing(value: Float) = launchSettings { setNovelLineSpacing(value) }
 
     fun setNovelTheme(theme: NovelTheme) = launchSettings { setNovelTheme(theme) }
+
+    fun setNovelFont(font: NovelFont) = launchSettings { setNovelFont(font) }
 
     fun setMangaFit(fit: MangaFit) = launchSettings { setMangaFit(fit) }
 

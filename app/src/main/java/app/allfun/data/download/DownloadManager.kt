@@ -861,7 +861,15 @@ class DownloadManager(
             // The row only stores the sentence the user reads, so the cause is logged here.
             // Without it a failed chapter is indistinguishable from any other io failure.
             Log.w(TAG, "download failed for ${row.unitTitle}", error)
-            fail(row, token, error.userMessage("this download"))
+            if (DownloadRetry.shouldParkForNetwork(network.isOnline(), error)) {
+                // The connection went away mid-run. Failing here spends the retries and
+                // reports a network fault the user cannot act on; parking keeps the row,
+                // its progress and the pages already written, and the connectivity
+                // callback queues it again the moment there is a network to use.
+                parkForNetwork(row, token)
+            } else {
+                fail(row, token, error.userMessage("this download"))
+            }
         }
     }
 
@@ -903,6 +911,29 @@ class DownloadManager(
         val now = settings.current()
         storage.base(now.downloadTreeUri, now.downloadTreeLabel)
     }.getOrNull()?.takeUnless { it is DownloadBase.Unavailable }
+
+    /**
+     * Parks a row whose connection disappeared mid-run.
+     *
+     * It keeps its progress, byte count and path, and gets the same note the offline
+     * `pump()` writes, so one `requeueWifiRows()` puts both back in the queue when the
+     * network returns. Anything already written is reused by the resumed run.
+     */
+    private suspend fun parkForNetwork(row: DownloadEntity, token: Long) {
+        writeIfCurrent(row.key, token) {
+            dao.update(
+                key = row.key,
+                status = DownloadStatus.WAITING,
+                progress = row.progress,
+                bytes = row.downloadedBytes,
+                total = row.totalBytes,
+                path = row.path,
+                error = null,
+                note = "Waiting for network",
+                completedAt = null
+            )
+        }
+    }
 
     private suspend fun fail(row: DownloadEntity, token: Long, message: String) {
         writeIfCurrent(row.key, token) {

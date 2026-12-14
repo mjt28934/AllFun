@@ -21,6 +21,7 @@ import app.allfun.data.settings.LibraryGrid
 import app.allfun.data.settings.LibrarySort
 import app.allfun.data.settings.LibraryView
 import app.allfun.data.settings.MangaFit
+import app.allfun.data.settings.NovelFont
 import app.allfun.data.settings.NovelTheme
 import app.allfun.data.settings.PlaybackSpeed
 import app.allfun.data.settings.PreferredSources
@@ -63,6 +64,9 @@ data class BackupSettings(
     val novelFontSize: Int = 100,
     val novelLineSpacing: Float = 1.72f,
     val novelTheme: String = NovelTheme.DARK.name,
+    // Absent from backups written before the reader offered a typeface, so restoring one
+    // keeps the reader's current choice instead of forcing serif.
+    val novelFont: String? = null,
     val novelPaged: Boolean = false,
     // Matches Settings.dynamicColor, which is off by default. A backup written before this
     // field existed must not silently switch dynamic colour on when it is restored.
@@ -358,6 +362,7 @@ class BackupManager(
         novelFontSize = novelFontSize,
         novelLineSpacing = novelLineSpacing,
         novelTheme = novelTheme.name,
+        novelFont = novelFont.name,
         novelPaged = novelPaged,
         dynamicColor = dynamicColor,
         themeMode = themeMode.name,
@@ -417,6 +422,7 @@ class BackupManager(
             novelFontSize = novelFontSize.coerceIn(70, 180),
             novelLineSpacing = novelLineSpacing.coerceIn(1.2f, 2.4f),
             novelTheme = novelTheme.enumOr(NovelTheme.entries, current.novelTheme),
+            novelFont = novelFont?.enumOr(NovelFont.entries, current.novelFont) ?: current.novelFont,
             novelPaged = novelPaged,
             dynamicColor = dynamicColor,
             themeMode = themeMode.enumOr(ThemeMode.entries, current.themeMode),

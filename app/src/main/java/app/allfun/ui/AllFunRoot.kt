@@ -542,7 +542,17 @@ fun AllFunRoot(container: AppContainer) {
                     DownloadsScreen(
                         container = container,
                         onBack = { nav.popBackStack() },
-                        onOpenMedia = { nav.navigate(Routes.detail(it)) }
+                        onOpenMedia = { nav.navigate(Routes.detail(it)) },
+                        onOpenUnit = { mediaId, unitId, kind ->
+                            // A saved chapter opens in the reader that reads it from disk;
+                            // a saved film in the player. Downloads is the only screen that
+                            // knows a file exists but not how to present it.
+                            when (kind) {
+                                MediaKind.NOVEL -> nav.navigate(Routes.novel(mediaId, unitId))
+                                MediaKind.MANGA -> nav.navigate(Routes.manga(mediaId, unitId))
+                                else -> nav.navigate(Routes.player(mediaId, unitId))
+                            }
+                        }
                     )
                 }
 

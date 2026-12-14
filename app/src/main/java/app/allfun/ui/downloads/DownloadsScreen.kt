@@ -60,6 +60,7 @@ import app.allfun.data.AppContainer
 import app.allfun.data.db.DownloadEntity
 import app.allfun.data.db.DownloadStatus
 import app.allfun.data.download.QueueOrder
+import app.allfun.data.model.MediaKind
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunSheet
@@ -96,7 +97,13 @@ import java.util.Date
 fun DownloadsScreen(
     container: AppContainer,
     onBack: () -> Unit,
-    onOpenMedia: (String) -> Unit
+    onOpenMedia: (String) -> Unit,
+    /**
+     * Opens one saved chapter in the reader, or a saved film in the player. The queue can
+     * show what is on disk but only these screens know how to read it; without this the
+     * Saved tab was a list of files the app could not open.
+     */
+    onOpenUnit: (mediaId: String, unitId: String, kind: MediaKind) -> Unit
 ) {
     val vm = rememberViewModel { DownloadsViewModel(container) }
     val state by vm.state.collectAsStateWithLifecycle()
@@ -159,6 +166,11 @@ fun DownloadsScreen(
                     if (state.rows.isEmpty()) {
                         add("Nothing queued")
                     } else {
+                        // What is left matters more than what is stored while the queue is
+                        // moving; both are shown so the number is never ambiguous.
+                        if (state.activeCount > 0 && state.remainingBytes > 0) {
+                            add("${formatBytes(state.remainingBytes)} left")
+                        }
                         add("${formatBytes(state.completedBytes)} stored")
                     }
                 }.joinToString(" · "),
@@ -306,7 +318,10 @@ fun DownloadsScreen(
                         onResume = vm::resume,
                         onRetry = vm::retry,
                         onCancel = { pendingCancel = it },
-                        onRemove = { pendingRemove = it }
+                        onRemove = { pendingRemove = it },
+                        onOpenUnit = { row ->
+                            onOpenUnit(row.mediaId, row.unitId, row.kind)
+                        }
                     )
                 }
             }
@@ -420,7 +435,8 @@ private fun DownloadQueue(
     onResume: (String) -> Unit,
     onRetry: (String) -> Unit,
     onCancel: (DownloadEntity) -> Unit,
-    onRemove: (DownloadEntity) -> Unit
+    onRemove: (DownloadEntity) -> Unit,
+    onOpenUnit: (DownloadEntity) -> Unit
 ) {
     val listState = rememberLazyListState()
 
@@ -492,7 +508,8 @@ private fun DownloadQueue(
                             onResume = { onResume(entry.row.key) },
                             onRetry = { onRetry(entry.row.key) },
                             onCancel = { onCancel(entry.row) },
-                            onRemove = { onRemove(entry.row) }
+                            onRemove = { onRemove(entry.row) },
+                            onOpen = { onOpenUnit(entry.row) }
                         )
                     }
                 } else {
@@ -507,7 +524,8 @@ private fun DownloadQueue(
                         onResume = { onResume(entry.row.key) },
                         onRetry = { onRetry(entry.row.key) },
                         onCancel = { onCancel(entry.row) },
-                        onRemove = { onRemove(entry.row) }
+                        onRemove = { onRemove(entry.row) },
+                        onOpen = { onOpenUnit(entry.row) }
                     )
                 }
             }
@@ -792,7 +810,8 @@ private fun DownloadRow(
     onResume: () -> Unit,
     onRetry: () -> Unit,
     onCancel: () -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onOpen: () -> Unit
 ) {
     var menu by remember { mutableStateOf(false) }
     val completed = row.status == DownloadStatus.COMPLETED
@@ -804,6 +823,16 @@ private fun DownloadRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (isDragging) AllFun.colors.surface2 else Color.Transparent)
+            // Tapping a saved row opens it, which is what a list of saved things is for.
+            // The menu stays for the destructive actions.
+            .then(
+                if (completed) {
+                    Modifier.clickable(
+                        role = androidx.compose.ui.semantics.Role.Button,
+                        onClick = onOpen
+                    )
+                } else Modifier
+            )
             .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -875,6 +904,22 @@ private fun DownloadRow(
             }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (completed) {
+                    // A saved unit is the one thing in this screen the user can consume,
+                    // and the row used to offer only deleting it.
+                    DropdownMenuItem(
+                        text = { Text("Open") },
+                        onClick = {
+                            onOpen()
+                            menu = false
+                        }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Open title") },
+                        onClick = {
+                            onShow()
+                            menu = false
+                        }
+                    )
                     DropdownMenuItem(
                         text = { Text("Delete downloaded", color = AllFun.colors.danger) },
                         onClick = {

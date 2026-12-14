@@ -101,4 +101,32 @@ class DownloadRetryTest {
         // Four attempts: the first one plus three retries.
         assertEquals(3, DownloadRetry.MAX_RETRIES)
     }
+
+    /**
+     * A run that loses its connection is parked, not failed.
+     *
+     * Failing it spent the retry budget on requests that could not leave the phone and
+     * reported a connection fault the user could not act on, while the pages already
+     * written were still good. Parking keeps the row and its progress for the moment the
+     * network returns.
+     */
+    @Test
+    fun `a failure while offline waits for the network`() {
+        assertTrue(DownloadRetry.shouldParkForNetwork(false, IOException("unexpected end of stream")))
+        assertTrue(DownloadRetry.shouldParkForNetwork(false, java.net.UnknownHostException("no dns")))
+    }
+
+    @Test
+    fun `a failure while connected still fails the row`() {
+        // The connection is there, so the provider is the problem: parking would hide it
+        // behind "waiting for network" that never ends.
+        assertFalse(DownloadRetry.shouldParkForNetwork(true, IOException("unexpected end of stream")))
+        assertFalse(DownloadRetry.shouldParkForNetwork(true, HttpStatusException(503, "busy")))
+    }
+
+    @Test
+    fun `an out of memory error is not parked`() {
+        // No network will ever fix it, and a park would retry the allocation forever.
+        assertFalse(DownloadRetry.shouldParkForNetwork(false, OutOfMemoryError("heap")))
+    }
 }

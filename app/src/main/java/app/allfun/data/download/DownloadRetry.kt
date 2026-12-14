@@ -73,4 +73,18 @@ internal object DownloadRetry {
         is HttpStatusException -> !isPermanent(error.code)
         else -> true
     }
+
+    /**
+     * Whether a failed run should wait for the connection instead of failing the row.
+     *
+     * Losing signal mid-chapter used to spend three retries and half a minute of backoff
+     * on requests that could not leave the phone, then mark the row FAILED with a
+     * connection message the user could do nothing about. The bytes already written are
+     * still good, so the honest state is "waiting for network": the queue parks it, the
+     * connectivity callback wakes it, and the next run reuses every page it saved.
+     *
+     * An [Error] is not parked: out of memory will not fix itself when the Wi-Fi returns.
+     */
+    fun shouldParkForNetwork(online: Boolean, error: Throwable): Boolean =
+        !online && error !is Error
 }

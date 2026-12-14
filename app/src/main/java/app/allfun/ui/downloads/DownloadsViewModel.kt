@@ -104,6 +104,21 @@ data class DownloadsUiState(
         completed.sumOf { it.totalBytes.takeIf { size -> size > 0 } ?: it.downloadedBytes }
     }
 
+    /**
+     * Bytes still to fetch for the rows in flight, from what each provider reported.
+     *
+     * Only rows that know their own size contribute: a provider that sends no
+     * `Content-Length` reports [DownloadEntity.totalBytes] as zero, and counting those as
+     * "nothing left" would claim the queue is nearly finished. The value is therefore a
+     * floor, which is why the title says "left" only when something is in flight.
+     */
+    val remainingBytes: Long by lazy {
+        active.sumOf { row ->
+            val total = row.totalBytes.takeIf { it > 0 } ?: return@sumOf 0L
+            (total - row.downloadedBytes).coerceAtLeast(0L)
+        }
+    }
+
     /** The number shown in the queue title. */
     val activeCount: Int get() = rows.count { it.status.isActive }
 
