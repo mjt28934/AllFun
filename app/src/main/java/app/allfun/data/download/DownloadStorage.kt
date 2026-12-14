@@ -634,6 +634,35 @@ class DownloadStorage(private val context: Context) {
         }
     }
 
+    /**
+     * Whether the folder holding [uri] answers at all.
+     *
+     * [hasContent] asks the file itself, and `DocumentsContractApi19` answers "nothing" for
+     * both a document that is gone and a volume that is not mounted: it turns every provider
+     * error into a default value. Querying the tree root is the call that still throws when
+     * the card is out, so the startup check can tell "the user deleted the file" from "the
+     * folder is not there right now".
+     */
+    internal fun folderAnswers(uri: Uri): Boolean = treeRoot(uri)?.let(::answers) == true
+
+    /**
+     * Whether the provider behind [uri] answered a query.
+     *
+     * Same shape as [queryChildren]: a provider that refuses to hand back a cursor is
+     * exactly the case being tested for, and the cursor is closed on every path.
+     */
+    internal fun answers(uri: Uri): Boolean {
+        val cursor = runCatching {
+            resolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)
+        }.getOrNull() ?: return false
+        return try {
+            cursor.moveToFirst()
+            true
+        } finally {
+            cursor.close()
+        }
+    }
+
     /** Deletes a file, or a directory with everything under it. */
     fun delete(uri: Uri?) {
         if (uri == null) return
@@ -716,18 +745,30 @@ class DownloadStorage(private val context: Context) {
                 ?: return false
             file == root || file.path.startsWith(root.path + File.separator)
         }
+        "content" -> treeRoot(uri) != null
+        else -> false
+    }
+
+    /**
+     * The persisted tree that contains [uri], or null when this app holds no grant for it.
+     *
+     * [owns] only needs the yes/no; the startup check also needs the tree itself, because
+     * asking a *file* whether it is there answers "no" both for a deleted file and for a
+     * card that is not mounted. Asking the folder tells those apart.
+     */
+    internal fun treeRoot(uri: Uri): Uri? = when (uri.scheme) {
         "content" -> {
             val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
-                ?: return false
-            resolver.persistedUriPermissions.any { permission ->
+                ?: return null
+            resolver.persistedUriPermissions.firstOrNull { permission ->
                 val tree = permission.uri
-                if (!DocumentsContract.isTreeUri(tree)) return@any false
+                if (!DocumentsContract.isTreeUri(tree)) return@firstOrNull false
                 val treeId = runCatching { DocumentsContract.getTreeDocumentId(tree) }
-                    .getOrNull() ?: return@any false
+                    .getOrNull() ?: return@firstOrNull false
                 ownsDocumentId(treeId, id)
-            }
+            }?.uri
         }
-        else -> false
+        else -> null
     }
 
     /** The path of [file] relative to app storage, for moving old downloads into a tree. */

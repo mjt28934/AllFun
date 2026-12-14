@@ -258,16 +258,31 @@ class DownloadManager(
      * The update is conditional on the row still being COMPLETED: this pass runs after the
      * queue starts, and a row re-downloaded in the meantime must not be failed by a stale
      * check.
+     *
+     * "Gone" is only claimed when the folder could actually be asked. A picked folder on a
+     * card that is out answers nothing, and treating that as a missing file failed every
+     * saved chapter on it and dropped the paths, so reinserting the card restored nothing.
      */
     private suspend fun verifyCompleted(rows: List<DownloadEntity>) {
+        var unseen = 0
         for (row in rows) {
             if (row.status != DownloadStatus.COMPLETED) continue
             val path = storage.parse(row.path)
             if (storage.hasContent(path)) continue
+            val shared = path?.scheme == "content"
+            val verdict = DownloadVerify.absent(
+                scheme = path?.scheme,
+                grantHeld = shared && storage.owns(path),
+                folderAnswered = !shared || storage.folderAnswers(path)
+            )
+            if (verdict == CompletedVerdict.Keep) {
+                unseen++
+                continue
+            }
             // A revoked folder grant is not a lost file: keep the URI so the download
             // starts working again if the same folder is re-granted, and tell the user
             // what to do instead of making them re-download.
-            val grantMissing = path?.scheme == "content" && !storage.owns(path)
+            val grantMissing = verdict == CompletedVerdict.GrantMissing
             dao.markCompletedMissing(
                 key = row.key,
                 status = if (grantMissing) DownloadStatus.COMPLETED else DownloadStatus.FAILED,
@@ -277,6 +292,9 @@ class DownloadManager(
                 note = if (grantMissing) "Choose the downloads folder again" else null
             )
         }
+        // One line per launch while a folder stays unreachable, so a report of "my downloads
+        // vanished" has an explanation in logcat instead of a silent pass.
+        if (unseen > 0) Log.w(TAG, "$unseen completed rows left alone: their folder did not answer")
     }
 
     /** Rows for one title, so a detail screen can show real per-chapter state. */

@@ -84,17 +84,50 @@ class SourceHub(
      * one incompatible extension cannot stop startup.
      */
     suspend fun reconcileInstalledExtensions() {
-        val registered = sourceDao.all().mapNotNull { entity ->
-            runCatching {
-                Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject.str("apk")
-            }.getOrNull()
-        }.toSet()
-        extensions.installed()
-            .filter { it.apk.name !in registered }
-            .forEach { info ->
-                runCatching { registerExtension(info, repoUrl = null, version = info.versionName) }
+        val rows = sourceDao.all()
+        val byApk = rows.mapNotNull { entity ->
+            configApk(entity)?.let { apk -> apk to entity }
+        }.groupBy({ it.first }, { it.second })
+        extensions.installed().forEach { info ->
+            val existing = byApk[info.apk.name].orEmpty()
+            when {
+                existing.isEmpty() -> runCatching {
+                    registerExtension(info, repoUrl = null, version = info.versionName)
+                }
+
+                // Extensions installed before 0.21.5 registered every source of a
+                // multi-language extension under one repeated name. Only the name is
+                // rewritten here: the rows keep the repository, version and enabled
+                // state the user already has.
+                existing.map { it.name }.distinct().size == existing.size -> Unit
+
+                else -> runCatching { renameAmbiguousSources(info, existing) }
             }
+        }
     }
+
+    /**
+     * Rewrites the display name of each source an already-registered extension exposes.
+     * Used once to repair rows that were all stored under the same repeated name; the
+     * names it writes are unique, so the next launch finds nothing left to repair.
+     */
+    private suspend fun renameAmbiguousSources(
+        info: ExtensionManager.ExtensionInfo,
+        existing: List<SourceEntity>
+    ) {
+        val loaded = extensions.load(info)
+        val catalogues = loaded.sources.mapNotNull { it as? CatalogueSource }
+        val names = sourceDisplayNames(catalogues.map { it.name to it.lang })
+        catalogues.forEachIndexed { index, catalogue ->
+            val id = "komikku:" + catalogue.id
+            val row = existing.firstOrNull { it.id == id } ?: return@forEachIndexed
+            if (row.name != names[index]) sourceDao.rename(id, names[index])
+        }
+    }
+
+    private fun configApk(entity: SourceEntity): String? = runCatching {
+        Json.parseToJsonElement(entity.configJson ?: "{}").jsonObject.str("apk")
+    }.getOrNull()
 
     fun instance(entity: SourceEntity): MediaSource? {
         val kind = runCatching {
@@ -156,12 +189,16 @@ class SourceHub(
         version: String?
     ): List<SourceEntity> {
         val loaded = extensions.load(info)
-        val entities = loaded.sources.mapNotNull { source ->
-            val catalogue = source as? CatalogueSource ?: return@mapNotNull null
+        val catalogues = loaded.sources.mapNotNull { it as? CatalogueSource }
+        if (catalogues.isEmpty()) error("That extension contains no manga sources")
+        // A multi-language extension repeats one name for every language, so the language
+        // goes into the name only where it is what tells two rows apart.
+        val names = sourceDisplayNames(catalogues.map { it.name to it.lang })
+        val entities = catalogues.mapIndexed { index, catalogue ->
             val entity = SourceEntity(
                 id = "komikku:" + catalogue.id,
                 type = SourceType.MANGA,
-                name = catalogue.name,
+                name = names[index],
                 baseUrl = (catalogue as? HttpSource)?.baseUrl,
                 configJson = buildJsonObject {
                     put("kind", "komikku")
@@ -176,7 +213,6 @@ class SourceHub(
             sourceDao.upsert(entity)
             entity
         }
-        if (entities.isEmpty()) error("That extension contains no manga sources")
         // An update can drop a source the previous version exposed. Leaving that row behind
         // makes it a permanently broken provider in Browse; the library entries stay, so a
         // title whose source vanished still shows the migration path.

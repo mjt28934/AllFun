@@ -20,7 +20,18 @@ interface SManga {
 
     var description: String?
 
+    /**
+     * Deprecated comma-separated genres. Kept because extensions built against lib 1.5 set it.
+     */
     var genre: String?
+
+    /**
+     * Genres as separate values.
+     *
+     * lib 1.6 extensions set this instead of [genre] when the host exposes the setter,
+     * which is why AllFun must read both.
+     */
+    var genres: List<String>
 
     var update_strategy: UpdateStrategy
 
@@ -56,6 +67,7 @@ private class SMangaImpl : SManga {
     override var status: Int = SManga.UNKNOWN
     override var description: String? = null
     override var genre: String? = null
+    override var genres: List<String> = emptyList()
     override var update_strategy: UpdateStrategy = UpdateStrategy.ALWAYS_UPDATE
     override var memo: JsonObject = buildJsonObject { }
     override var initialized: Boolean = false

@@ -343,6 +343,9 @@ interface SourceDao {
     @Query("UPDATE sources SET enabled = :value WHERE id = :id")
     suspend fun setEnabled(id: String, value: Boolean)
 
+    @Query("UPDATE sources SET name = :name WHERE id = :id")
+    suspend fun rename(id: String, name: String)
+
     @Query("SELECT COUNT(*) FROM sources")
     suspend fun count(): Int
 

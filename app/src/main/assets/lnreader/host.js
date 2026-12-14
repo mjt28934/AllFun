@@ -13,7 +13,7 @@
   'use strict';
 
   var DEFAULT_COVER =
-    'https://github.com/LNReader/lnreader-plugins/blob/main/icons/src/coverNotAvailable.jpg?raw=true';
+    'https://github.com/lnreader/lnreader-plugins/blob/master/public/static/coverNotAvailable.webp?raw=true';
 
   var currentPlugin = null;
   var currentPluginId = '';
@@ -177,6 +177,7 @@
     CheckboxGroup: 'Checkbox',
     Switch: 'Switch',
     ExcludableCheckboxGroup: 'XCheckbox',
+    MultiText: 'MultiText',
   };
 
   var novelStatus = {
@@ -193,6 +194,265 @@
 
   function storageKey(key) {
     return currentPluginId + ':' + key;
+  }
+
+  // ---- @libs/pluginError -------------------------------------------------
+  // A port of LNReader's helpers/pluginError.ts. Plugins merged after LNReader
+  // 2.1.5 require this module just to load, so the codes, the status table and
+  // the challenge titles have to match upstream.
+
+  var PLUGIN_ERROR = {
+    Captcha: 'Captcha error, please open in webview',
+    Cloudflare: 'Cloudflare is blocking requests. Try again later.',
+    RateLimited: 'Too many requests (429). Please try again later.',
+    NotFound: 'Content not found (404), it may have been removed from this source.',
+    NovelNotFound:
+      'Novel not found (404), it may have been removed from this source.',
+    ChapterNotFound:
+      'Chapter not found (404), it may have been removed from this source.',
+    AuthRequired: 'Authentication required. Please log in via WebView.',
+    EmptyContent: 'No readable content was found.',
+    InvalidResponse: 'Invalid response from source.',
+    NetworkError: 'Could not reach site, please try to open in webview.',
+  };
+
+  var PLUGIN_ERROR_CODES = Object.keys(PLUGIN_ERROR).map(function (key) {
+    return PLUGIN_ERROR[key];
+  });
+
+  var STATUS_TO_CODE = {
+    401: PLUGIN_ERROR.AuthRequired,
+    403: PLUGIN_ERROR.Cloudflare,
+    404: PLUGIN_ERROR.NotFound,
+    429: PLUGIN_ERROR.RateLimited,
+    503: PLUGIN_ERROR.Cloudflare,
+  };
+
+  var CHALLENGE_TITLES = [
+    'bot verification',
+    'you are being redirected...',
+    'un instant...',
+    'one moment...',
+    'just a moment...',
+    'redirecting...',
+    'attention required! | cloudflare',
+  ];
+
+  var HOST_PATTERN = new RegExp('^https?://([^/?#]+)', 'i');
+  var TITLE_PATTERN = new RegExp('<title[^>]*>([^<]*)</title>', 'i');
+
+  function getHostnameBase(url) {
+    var match = String(url).match(HOST_PATTERN);
+    var host = (match ? match[1] : '').toLowerCase();
+    if (host.indexOf('www.') === 0) host = host.slice(4);
+    if (!host) return '';
+    var parts = host.split('.');
+    if (parts.length > 1) parts.pop();
+    return parts.join('.');
+  }
+
+  function createPluginError(code, options) {
+    var opts = options || {};
+    var error = new Error(opts.message || code);
+    error.name = 'PluginError';
+    error.code = code;
+    if (opts.status !== undefined) error.status = opts.status;
+    if (opts.url) error.url = opts.url;
+    return error;
+  }
+
+  function httpError(status, message, url) {
+    var code = Object.prototype.hasOwnProperty.call(STATUS_TO_CODE, status)
+      ? STATUS_TO_CODE[status]
+      : PLUGIN_ERROR.NetworkError;
+    var fallback =
+      code === PLUGIN_ERROR.NetworkError && status
+        ? 'Could not reach site (' + status + '), please try to open in webview.'
+        : code;
+    return createPluginError(code, {
+      status: status,
+      message: message || fallback,
+      url: url,
+    });
+  }
+
+  function checkResponse(response, options) {
+    var opts = options || {};
+    if (response.ok || (opts.search && response.status === 404)) {
+      return response;
+    }
+    if (response.status === 404 && opts.notFoundCode) {
+      throw createPluginError(opts.notFoundCode, {
+        status: response.status,
+        message: opts.message,
+        url: response.url || undefined,
+      });
+    }
+    throw httpError(response.status, opts.message, response.url || undefined);
+  }
+
+  function isChallengeHtml(html, requestUrl, responseUrl) {
+    if (requestUrl && responseUrl) {
+      var reqHost = getHostnameBase(requestUrl);
+      var resHost = getHostnameBase(responseUrl);
+      if (reqHost && resHost && reqHost !== resHost) return true;
+    }
+    var match = String(html).match(TITLE_PATTERN);
+    var title = match ? match[1].trim().toLowerCase() : '';
+    if (!title) return false;
+    return (
+      CHALLENGE_TITLES.indexOf(title) !== -1 ||
+      title.indexOf('cloudflare') !== -1
+    );
+  }
+
+  function assertNoChallenge(html, requestUrl, responseUrl, message) {
+    // A redirect to an app store is a takedown, not a bot check, so upstream
+    // reports it separately from the challenge list below.
+    var resBase = responseUrl ? getHostnameBase(responseUrl) : '';
+    if (resBase === 'play.google' || resBase === 'apps.apple') {
+      throw createPluginError(PLUGIN_ERROR.InvalidResponse, {
+        message: message,
+        url: responseUrl,
+      });
+    }
+    if (isChallengeHtml(html, requestUrl, responseUrl)) {
+      throw createPluginError(PLUGIN_ERROR.Captcha, {
+        status: 403,
+        message: message,
+        url: responseUrl || requestUrl,
+      });
+    }
+  }
+
+  function isPluginError(error) {
+    if (!(error instanceof Error)) return false;
+    var code = error.code;
+    return typeof code === 'string' && PLUGIN_ERROR_CODES.indexOf(code) !== -1;
+  }
+
+  // ---- @libs/utils -------------------------------------------------------
+  // The two noble-ciphers helpers the runtime exposes, used by plugins that
+  // decode binary payloads with @libs/aes.
+
+  var utf8 = {
+    utf8ToBytes: function (value) {
+      return new TextEncoder().encode(String(value));
+    },
+    bytesToUtf8: function (bytes) {
+      return new TextDecoder().decode(bytes);
+    },
+  };
+
+  // ---- urlencode ---------------------------------------------------------
+  // LNReader hands plugins the encode/decode pair from the urlencode package, so
+  // a plugin can ask for a non-UTF-8 page (e.g. `encode(text, 'gbk')`). Decoding
+  // is exact: TextDecoder knows every legacy charset Chromium ships. Encoding is
+  // exact for UTF-8 and single-byte charsets, and reverse-maps multi-byte ones
+  // (GBK, Big5, Shift_JIS) as far as TextDecoder can produce their characters.
+
+  var charsetByteMaps = {};
+
+  function isUtf8Charset(charset) {
+    if (!charset) return true;
+    var name = String(charset).toLowerCase();
+    return name === 'utf8' || name === 'utf-8';
+  }
+
+  function percentBytes(value) {
+    var text = String(value);
+    var bytes = [];
+    for (var i = 0; i < text.length; ) {
+      if (text.charAt(i) === '%') {
+        var hex = text.substr(i + 1, 2);
+        if (!/^[0-9a-fA-F]{2}$/.test(hex)) {
+          throw new URIError('URI malformed');
+        }
+        bytes.push(parseInt(hex, 16));
+        i += 3;
+      } else {
+        bytes.push(text.charCodeAt(i));
+        i += 1;
+      }
+    }
+    return bytes;
+  }
+
+  function urlDecode(value, charset) {
+    if (isUtf8Charset(charset)) return decodeURIComponent(value);
+    var bytes = percentBytes(value);
+    return new TextDecoder(String(charset)).decode(new Uint8Array(bytes));
+  }
+
+  function charsetByteMap(charset) {
+    var key = String(charset).toLowerCase();
+    if (charsetByteMaps[key]) return charsetByteMaps[key];
+    var decoder = new TextDecoder(key);
+    var map = {};
+    var one = new Uint8Array(1);
+    for (var byte = 0; byte < 256; byte += 1) {
+      one[0] = byte;
+      var single = decoder.decode(one);
+      if (single && single.charCodeAt(0) !== 0xfffd && !map[single]) {
+        map[single] = [byte];
+      }
+    }
+    var pair = new Uint8Array(2);
+    for (var lead = 0x80; lead < 0x100; lead += 1) {
+      for (var trail = 0x40; trail < 0x100; trail += 1) {
+        pair[0] = lead;
+        pair[1] = trail;
+        var decoded = decoder.decode(pair);
+        if (
+          decoded.length === 1 &&
+          decoded.charCodeAt(0) !== 0xfffd &&
+          !map[decoded]
+        ) {
+          map[decoded] = [lead, trail];
+        }
+      }
+    }
+    charsetByteMaps[key] = map;
+    return map;
+  }
+
+  function urlEncode(value, charset) {
+    if (isUtf8Charset(charset)) return encodeURIComponent(value);
+    var map = charsetByteMap(charset);
+    var text = String(value);
+    var out = '';
+    for (var i = 0; i < text.length; i += 1) {
+      var bytes = map[text.charAt(i)];
+      if (!bytes) {
+        throw new Error(
+          'urlencode: cannot encode "' +
+            text.charAt(i) +
+            '" as ' +
+            charset +
+            ' in this build'
+        );
+      }
+      for (var b = 0; b < bytes.length; b += 1) {
+        var hex = bytes[b].toString(16);
+        if (hex.length === 1) hex = '0' + hex;
+        out += '%' + hex;
+      }
+    }
+    return out.toUpperCase();
+  }
+
+  // ---- @libs/fetch extras ------------------------------------------------
+  // LNReader decodes protobuf responses with a bundled protobufjs runtime. AllFun
+  // does not ship one, so a plugin using it gets a clear error instead of
+  // "fetchProto is not a function". fetchViaWebview is deliberately absent: the
+  // plugin docs tell authors to guard it with typeof and fall back to fetchApi.
+
+  function fetchProto(protoInit, url) {
+    return Promise.reject(
+      new Error(
+        'fetchProto is not supported in this build of AllFun (url: ' + url + ')'
+      )
+    );
   }
 
   // LNReader's `storage` is synchronous, so keep the values in memory and mirror
@@ -257,9 +517,21 @@
       fetchHtml: fetchHtml,
       fetchText: fetchText,
       fetchFile: fetchFile,
+      fetchProto: fetchProto,
     },
     '@libs/filterInputs': { FilterTypes: filterTypes },
     '@libs/novelStatus': { NovelStatus: novelStatus },
+    '@libs/pluginError': {
+      PluginError: PLUGIN_ERROR,
+      createPluginError: createPluginError,
+      httpError: httpError,
+      checkResponse: checkResponse,
+      isChallengeHtml: isChallengeHtml,
+      assertNoChallenge: assertNoChallenge,
+      isPluginError: isPluginError,
+    },
+    '@libs/utils': utf8,
+    urlencode: { encode: urlEncode, decode: urlDecode },
     '@libs/storage': {
       storage: storage,
       localStorage: localStorageShim,
@@ -279,7 +551,12 @@
     if (name === 'dayjs') return DayjsLib;
     if (name === 'htmlparser2') return Htmlparser2Lib;
     if (Object.prototype.hasOwnProperty.call(shims, name)) return shims[name];
-    throw new Error('Unknown module in plugin: ' + name);
+    // A plugin built against a newer LNReader can require a module this build does not
+    // provide. Naming the module turns "install failed" into something a report can act
+    // on, and keeps it distinct from a plugin that is simply broken.
+    throw new Error(
+      'This plugin requires ' + name + ', which this version of AllFun does not provide.'
+    );
   }
 
   window.__allfunLoadPlugin = function (source) {

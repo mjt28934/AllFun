@@ -141,11 +141,7 @@ class KomikkuMediaSource(
             description = detail.description?.takeIf { it.isNotBlank() },
             coverUrl = cover,
             status = statusLabel(detail.status),
-            genres = detail.genre
-                ?.split(",")
-                ?.map { it.trim() }
-                ?.filter { it.isNotEmpty() }
-                .orEmpty(),
+            genres = Genres.merge(detail.genres, detail.genre),
             totalUnits = totalUnits,
             unitLabel = "Chapter",
             sourceMemo = detail.memo.takeIf { it.isNotEmpty() }?.toString()
