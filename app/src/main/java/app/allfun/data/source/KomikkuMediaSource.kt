@@ -12,8 +12,10 @@ import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
 import app.allfun.data.model.UnitStub
 import app.allfun.data.net.ImageHeaders
+import app.allfun.data.net.PageHeaders
 import app.allfun.data.repo.ChapterNumbers
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -22,6 +24,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -183,6 +186,17 @@ class KomikkuMediaSource(
      * and froze the screen until the provider answered.
      */
     override suspend fun pages(key: String, unitId: String): List<String> =
+        pageImages(key, unitId).map { it.url }
+
+    /**
+     * The chapter's pages as the extension would request them.
+     *
+     * `Page.imageUrl` is not always the whole story: some extensions leave it null and
+     * answer through `getImageUrl`, and most override `imageRequest` to add the Referer or
+     * signature the image host checks. The request built here is kept with its headers and
+     * its address, so the reader and the downloader send what the extension asked for.
+     */
+    override suspend fun pageImages(key: String, unitId: String): List<PageImage> =
         withContext(Dispatchers.IO) {
             val mediaId = Ids.media(id, key)
             val episode = episodeDao.bySourceUnit(mediaId, unitId)
@@ -191,17 +205,28 @@ class KomikkuMediaSource(
                 name = episode?.title.orEmpty()
                 memo = parseMemo(episode?.memo)
             }
-            val pages = source.getPageList(chapter)
             val http = source as? HttpSource
-            pages.mapNotNull { page ->
-                val raw = page.imageUrl?.takeIf { it.isNotBlank() }
-                    ?: http?.getImageUrl(page)?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                val resolved = absolute(raw) ?: return@mapNotNull null
-                registerHeaders(resolved)
-                resolved
-            }
+            source.getPageList(chapter).mapNotNull { page -> pageImage(page, http) }
         }
+
+    /** One page's address and the headers its own request asks for, or null if unusable. */
+    private suspend fun pageImage(page: Page, http: HttpSource?): PageImage? {
+        if (page.imageUrl.isNullOrBlank() && http != null) {
+            page.imageUrl = http.getImageUrl(page)
+        }
+        // A request is allowed to fail for a page it cannot build; the address alone is
+        // still worth showing, and the fallback is what the reader used before requests
+        // were honoured at all.
+        val request = http?.let { runCatching { it.imageRequestFor(page) }.getOrNull() }
+        val url = absolute(request?.url?.toString() ?: page.imageUrl) ?: return null
+        val headers = request?.headers
+        if (headers != null) {
+            ImageHeaders.register(url, headers)
+        } else {
+            registerHeaders(url)
+        }
+        return PageImage(url, headers?.let { PageHeaders.of(it) } ?: emptyMap())
+    }
 
     private fun SManga.toStub(): MediaStub {
         val cover = absolute(thumbnail_url)
@@ -224,6 +249,13 @@ class KomikkuMediaSource(
         val http = source as? HttpSource ?: return
         ImageHeaders.register(url, http.headers)
     }
+
+    /**
+     * Extensions fetch their own traffic through [HttpSource.client]: the cookie jar that
+     * holds the site's session, and the Cloudflare handler that turns a challenge into a
+     * real page. A page download through another client loses both and gets refused.
+     */
+    override fun imageClient(): OkHttpClient? = (source as? HttpSource)?.client
 
     private fun absolute(raw: String?): String? {
         if (raw.isNullOrBlank()) return null

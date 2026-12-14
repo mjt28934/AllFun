@@ -14,7 +14,7 @@ class PageListCacheTest {
 
     private var now = 1_000L
     private fun cache(ttl: Long = 60_000L, max: Int = 4) =
-        PageListCache(ttlMs = ttl, maxEntries = max, clock = { now })
+        PageListCache<String>(ttlMs = ttl, maxEntries = max, clock = { now })
 
     @Test
     fun `a stored list is returned unchanged`() {

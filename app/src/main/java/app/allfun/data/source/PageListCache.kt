@@ -20,28 +20,28 @@ package app.allfun.data.source
  *
  * @param clock injected so expiry is testable without waiting.
  */
-internal class PageListCache(
+internal class PageListCache<T>(
     private val ttlMs: Long = DEFAULT_TTL_MS,
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val clock: () -> Long = System::currentTimeMillis
 ) {
 
-    private class Entry(val pages: List<String>, val at: Long)
+    private class Entry<T>(val pages: List<T>, val at: Long)
 
     /**
      * Access-ordered so [entries] doubles as an LRU list: reading an entry moves it to the
      * end, which is why a chapter the reader keeps returning to is the last one dropped.
      * Guarded by its own lock; the cache is read from several coroutines at once.
      */
-    private val entries = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>): Boolean =
+    private val entries = object : LinkedHashMap<String, Entry<T>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry<T>>): Boolean =
             size > maxEntries
     }
 
     private val lock = Any()
 
     /** The cached page list, or null when absent or older than the TTL. */
-    fun get(key: String): List<String>? = synchronized(lock) {
+    fun get(key: String): List<T>? = synchronized(lock) {
         val entry = entries[key] ?: return null
         if (clock() - entry.at > ttlMs) {
             entries.remove(key)
@@ -56,7 +56,7 @@ internal class PageListCache(
     }
 
     /** Stores a non-empty list. An empty result is deliberately not cached. */
-    fun put(key: String, pages: List<String>) {
+    fun put(key: String, pages: List<T>) {
         if (pages.isEmpty()) return
         synchronized(lock) { entries[key] = Entry(pages, clock()) }
     }

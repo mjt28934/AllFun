@@ -214,6 +214,17 @@ abstract class HttpSource : CatalogueSource {
     protected open fun imageRequest(page: Page): Request =
         GET(page.imageUrl?.takeIf { it.isNotBlank() } ?: page.url, headers)
 
+    /**
+     * The request this source wants used to fetch [page].
+     *
+     * Extensions override the protected [imageRequest] to add a Referer, a signature or a
+     * size parameter. A downloader that builds its own request drops all of that and gets
+     * an image request the site refuses, so the host exposes the same override here. This
+     * is a call through to the existing method, not a second API for extensions to
+     * implement.
+     */
+    fun imageRequestFor(page: Page): Request = imageRequest(page)
+
     // ---------------------------------------------------------------------------------------
     // URL helpers
     // ---------------------------------------------------------------------------------------

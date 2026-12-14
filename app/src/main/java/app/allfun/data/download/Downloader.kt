@@ -99,7 +99,7 @@ internal class Downloader(
         // The same cached path the reader uses: a chapter prefetched while reading, or
         // already opened, is not asked for a second time just because it is being saved.
         val unitId = episode.sourceUnitId ?: episode.id
-        val pages = sourceHub.chapterPages(sourceId, sourceKey, unitId)
+        val pages = sourceHub.chapterPageImages(sourceId, sourceKey, unitId)
             ?: throw IOException("Install the extension that provides this title to download it.")
         if (pages.isEmpty()) throw IOException("This provider returned no pages for that chapter.")
         val base = currentBase()
@@ -117,10 +117,13 @@ internal class Downloader(
         // asking the storage provider what it already wrote.
         val alreadySaved = storage.listing(directory).associateBy { it.name }
         val result = transfer.pages(
-            urls = pages,
+            urls = pages.map { it.url },
             directory = directory,
             alreadySaved = alreadySaved,
-            permits = transfer.chapterPermits()
+            permits = transfer.chapterPermits(),
+            headers = pages.associate { page -> page.url to page.headers }
+                .filterValues { it.isNotEmpty() },
+            client = source.imageClient()
         ) { percent, _, bytes ->
             sink.onProgress(row, token, percent, bytes, directory.toString())
         }

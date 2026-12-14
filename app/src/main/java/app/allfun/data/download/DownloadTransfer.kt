@@ -5,6 +5,7 @@ import android.util.Log
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.net.Http
 import app.allfun.data.net.ImageHeaders
+import app.allfun.data.net.PageHeaders
 import app.allfun.data.torrent.TorrentDownloadEngine
 import eu.kanade.tachiyomi.HostServices
 import kotlinx.coroutines.CancellationException
@@ -22,6 +23,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 import okhttp3.Response
 import java.io.File
 import java.io.IOException
@@ -89,6 +91,8 @@ internal class DownloadTransfer(
         directory: Uri,
         alreadySaved: Map<String, Sibling>,
         permits: Semaphore,
+        headers: Map<String, Map<String, String>> = emptyMap(),
+        client: OkHttpClient? = null,
         onProgress: suspend (percent: Int, finished: Int, bytes: Long) -> Unit
     ): PagesResult {
         val uris = arrayOfNulls<Uri>(urls.size)
@@ -111,7 +115,7 @@ internal class DownloadTransfer(
             val existing = alreadySaved[name]?.takeIf { it.size > 0L }
             val pageBytes = if (existing == null) {
                 val mime = if (name.endsWith(".png", true)) "image/png" else "image/jpeg"
-                val data = fetchBytes(url, permits)
+                val data = fetchBytes(url, headers[url].orEmpty(), client, permits)
                 val written = storage.writeStaged(directory, name, mime, data)
                     ?: throw IOException("Page ${index + 1} could not be saved.")
                 uris[index] = written
@@ -189,19 +193,37 @@ internal class DownloadTransfer(
      * kept the fair share of four chapters actually fair. Each permit is held per attempt,
      * not across the retry backoff, so a slow host cannot park the pool.
      */
-    private suspend fun fetchBytes(url: String, chapterPermits: Semaphore): ByteArray =
+    private suspend fun fetchBytes(
+        url: String,
+        pageHeaders: Map<String, String>,
+        client: OkHttpClient?,
+        chapterPermits: Semaphore
+    ): ByteArray =
         retryTransfer {
             chapterPermits.withPermit {
-                pagePermits.withPermit { fetchPageOnce(url) }
+                pagePermits.withPermit { fetchPageOnce(url, pageHeaders, client) }
             }
         }
 
-    private suspend fun fetchPageOnce(url: String): ByteArray {
+    /**
+     * One page request.
+     *
+     * The page's own headers (the extension's `imageRequest`) go on top of the host-wide
+     * ones the image loader already knows, because that is the request the site expects.
+     * [client] is the source's own client when it has one: it carries the cookie jar and
+     * Cloudflare handling that turn a refused image request into a real page.
+     */
+    private suspend fun fetchPageOnce(
+        url: String,
+        pageHeaders: Map<String, String>,
+        client: OkHttpClient?
+    ): ByteArray {
+        val effective = PageHeaders.merge(ImageHeaders.forUrl(url), pageHeaders)
         val builder = okhttp3.Request.Builder()
             .url(url)
             .header("User-Agent", HostServices.userAgent)
-        ImageHeaders.forUrl(url).forEach { (key, value) -> builder.header(key, value) }
-        val call = pageClient.newCall(builder.build())
+        effective.forEach { (key, value) -> builder.header(key, value) }
+        val call = (client ?: pageClient).newCall(builder.build())
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {

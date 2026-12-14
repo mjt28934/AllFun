@@ -7,6 +7,7 @@ import app.allfun.data.model.MediaStub
 import app.allfun.data.model.SourceType
 import app.allfun.data.model.StreamInfo
 import app.allfun.data.model.UnitStub
+import okhttp3.OkHttpClient
 
 /**
  * The extension contract. A manga source, an EPUB library and a video addon all look the
@@ -68,6 +69,26 @@ abstract class MediaSource {
 
     /** Image URLs for one manga chapter. */
     open suspend fun pages(key: String, unitId: String): List<String> = emptyList()
+
+    /**
+     * Chapter images together with the headers their source needs for each request.
+     *
+     * A manga site can reject an image request that lacks its Referer or a cookie, and an
+     * extension may also rewrite a page address (a size selector, a signed parameter).
+     * [pages] only carries the address, so the downloader asks for this instead. Sources
+     * without per-page needs keep working through the default, which has no headers.
+     */
+    open suspend fun pageImages(key: String, unitId: String): List<PageImage> =
+        pages(key, unitId).map { PageImage(it) }
+
+    /**
+     * The HTTP client this source makes its own requests with, if it has one.
+     *
+     * Extension sources carry a cookie jar and Cloudflare handling on their client; a page
+     * request through a different client arrives without the cookie the site handed out
+     * for the page list. Null means the app's shared client is right.
+     */
+    open fun imageClient(): OkHttpClient? = null
 
     /** Raw chapter text for text-first sources. */
     open suspend fun chapterText(key: String, unitId: String): String? = null

@@ -431,7 +431,7 @@ class SourceHub(
     private val singleFlight = SingleFlight()
 
     /** Chapter page lists, shared by the reader and downloads. */
-    private val pageLists = PageListCache()
+    private val pageLists = PageListCache<PageImage>()
 
     /**
      * Whether a source is a stream-only addon, remembered per config blob.
@@ -458,14 +458,28 @@ class SourceHub(
      * but produced nothing. Callers word those differently, and an empty answer is not
      * cached.
      */
-    suspend fun chapterPages(sourceId: String, key: String, unitId: String): List<String>? {
+    suspend fun chapterPages(sourceId: String, key: String, unitId: String): List<String>? =
+        chapterPageImages(sourceId, key, unitId)?.map { it.url }
+
+    /**
+     * The chapter's pages with the headers their source asked for.
+     *
+     * Sharing one cache with [chapterPages] matters: a download started from the reader
+     * must not ask the site for the page list a second time, and the downloader needs the
+     * per-page headers that [MediaSource.pages] cannot carry.
+     */
+    suspend fun chapterPageImages(
+        sourceId: String,
+        key: String,
+        unitId: String
+    ): List<PageImage>? {
         val cacheKey = pageCacheKey(sourceId, key, unitId)
         pageLists.get(cacheKey)?.let { return it }
         return singleFlight.run(fetchScope, cacheKey) {
             val source = sourceFor(sourceId) ?: return@run null
             // A failure propagates to every waiter and is never cached; only a real
             // answer is remembered.
-            val pages = source.pages(key, unitId)
+            val pages = source.pageImages(key, unitId)
             pageLists.put(cacheKey, pages)
             pages
         }
