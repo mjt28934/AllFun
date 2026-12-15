@@ -218,10 +218,12 @@ internal class DownloadTransfer(
         pageHeaders: Map<String, String>,
         client: OkHttpClient?
     ): ByteArray {
-        val effective = PageHeaders.merge(ImageHeaders.forUrl(url), pageHeaders)
-        val builder = okhttp3.Request.Builder()
-            .url(url)
-            .header("User-Agent", HostServices.userAgent)
+        val effective = PageHeaders.complete(
+            url,
+            PageHeaders.merge(ImageHeaders.forUrl(url), pageHeaders),
+            HostServices.userAgent
+        )
+        val builder = okhttp3.Request.Builder().url(url)
         effective.forEach { (key, value) -> builder.header(key, value) }
         val call = (client ?: pageClient).newCall(builder.build())
         return suspendCancellableCoroutine { continuation ->

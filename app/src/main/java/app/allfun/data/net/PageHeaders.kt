@@ -1,6 +1,7 @@
 package app.allfun.data.net
 
 import okhttp3.Headers
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * The header set for one page image request.
@@ -40,6 +41,30 @@ object PageHeaders {
             val existing = result.keys.firstOrNull { it.equals(name, ignoreCase = true) }
             if (existing != null) result.remove(existing)
             result[name] = value
+        }
+        return result
+    }
+
+    /**
+     * Adds the two headers the image loader always sends, so a saved page and a shown page
+     * are the same request.
+     *
+     * The reader loads every image through a client that supplies a browser User-Agent and,
+     * when nothing set one, a Referer of the image's own origin. A download that skipped
+     * those defaults was refused by hosts that check the Referer at all, while the same
+     * image displayed fine on screen - reading worked and saving did not.
+     */
+    fun complete(url: String, headers: Map<String, String>, userAgent: String): Map<String, String> {
+        val result = LinkedHashMap<String, String>(headers.size + 2)
+        headers.forEach { (name, value) ->
+            if (name.isNotBlank() && value.isNotBlank()) result[name] = value
+        }
+        fun has(name: String): Boolean = result.keys.any { it.equals(name, ignoreCase = true) }
+
+        if (!has("User-Agent") && userAgent.isNotBlank()) result["User-Agent"] = userAgent
+        if (!has("Referer")) {
+            val httpUrl = url.toHttpUrlOrNull()
+            if (httpUrl != null) result["Referer"] = "${httpUrl.scheme}://${httpUrl.host}/"
         }
         return result
     }

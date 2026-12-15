@@ -2,6 +2,8 @@ package app.allfun.data.net
 
 import okhttp3.Headers
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -65,5 +67,78 @@ class PageHeadersTest {
         val host = mapOf("Referer" to "https://site.test/")
 
         assertEquals(host, PageHeaders.merge(host, emptyMap()))
+    }
+
+    @Test
+    fun `a request with no headers still gets a user agent and a referer of its own origin`() {
+        val result = PageHeaders.complete(
+            "https://cdn.site.test/chapters/1/001.jpg",
+            emptyMap(),
+            "AllFun/0.21.7"
+        )
+
+        assertEquals("AllFun/0.21.7", result["User-Agent"])
+        assertEquals("https://cdn.site.test/", result["Referer"])
+    }
+
+    @Test
+    fun `a referer the extension declared is kept`() {
+        val declared = mapOf("Referer" to "https://site.test/chapter/1")
+
+        val result = PageHeaders.complete(
+            "https://cdn.site.test/001.jpg",
+            declared,
+            "AllFun/0.21.7"
+        )
+
+        assertEquals("https://site.test/chapter/1", result["Referer"])
+        assertEquals(2, result.size)
+    }
+
+    @Test
+    fun `a user agent the extension declared is kept and not sent twice`() {
+        val declared = mapOf("user-agent" to "SiteBrowser/1")
+
+        val result = PageHeaders.complete(
+            "https://cdn.site.test/001.jpg",
+            declared,
+            "AllFun/0.21.7"
+        )
+
+        val agents = result.entries.filter { it.key.equals("User-Agent", ignoreCase = true) }
+        assertEquals(1, agents.size)
+        assertEquals("SiteBrowser/1", agents.single().value)
+    }
+
+    @Test
+    fun `an empty referer is replaced by the default instead of being sent blank`() {
+        val result = PageHeaders.complete(
+            "https://cdn.site.test/001.jpg",
+            mapOf("Referer" to "", "X-Token" to "abc"),
+            "AllFun/0.21.7"
+        )
+
+        assertEquals("https://cdn.site.test/", result["Referer"])
+        assertEquals("abc", result["X-Token"])
+    }
+
+    @Test
+    fun `a local page address gets no referer`() {
+        val result = PageHeaders.complete(
+            "file:///sdcard/Download/chapter/001.jpg",
+            emptyMap(),
+            "AllFun/0.21.7"
+        )
+
+        assertFalse(result.keys.any { it.equals("Referer", ignoreCase = true) })
+        assertEquals("AllFun/0.21.7", result["User-Agent"])
+    }
+
+    @Test
+    fun `a blank user agent adds nothing`() {
+        val result = PageHeaders.complete("https://cdn.site.test/001.jpg", emptyMap(), " ")
+
+        assertFalse(result.keys.any { it.equals("User-Agent", ignoreCase = true) })
+        assertTrue(result.keys.any { it.equals("Referer", ignoreCase = true) })
     }
 }

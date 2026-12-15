@@ -33,20 +33,13 @@ object ImageHeaders {
 class ImageHeaderInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        val extra = ImageHeaders.forUrl(request.url.toString())
+        val url = request.url.toString()
+        val merged = PageHeaders.merge(ImageHeaders.forUrl(url), request.headers.toMap())
+        // One rule for the reader and the downloader, so a page that displays can also be
+        // saved: the defaults live in PageHeaders.complete.
+        val headers = PageHeaders.complete(url, merged, HostServices.userAgent)
         val builder = request.newBuilder()
-        extra.forEach { (name, value) -> builder.header(name, value) }
-
-        val hasUserAgent = extra.keys.any { it.equals("User-Agent", ignoreCase = true) } ||
-            request.header("User-Agent") != null
-        if (!hasUserAgent) builder.header("User-Agent", HostServices.userAgent)
-
-        val hasReferer = extra.keys.any { it.equals("Referer", ignoreCase = true) } ||
-            request.header("Referer") != null
-        if (!hasReferer) {
-            builder.header("Referer", "${request.url.scheme}://${request.url.host}/")
-        }
-
+        headers.forEach { (name, value) -> builder.header(name, value) }
         return chain.proceed(builder.build())
     }
 }
