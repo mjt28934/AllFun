@@ -19,10 +19,16 @@ fun formatDuration(ms: Long?): String {
 /**
  * "1 video", "4 episodes". Counts are shown in a lot of places, so pluralising once
  * here keeps the shelf, detail page and source lists from disagreeing.
+ *
+ * [plural] is for words that do not just take an "s": "1 repository", "2 repositories".
  */
-fun countLabel(count: Int, unit: String): String {
+fun countLabel(
+    count: Int,
+    unit: String,
+    plural: String = "${unit.lowercase(Locale.US)}s"
+): String {
     val word = unit.lowercase(Locale.US)
-    return if (count == 1) "1 $word" else "$count ${word}s"
+    return if (count == 1) "1 $word" else "$count ${plural.lowercase(Locale.US)}"
 }
 
 /**

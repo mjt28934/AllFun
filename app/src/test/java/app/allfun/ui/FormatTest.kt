@@ -28,6 +28,14 @@ class FormatTest {
     }
 
     @Test
+    fun countLabelUsesTheGivenIrregularPlural() {
+        assertEquals("1 repository", countLabel(1, "Repository", "Repositories"))
+        assertEquals("2 repositories", countLabel(2, "Repository", "Repositories"))
+        assertEquals("1 result", countLabel(1, "result"))
+        assertEquals("3 results", countLabel(3, "result"))
+    }
+
+    @Test
     fun pagesLabelMatchesTheChapterRowAndSheet() {
         assertEquals("1 page", pagesLabel(1))
         assertEquals("14 pages", pagesLabel(14))

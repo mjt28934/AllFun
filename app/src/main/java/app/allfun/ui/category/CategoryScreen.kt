@@ -146,6 +146,7 @@ import app.allfun.ui.components.accent
 import app.allfun.ui.components.icon
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
+import app.allfun.ui.countLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalDockInset
@@ -1236,7 +1237,7 @@ private fun FilterSheet(
         )
         Spacer(Modifier.height(12.dp))
         AllFunButton(
-            text = "Show ${state.filtered(state.allItems).size} results",
+            text = "Show ${countLabel(state.filtered(state.allItems).size, "result")}",
             onClick = onDone,
             modifier = Modifier.fillMaxWidth(),
             fullWidth = true

@@ -99,6 +99,7 @@ import app.allfun.ui.components.StatusPill
 import app.allfun.ui.components.TopBarAction
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
+import app.allfun.ui.countLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import coil.compose.SubcomposeAsyncImage
@@ -190,16 +191,23 @@ fun ExtensionsScreen(
     val scoped = if (scope == ExtensionScope.ALL) state
     else state.copy(installed = state.installed.filter { it.kind.inScope(scope) })
 
-    val detailInstalled = state.installed.firstOrNull { it.key == detailInstalledKey }
     val detailEntry = state.discover.firstOrNull { it.key == detailEntryKey }
+    val detailInstalled = detailInstalledExtension(
+        installed = state.installed,
+        installedKey = detailInstalledKey,
+        entryKey = detailEntry?.key ?: detailEntryKey
+    )
     val pendingRemove = state.installed.firstOrNull { it.key == pendingRemoveKey }
 
     val summary = buildString {
-        append(state.installed.size)
-        append(if (state.installed.size == 1) " extension installed" else " extensions installed")
-        if (state.updates.isNotEmpty()) append(" · ${state.updates.size} updates")
+        append(countLabel(state.installed.size, "extension"))
+        append(" installed")
+        if (state.updates.isNotEmpty()) append(" · ${countLabel(state.updates.size, "update")}")
         if (state.failedRepositoryCount > 0) {
-            append(" · ${state.failedRepositoryCount} repositories unavailable")
+            append(
+                " · ${countLabel(state.failedRepositoryCount, "repository", "repositories")} " +
+                    "unavailable"
+            )
         }
     }
 
@@ -544,7 +552,8 @@ private fun UpdatesTab(
                 "Add a repository in the Repositories tab so AllFun can compare installed " +
                     "extension versions with what is published."
             } else {
-                "No updates in ${state.loadedRepositoryCount} repositories."
+                "No updates in " +
+                    "${countLabel(state.loadedRepositoryCount, "repository", "repositories")}."
             },
             actionLabel = if (state.loadedRepositoryCount == 0) "Repositories" else "Check again",
             onAction = if (state.loadedRepositoryCount == 0) onRepositories else onCheck,
@@ -565,7 +574,7 @@ private fun UpdatesTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${updates.size} ${if (updates.size == 1) "update" else "updates"} available",
+                    text = "${countLabel(updates.size, "update")} available",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -709,8 +718,8 @@ private fun DiscoverTab(
         } else {
             item(key = "summary") {
                 Text(
-                    text = "${visible.size} extensions · ${state.loadedRepositoryCount} " +
-                        "${if (state.loadedRepositoryCount == 1) "repository" else "repositories"}",
+                    text = "${countLabel(visible.size, "extension")} · " +
+                        countLabel(state.loadedRepositoryCount, "repository", "repositories"),
                     style = MaterialTheme.typography.labelSmall,
                     color = AllFun.colors.textSecondary,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
@@ -725,7 +734,7 @@ private fun DiscoverTab(
                         entry.developer,
                         entry.version?.takeIf { it.isNotBlank() }?.let { "v$it" },
                         entry.sourceCount.takeIf { it > 0 }
-                            ?.let { "$it ${if (it == 1) "source" else "sources"}" },
+                            ?.let { countLabel(it, "source") },
                         entry.repoUrl.hostLabel()
                     ).joinToString(" · "),
                     iconUrl = entry.iconUrl,

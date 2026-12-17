@@ -416,8 +416,7 @@ private fun settingsEntries(
     ),
     SettingsEntry(
         title = "Playback",
-        subtitle = "Speed ${settings.playbackSpeed.label} · Fit ${settings.videoFit.label} · " +
-            "Skip ${settings.seekStep.seconds}s",
+        subtitle = playbackSubtitle(settings),
         icon = Icons.Outlined.PlayCircle,
         value = settings.playbackSpeed.label,
         page = SettingsPage.PLAYBACK,

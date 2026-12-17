@@ -116,21 +116,23 @@ fun LibraryUpdatesScreen(
                 )
             }
 
-            item {
-                Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
-                    Text(
-                        text = state.lastCheckLine,
-                        style = AllFunType.mono,
-                        color = AllFun.colors.textSecondary
-                    )
-                    if (state.totalTitles > 0) {
-                        Spacer(Modifier.height(6.dp))
+            if (state.showCheckInfo) {
+                item {
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                         Text(
-                            text = "Opening a title clears its badge; new chapters appear only " +
-                                "after you look at the title again.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AllFun.colors.textTertiary
+                            text = state.lastCheckLine,
+                            style = AllFunType.mono,
+                            color = AllFun.colors.textSecondary
                         )
+                        if (state.totalTitles > 0) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "Opening a title clears its badge; new chapters appear " +
+                                    "only after you look at the title again.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AllFun.colors.textTertiary
+                            )
+                        }
                     }
                 }
             }

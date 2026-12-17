@@ -69,6 +69,7 @@ import app.allfun.ui.components.ProviderStatusLine
 import app.allfun.ui.components.SearchField
 import app.allfun.ui.components.SectionHeader
 import app.allfun.ui.components.rememberViewModel
+import app.allfun.ui.countLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
@@ -135,11 +136,8 @@ fun GlobalSearchScreen(
         ) {
             AppTopBar(
                 title = "Search",
-                meta = when (state.knownSources) {
-                    0 -> null
-                    1 -> "1 source"
-                    else -> "${state.knownSources} sources"
-                },
+                meta = state.knownSources.takeIf { it > 0 }
+                    ?.let { countLabel(it, "source") },
                 onBack = onBack
             )
 
@@ -249,7 +247,7 @@ fun GlobalSearchScreen(
                     ) {
                         item {
                             Text(
-                                text = "${state.total} ${if (state.total == 1) "result" else "results"} " +
+                                text = "${countLabel(state.total, "result")} " +
                                     "for \u201C${state.query}\u201D",
                                 style = AllFunType.mono,
                                 color = AllFun.colors.textSecondary,
@@ -263,8 +261,7 @@ fun GlobalSearchScreen(
                             item("header-${category.name}") {
                                 SectionHeader(
                                     title = category.label,
-                                    subtitle = "${items.size} " +
-                                        (if (items.size == 1) "title" else "titles")
+                                    subtitle = countLabel(items.size, "title")
                                 )
                             }
                             item("row-${category.name}") {

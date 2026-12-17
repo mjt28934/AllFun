@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import app.allfun.data.AppContainer
 import app.allfun.data.db.MediaEntity
 import app.allfun.data.repo.LibraryUpdateRunner
+import app.allfun.ui.countLabel
 import app.allfun.ui.relativeTime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -38,8 +39,15 @@ class LibraryUpdatesViewModel(private val container: AppContainer) : ViewModel()
             get() = when {
                 checking -> "Checking now"
                 updated.isEmpty() -> "No new chapters"
-                else -> "${updated.sumOf { it.newChapterCount }} new chapters"
+                else -> countLabel(updated.sumOf { it.newChapterCount }, "new chapter")
             }
+
+        /**
+         * The last-check line and the badge note only belong on screen once a check has
+         * run. Before that the empty state already says "No check has run yet", so showing
+         * both repeated the same news twice above an explanation of it.
+         */
+        val showCheckInfo: Boolean get() = everChecked
 
         val lastCheckLine: String
             get() = when {
@@ -106,12 +114,13 @@ class LibraryUpdatesViewModel(private val container: AppContainer) : ViewModel()
         viewModelScope.launch {
             try {
                 val updated = LibraryUpdateRunner(container).run()
+                val newChapters = updated.sumOf { it.newChapterCount }
                 channel.send(
                     if (updated.isEmpty()) {
                         "Checked your library: nothing new."
                     } else {
-                        "Found ${updated.sumOf { it.newChapterCount }} new chapters in " +
-                            "${updated.size} " + (if (updated.size == 1) "title." else "titles.")
+                        "Found ${countLabel(newChapters, "new chapter")} in " +
+                            "${countLabel(updated.size, "title")}."
                     }
                 )
             } catch (cancelled: CancellationException) {

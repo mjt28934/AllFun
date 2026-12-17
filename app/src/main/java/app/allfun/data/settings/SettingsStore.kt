@@ -124,10 +124,10 @@ enum class PlaybackSpeed(val label: String, val value: Float) {
 }
 
 /** How a video fills the player when its aspect ratio differs from the screen. */
-enum class VideoFit(val label: String) {
-    FIT("Fit"),
-    FILL("Fill"),
-    ZOOM("Zoom")
+enum class VideoFit(val label: String, val summary: String) {
+    FIT("Fit", "Fit to screen"),
+    FILL("Fill", "Fill the screen"),
+    ZOOM("Zoom", "Zoom to fill")
 }
 
 enum class RepositoryKind { MANGA, NOVEL }
