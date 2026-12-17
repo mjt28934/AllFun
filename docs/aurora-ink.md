@@ -40,6 +40,12 @@ of each header and fades to nothing at the header's edge. Nothing glows across t
   in the grid below.
 - **Light theme.** The page colour is painted at the root so screens without their own
   Scaffold (Library) follow the chosen theme instead of showing the window background.
+- **States and secondary surfaces (0.23.1).** The error screen is centred with a
+  danger-tinted icon well and wrapping actions; empty-state drawings sit in a circular
+  pool of the accent; list-mode library rows are lifted cards; status pills, icon badges
+  and skeleton cards use the same capsule and cover radii as the rest of the app; the
+  first-run screens carry the same corner lamplight; the cover stand-in scales its frame
+  and initials to its width so a list thumbnail is never out of proportion.
 
 ## Accessibility and guardrails
 

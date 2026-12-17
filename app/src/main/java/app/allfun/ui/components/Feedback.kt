@@ -52,10 +52,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 import kotlinx.coroutines.delay
@@ -179,7 +181,7 @@ fun PosterSkeleton(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(MaterialTheme.shapes.medium)
+                .clip(RoundedCornerShape(LocalAllFunRadii.current.cover))
                 .background(brush)
         )
         Spacer(Modifier.height(8.dp))
@@ -222,7 +224,10 @@ fun GridSkeleton(
     }
 }
 
-/** Small, labelled status chip. The text carries the meaning, not only the colour. */
+/**
+ * Small, labelled status pill: a quiet neutral capsule with the status colour carried by
+ * the text. The text carries the meaning, not only the colour.
+ */
 @Composable
 fun StatusPill(
     text: String,
@@ -230,21 +235,24 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     maxLines: Int = 1
 ) {
-    val shape = MaterialTheme.shapes.extraSmall
+    val colors = AllFun.colors
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.chip)
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
         color = tint,
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .clip(shape)
-            .border(1.dp, tint.copy(alpha = 0.6f), shape)
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+            .background(colors.surface2)
+            .border(1.dp, colors.hairline, shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
 
-/** An icon inside a tinted, rounded square; the app's small visual signature. */
+/** An icon inside a tinted pebble; the app's small visual signature. */
 @Composable
 fun IconBadge(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
@@ -252,11 +260,17 @@ fun IconBadge(
     modifier: Modifier = Modifier,
     size: Int = 44
 ) {
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.cover)
     Box(
         modifier = modifier
             .size(size.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(tint.copy(alpha = 0.14f)),
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(tint.copy(alpha = 0.20f), tint.copy(alpha = 0.10f))
+                )
+            )
+            .border(1.dp, tint.copy(alpha = 0.20f), shape),
         contentAlignment = Alignment.Center
     ) {
         androidx.compose.material3.Icon(

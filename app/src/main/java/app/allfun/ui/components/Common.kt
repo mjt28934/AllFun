@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -44,7 +45,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -155,8 +158,7 @@ fun FallbackCover(title: String, modifier: Modifier = Modifier) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
     val coverShape = RoundedCornerShape(radii.cover)
-    val frameShape = RoundedCornerShape((radii.cover - 6.dp).coerceAtLeast(2.dp))
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .clip(coverShape)
             .background(
@@ -170,29 +172,36 @@ fun FallbackCover(title: String, modifier: Modifier = Modifier) {
             .border(1.dp, colors.hairline, coverShape),
         contentAlignment = Alignment.Center
     ) {
+        // The frame, rule and initials are sized from the cover's own width, so a 48 dp
+        // list thumbnail and a full-width banner both read as the same bound book.
+        val unit = maxWidth.value
+        val inset = (unit * 0.075f).coerceIn(3f, 11f).dp
+        val frameShape = RoundedCornerShape((radii.cover - inset).coerceAtLeast(2.dp))
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(9.dp)
+                .padding(inset)
                 .border(1.dp, colors.hairline.copy(alpha = 0.65f), frameShape)
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(
                 Modifier
-                    .width(20.dp)
+                    .width((unit * 0.13f).coerceIn(8f, 22f).dp)
                     .height(2.dp)
                     .clip(RoundedCornerShape(1.dp))
                     .background(colors.accent.copy(alpha = 0.75f))
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height((unit * 0.055f).coerceIn(3f, 9f).dp))
             Text(
                 text = title.take(2).uppercase(),
                 style = MaterialTheme.typography.headlineMedium.copy(
                     fontFamily = AllFunFonts.Serif,
-                    fontSize = 30.sp,
-                    letterSpacing = 1.sp
+                    fontSize = (unit * 0.22f).coerceIn(11f, 34f).sp,
+                    lineHeight = (unit * 0.24f).coerceIn(12f, 38f).sp,
+                    letterSpacing = (unit * 0.012f).sp
                 ),
-                color = colors.textTertiary
+                color = colors.textTertiary,
+                maxLines = 1
             )
         }
     }
@@ -485,25 +494,37 @@ fun MediaListRow(
         else androidx.compose.animation.core.tween(Motion.FAST),
         label = "favoriteColor"
     )
+    val cardShape = RoundedCornerShape(radii.group)
+    // A lifted card rather than a bare row: in list mode each title reads as its own
+    // object on the page, matching the groups used in Settings and the detail sheet.
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .focusOutline(RoundedCornerShape(radii.group))
+            .padding(horizontal = 20.dp, vertical = 5.dp)
+            .clip(cardShape)
+            .background(colors.surface1)
+            .border(1.dp, colors.hairline, cardShape)
+            .focusOutline(cardShape)
             .clickable(
                 interactionSource = interaction,
                 indication = ripple(),
                 onClickLabel = "Open ${media.title}",
                 onClick = onClick
             )
-            .heightIn(min = 72.dp)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .heightIn(min = 76.dp)
+            .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .width(44.dp)
-                .height(66.dp)
-                .shadow(4.dp, RoundedCornerShape(radii.cover))
+                .width(48.dp)
+                .height(72.dp)
+                .shadow(
+                    elevation = 4.dp,
+                    shape = RoundedCornerShape(radii.cover),
+                    ambientColor = Color.Black.copy(alpha = 0.35f),
+                    spotColor = Color.Black.copy(alpha = 0.35f)
+                )
                 .clip(RoundedCornerShape(radii.cover))
                 .background(colors.surface2)
         ) {
@@ -691,11 +712,35 @@ fun EmptyState(
             .padding(start = 20.dp, end = 20.dp, top = 120.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        EmptyIllustrationArt(
-            kind = illustration,
-            modifier = Modifier.size(width = 120.dp, height = 80.dp)
-        )
-        Spacer(Modifier.height(16.dp))
+        // The drawing sits in a shallow pool of the accent colour, the same corner light
+        // the header uses, so the illustration belongs to the page instead of floating on it.
+        Box(
+            modifier = Modifier
+                .size(width = 140.dp, height = 96.dp)
+                .drawBehind {
+                    // A circle, not a rectangle: the glow reaches zero exactly at the
+                    // drawing's edge, so no box outline ever shows behind the illustration.
+                    val pool = size.minDimension * 0.5f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.accent.copy(alpha = if (colors.isDark) 0.17f else 0.11f),
+                                colors.accent.copy(alpha = if (colors.isDark) 0.06f else 0.04f),
+                                Color.Transparent
+                            )
+                        ),
+                        radius = pool,
+                        center = Offset(size.width * 0.5f, size.height * 0.5f)
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            EmptyIllustrationArt(
+                kind = illustration,
+                modifier = Modifier.size(width = 120.dp, height = 80.dp)
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
