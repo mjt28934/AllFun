@@ -56,6 +56,24 @@ class ThemePaletteTest {
     }
 
     @Test
+    fun `dark pages are lifted off black unless the user asks for AMOLED`() {
+        for (tone in ThemeTone.entries) {
+            val dark = paletteFor(AccentPalette.AMBER.name, dark = true, amoled = false, tone = tone)
+            val amoled = paletteFor(AccentPalette.AMBER.name, dark = true, amoled = true, tone = tone)
+            assertTrue("$tone dark page should not be pure black", dark.bg.luminance() > 0.004f)
+            assertTrue(
+                "$tone cards should separate from the page",
+                dark.surface2.luminance() > dark.bg.luminance()
+            )
+            assertEquals("$tone AMOLED page stays black", Color.Black, amoled.bg)
+            assertTrue(
+                "$tone AMOLED cards should lift off black",
+                amoled.surface2.luminance() > amoled.bg.luminance()
+            )
+        }
+    }
+
+    @Test
     fun `tones produce different page colours`() {
         val backgrounds = ThemeTone.entries.map { tone ->
             paletteFor(AccentPalette.AMBER.name, dark = true, amoled = false, tone = tone).bg

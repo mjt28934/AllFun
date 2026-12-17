@@ -1,6 +1,7 @@
 package app.allfun.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.LocalAllFunRadii
 
 /**
  * The Quiet Reading Room dialog: paper surface, serif title, flat text actions. Used
@@ -51,6 +53,7 @@ fun AllFunDialog(
 ) {
     // Leave the status bar, the gesture area and a margin visible around the card.
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp - 120.dp
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.group)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -66,8 +69,9 @@ fun AllFunDialog(
                     .widthIn(max = 440.dp)
                     .fillMaxWidth()
                     .heightIn(max = maxHeight)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(shape)
                     .background(color = AllFun.colors.surface1)
+                    .border(1.dp, AllFun.colors.hairline.copy(alpha = 0.8f), shape)
                     .padding(horizontal = 22.dp, vertical = 20.dp)
             ) {
                 // fill = false keeps a short dialog short; the weight only matters once the

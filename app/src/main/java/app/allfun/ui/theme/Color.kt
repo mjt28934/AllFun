@@ -91,8 +91,8 @@ internal fun accentFamily(name: String, dark: Boolean): AccentFamily = when (nam
         AccentFamily(Color(0xFF5C5548), Color(0xFFFFFFFF), Color(0xFFE7E1D6))
     }
     else -> if (dark) {
-        // The default accent: warm amber, 8.6:1 on the dark background.
-        AccentFamily(Color(0xFFE3A04A), Color(0xFF1A1206), Color(0xFF3A2A14))
+        // The default accent: a soft honey amber, readable on the warm charcoal page.
+        AccentFamily(Color(0xFFE6AE68), Color(0xFF1F1506), Color(0xFF3B2C18))
     } else {
         AccentFamily(Color(0xFF8A5209), Color(0xFFFFF8EC), Color(0xFFF2DEBF))
     }
@@ -120,7 +120,7 @@ internal fun paletteFor(
         accent = family.accent,
         onAccent = family.onAccent,
         accentContainer = family.container,
-        danger = if (dark) Color(0xFFE0715F) else Color(0xFFB3402F),
+        danger = if (dark) Color(0xFFE87F6D) else Color(0xFFB3402F),
         success = if (dark) Color(0xFF8FB573) else Color(0xFF4F6B39),
         markMovies = if (dark) Color(0xFF86A8C4) else Color(0xFF456B8A),
         markBooks = if (dark) Color(0xFFA9B58A) else Color(0xFF5E6B3F),
@@ -143,50 +143,53 @@ private data class ToneSurfaces(
 
 private fun toneSurfaces(tone: ThemeTone, dark: Boolean, amoled: Boolean): ToneSurfaces {
     if (dark) {
+        // Outside AMOLED the page is a lifted warm charcoal rather than near-black: dark
+        // enough to read in bed, soft enough that edges do not cut like black glass. AMOLED
+        // keeps a true-black page and only lifts the cards off it.
         return when (tone) {
             ThemeTone.WARM -> ToneSurfaces(
-                bg = if (amoled) Color(0xFF000000) else Color(0xFF0B0A08),
-                surface1 = if (amoled) Color(0xFF0A0907) else Color(0xFF14120E),
-                surface2 = if (amoled) Color(0xFF12100D) else Color(0xFF1D1A15),
-                surface3 = if (amoled) Color(0xFF1A1712) else Color(0xFF2A251E),
-                hairline = Color(0xFF322C24),
-                outlineStrong = Color(0xFF4A4238),
-                textPrimary = Color(0xFFF0EADE),
-                textSecondary = Color(0xFFB0A79A),
-                textTertiary = Color(0xFF8B8376)
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF17130E),
+                surface1 = if (amoled) Color(0xFF15120E) else Color(0xFF201C16),
+                surface2 = if (amoled) Color(0xFF1D1914) else Color(0xFF29241C),
+                surface3 = if (amoled) Color(0xFF26211A) else Color(0xFF332D23),
+                hairline = if (amoled) Color(0xFF38322A) else Color(0xFF3E372C),
+                outlineStrong = if (amoled) Color(0xFF52493C) else Color(0xFF5A5042),
+                textPrimary = Color(0xFFF5EFE3),
+                textSecondary = Color(0xFFC1B6A5),
+                textTertiary = Color(0xFF9A8F7E)
             )
             ThemeTone.SLATE -> ToneSurfaces(
-                bg = if (amoled) Color(0xFF000000) else Color(0xFF0C0E11),
-                surface1 = if (amoled) Color(0xFF080A0C) else Color(0xFF14171B),
-                surface2 = if (amoled) Color(0xFF101317) else Color(0xFF1B1F24),
-                surface3 = if (amoled) Color(0xFF171B20) else Color(0xFF232830),
-                hairline = Color(0xFF2A3038),
-                outlineStrong = Color(0xFF3D454F),
-                textPrimary = Color(0xFFE6E9EE),
-                textSecondary = Color(0xFFA6AEB9),
-                textTertiary = Color(0xFF8C95A1)
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF15181C),
+                surface1 = if (amoled) Color(0xFF13161A) else Color(0xFF1E2228),
+                surface2 = if (amoled) Color(0xFF1B1F25) else Color(0xFF282D34),
+                surface3 = if (amoled) Color(0xFF242A31) else Color(0xFF323840),
+                hairline = if (amoled) Color(0xFF343B44) else Color(0xFF3D444D),
+                outlineStrong = if (amoled) Color(0xFF4D5763) else Color(0xFF57616D),
+                textPrimary = Color(0xFFEDF0F5),
+                textSecondary = Color(0xFFB6C0CB),
+                textTertiary = Color(0xFF909BA7)
             )
             ThemeTone.MIDNIGHT -> ToneSurfaces(
-                bg = if (amoled) Color(0xFF000000) else Color(0xFF090D15),
-                surface1 = if (amoled) Color(0xFF060910) else Color(0xFF101724),
-                surface2 = if (amoled) Color(0xFF0C111B) else Color(0xFF161F30),
-                surface3 = if (amoled) Color(0xFF131926) else Color(0xFF1E2A3E),
-                hairline = Color(0xFF26324A),
-                outlineStrong = Color(0xFF3A4966),
-                textPrimary = Color(0xFFE4EAF5),
-                textSecondary = Color(0xFFA3AFC4),
-                textTertiary = Color(0xFF8896AE)
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF101724),
+                surface1 = if (amoled) Color(0xFF101622) else Color(0xFF182133),
+                surface2 = if (amoled) Color(0xFF192235) else Color(0xFF202B41),
+                surface3 = if (amoled) Color(0xFF222E46) else Color(0xFF28354F),
+                hairline = if (amoled) Color(0xFF32415C) else Color(0xFF34435E),
+                outlineStrong = if (amoled) Color(0xFF485B7C) else Color(0xFF4C5F81),
+                textPrimary = Color(0xFFEAF0FA),
+                textSecondary = Color(0xFFB4C1D7),
+                textTertiary = Color(0xFF8F9DB7)
             )
             ThemeTone.FOREST -> ToneSurfaces(
-                bg = if (amoled) Color(0xFF000000) else Color(0xFF0A100C),
-                surface1 = if (amoled) Color(0xFF070C09) else Color(0xFF121A15),
-                surface2 = if (amoled) Color(0xFF0D1410) else Color(0xFF18241D),
-                surface3 = if (amoled) Color(0xFF131C16) else Color(0xFF203026),
-                hairline = Color(0xFF2A3A30),
-                outlineStrong = Color(0xFF3C5144),
-                textPrimary = Color(0xFFE4EDE5),
-                textSecondary = Color(0xFFA5B6A8),
-                textTertiary = Color(0xFF8A9C8E)
+                bg = if (amoled) Color(0xFF000000) else Color(0xFF111914),
+                surface1 = if (amoled) Color(0xFF111813) else Color(0xFF19231C),
+                surface2 = if (amoled) Color(0xFF19231C) else Color(0xFF212E26),
+                surface3 = if (amoled) Color(0xFF222F27) else Color(0xFF2A3A30),
+                hairline = if (amoled) Color(0xFF33473A) else Color(0xFF35483B),
+                outlineStrong = if (amoled) Color(0xFF4A6252) else Color(0xFF4D6554),
+                textPrimary = Color(0xFFE9F1EA),
+                textSecondary = Color(0xFFB4C5B7),
+                textTertiary = Color(0xFF90A393)
             )
         }
     }

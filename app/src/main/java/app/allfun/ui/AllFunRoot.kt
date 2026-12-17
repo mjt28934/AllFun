@@ -216,10 +216,10 @@ private fun AllFunBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(16.dp, shape, clip = false)
+                .shadow(18.dp, shape, clip = false)
                 .clip(shape)
-                .background(colors.surface1)
-                .border(1.dp, colors.hairline, shape)
+                .background(colors.surface1.copy(alpha = 0.96f))
+                .border(1.dp, colors.hairline.copy(alpha = 0.85f), shape)
                 // Sized by its own content with a 62 dp floor, not a fixed height: the labels
                 // keep their full height at large font scales, and IntrinsicSize.Min lets
                 // each item fill that measured height.

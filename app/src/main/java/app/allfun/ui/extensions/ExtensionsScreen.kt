@@ -931,7 +931,7 @@ private fun VideoDiscover(
 private fun StremioInstallCard(installedCount: Int, onAdd: () -> Unit) {
     Surface(
         color = AllFun.colors.surface2,
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(1.dp, AllFun.colors.hairline),
         modifier = Modifier
             .fillMaxWidth()
@@ -1236,8 +1236,12 @@ private fun ExtensionRow(
                             color = AllFun.colors.textSecondary,
                             maxLines = 1,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .border(1.dp, AllFun.colors.hairline, RoundedCornerShape(4.dp))
+                                .clip(MaterialTheme.shapes.extraSmall)
+                                .border(
+                                    1.dp,
+                                    AllFun.colors.hairline,
+                                    MaterialTheme.shapes.extraSmall
+                                )
                                 .padding(horizontal = 4.dp, vertical = 2.dp)
                         )
                     }
@@ -1248,11 +1252,11 @@ private fun ExtensionRow(
                             style = AllFunType.overline,
                             color = AllFun.colors.danger,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(MaterialTheme.shapes.extraSmall)
                                 .border(
                                     1.dp,
                                     AllFun.colors.danger.copy(alpha = 0.6f),
-                                    RoundedCornerShape(4.dp)
+                                    MaterialTheme.shapes.extraSmall
                                 )
                                 .padding(horizontal = 4.dp, vertical = 1.dp)
                         )
@@ -1297,7 +1301,7 @@ private fun ExtensionRow(
 private fun ExtensionAvatar(url: String?, name: String, modifier: Modifier) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MaterialTheme.shapes.small)
             .background(AllFun.colors.surface2),
         contentAlignment = Alignment.Center
     ) {

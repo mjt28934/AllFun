@@ -230,6 +230,7 @@ fun StatusPill(
     modifier: Modifier = Modifier,
     maxLines: Int = 1
 ) {
+    val shape = MaterialTheme.shapes.extraSmall
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
@@ -237,8 +238,8 @@ fun StatusPill(
         maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .border(1.dp, tint.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+            .clip(shape)
+            .border(1.dp, tint.copy(alpha = 0.6f), shape)
             .padding(horizontal = 6.dp, vertical = 2.dp)
     )
 }

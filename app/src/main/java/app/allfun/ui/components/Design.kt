@@ -61,6 +61,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +77,11 @@ import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 
-/** One button, four shapes. No tonal pills, no elevation, no shadow. */
+/**
+ * One button, four shapes. Primary carries a gentle top-to-bottom sheen, secondary and
+ * compact sit on a soft tonal fill instead of a bare outline, and there is still no drop
+ * shadow: depth comes from the tint, not from elevation.
+ */
 enum class AllFunButtonVariant { PRIMARY, SECONDARY, COMPACT, TEXT }
 
 /**
@@ -109,7 +114,8 @@ fun AllFunButton(
     // On a filled red button the label is the page colour: dark on the pale dark-theme red,
     // light on the deep light-theme red. The palette test pins that pair at 4.5:1 or better.
     val onFill = if (danger) colors.bg else colors.onAccent
-    val outline = if (danger) colors.danger else colors.outlineStrong
+    val outline = if (danger) colors.danger.copy(alpha = 0.55f) else colors.hairline
+    val tonalFill = if (danger) colors.danger.copy(alpha = 0.12f) else colors.surface2
     val label = when {
         variant == AllFunButtonVariant.PRIMARY -> onFill
         variant == AllFunButtonVariant.TEXT -> if (danger) colors.danger else colors.accent
@@ -123,9 +129,19 @@ fun AllFunButton(
         .clip(shape)
         .then(
             when (variant) {
-                AllFunButtonVariant.PRIMARY -> Modifier.background(fill)
+                AllFunButtonVariant.PRIMARY -> Modifier.background(
+                    Brush.verticalGradient(
+                        listOf(
+                            lerp(fill, Color.White, 0.10f),
+                            fill,
+                            lerp(fill, Color.Black, 0.08f)
+                        )
+                    )
+                )
                 AllFunButtonVariant.SECONDARY, AllFunButtonVariant.COMPACT ->
-                    Modifier.border(1.dp, outline, shape)
+                    Modifier
+                        .background(tonalFill)
+                        .border(1.dp, outline, shape)
                 AllFunButtonVariant.TEXT -> Modifier
             }
         )
@@ -202,7 +218,7 @@ fun AllFunChip(
                     if (selected) Modifier.background(colors.accent)
                     else Modifier
                         .background(colors.surface2)
-                        .border(1.dp, colors.hairline, shape)
+                        .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 7.dp),
@@ -600,12 +616,14 @@ fun SettingsGroup(
                 modifier = Modifier.padding(start = 20.dp, top = 24.dp, bottom = 8.dp)
             )
         }
+        val shape = RoundedCornerShape(radii.group)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
-                .clip(RoundedCornerShape(radii.group))
-                .background(colors.surface2),
+                .clip(shape)
+                .background(colors.surface2)
+                .border(1.dp, colors.hairline.copy(alpha = 0.75f), shape),
             content = content
         )
     }
@@ -699,15 +717,15 @@ fun AllFunSheet(
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = colors.surface3,
         contentColor = colors.textPrimary,
-        scrimColor = Color.Black.copy(alpha = 0.60f),
+        scrimColor = Color.Black.copy(alpha = 0.50f),
         shape = RoundedCornerShape(topStart = radii.sheet, topEnd = radii.sheet),
         dragHandle = {
             Box(
                 Modifier
                     .padding(top = 8.dp, bottom = 4.dp)
-                    .size(width = 32.dp, height = 4.dp)
+                    .size(width = 36.dp, height = 4.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(colors.outlineStrong)
+                    .background(colors.outlineStrong.copy(alpha = 0.7f))
             )
         }
     ) {

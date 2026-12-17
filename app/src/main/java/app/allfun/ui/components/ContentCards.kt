@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,11 +106,15 @@ fun ContentCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
+                .shadow(
+                    elevation = if (AllFun.colors.isDark) 8.dp else 14.dp,
+                    shape = coverShape
+                )
                 .clip(coverShape)
                 .background(AllFun.colors.surface2)
                 .border(
                     width = 1.dp,
-                    color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.08f)
+                    color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.06f)
                     else AllFun.colors.hairline,
                     shape = coverShape
                 )
@@ -136,7 +141,7 @@ fun ContentCard(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(radii.badge))
                         .background(AllFun.colors.surface1.copy(alpha = 0.96f))
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -164,7 +169,7 @@ fun ContentCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(radii.badge))
                         .background(AllFun.colors.surface1.copy(alpha = 0.96f))
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 )
@@ -174,7 +179,7 @@ fun ContentCard(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
-                        .clip(RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(radii.badge))
                         .background(AllFun.colors.surface1.copy(alpha = 0.96f))
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically

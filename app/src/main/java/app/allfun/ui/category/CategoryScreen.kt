@@ -1253,7 +1253,7 @@ private fun SortSegmentedControl(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MaterialTheme.shapes.small)
             .background(AllFun.colors.surface2)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -1264,7 +1264,7 @@ private fun SortSegmentedControl(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 36.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(MaterialTheme.shapes.extraSmall)
                     .then(
                         if (active) Modifier.background(AllFun.colors.accentContainer)
                         else Modifier

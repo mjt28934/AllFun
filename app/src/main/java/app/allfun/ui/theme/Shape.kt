@@ -9,9 +9,10 @@ import app.allfun.data.settings.CornerStyle
 
 /**
  * Component radii, kept separate from Material's [Shapes] so a cover stays at a poster's
- * radius even when a sheet is at 28 dp. The user's corner-style setting shifts the whole
- * scale; the ROUNDED default is soft enough to read as a designed object, sharp enough that
- * a dense grid of posters does not turn into a row of pills.
+ * radius even when a sheet is at 32 dp. The user's corner-style setting shifts the whole
+ * scale. ROUNDED is the soft default: covers and groups round off like paper cards, while
+ * buttons and chips are almost capsule-shaped so they read as gentle controls rather than
+ * outlined boxes.
  */
 data class AllFunRadii(
     val cover: Dp,
@@ -26,8 +27,8 @@ data class AllFunRadii(
 )
 
 fun radiiFor(style: CornerStyle): AllFunRadii = when (style) {
-    CornerStyle.ROUNDED -> AllFunRadii(10.dp, 7.dp, 12.dp, 14.dp, 16.dp, 20.dp, 28.dp, 28.dp)
-    CornerStyle.SOFT -> AllFunRadii(14.dp, 10.dp, 16.dp, 18.dp, 20.dp, 24.dp, 32.dp, 32.dp)
+    CornerStyle.ROUNDED -> AllFunRadii(14.dp, 8.dp, 16.dp, 20.dp, 18.dp, 24.dp, 32.dp, 32.dp)
+    CornerStyle.SOFT -> AllFunRadii(18.dp, 10.dp, 20.dp, 24.dp, 22.dp, 28.dp, 36.dp, 36.dp)
     CornerStyle.SHARP -> AllFunRadii(3.dp, 3.dp, 6.dp, 8.dp, 8.dp, 10.dp, 14.dp, 16.dp)
 }
 
@@ -36,18 +37,18 @@ val LocalAllFunRadii = staticCompositionLocalOf { radiiFor(CornerStyle.ROUNDED) 
 /** Material shapes for the stock components that still use them. */
 fun materialShapesFor(style: CornerStyle): Shapes = when (style) {
     CornerStyle.ROUNDED -> Shapes(
-        extraSmall = RoundedCornerShape(6.dp),
-        small = RoundedCornerShape(10.dp),
-        medium = RoundedCornerShape(16.dp),
-        large = RoundedCornerShape(22.dp),
-        extraLarge = RoundedCornerShape(28.dp)
+        extraSmall = RoundedCornerShape(8.dp),
+        small = RoundedCornerShape(14.dp),
+        medium = RoundedCornerShape(20.dp),
+        large = RoundedCornerShape(26.dp),
+        extraLarge = RoundedCornerShape(32.dp)
     )
     CornerStyle.SOFT -> Shapes(
         extraSmall = RoundedCornerShape(10.dp),
         small = RoundedCornerShape(16.dp),
-        medium = RoundedCornerShape(22.dp),
-        large = RoundedCornerShape(26.dp),
-        extraLarge = RoundedCornerShape(32.dp)
+        medium = RoundedCornerShape(24.dp),
+        large = RoundedCornerShape(30.dp),
+        extraLarge = RoundedCornerShape(36.dp)
     )
     CornerStyle.SHARP -> Shapes(
         extraSmall = RoundedCornerShape(2.dp),
