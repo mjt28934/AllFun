@@ -9,10 +9,9 @@ import app.allfun.data.settings.CornerStyle
 
 /**
  * Component radii, kept separate from Material's [Shapes] so a cover stays at a poster's
- * radius even when a sheet is at 32 dp. The user's corner-style setting shifts the whole
- * scale. ROUNDED is the soft default: covers and groups round off like paper cards, while
- * buttons and chips are almost capsule-shaped so they read as gentle controls rather than
- * outlined boxes.
+ * radius even when a sheet is at 40 dp. The user's corner-style setting shifts the whole
+ * scale. ROUNDED is the soft default: covers are generously rounded, controls and chips are
+ * full capsules, and groups read as pebbles rather than boxes.
  */
 data class AllFunRadii(
     val cover: Dp,
@@ -27,9 +26,9 @@ data class AllFunRadii(
 )
 
 fun radiiFor(style: CornerStyle): AllFunRadii = when (style) {
-    CornerStyle.ROUNDED -> AllFunRadii(14.dp, 8.dp, 16.dp, 20.dp, 18.dp, 24.dp, 32.dp, 32.dp)
-    CornerStyle.SOFT -> AllFunRadii(18.dp, 10.dp, 20.dp, 24.dp, 22.dp, 28.dp, 36.dp, 36.dp)
-    CornerStyle.SHARP -> AllFunRadii(3.dp, 3.dp, 6.dp, 8.dp, 8.dp, 10.dp, 14.dp, 16.dp)
+    CornerStyle.ROUNDED -> AllFunRadii(18.dp, 10.dp, 20.dp, 24.dp, 24.dp, 28.dp, 36.dp, 36.dp)
+    CornerStyle.SOFT -> AllFunRadii(24.dp, 12.dp, 24.dp, 28.dp, 28.dp, 32.dp, 40.dp, 40.dp)
+    CornerStyle.SHARP -> AllFunRadii(4.dp, 4.dp, 8.dp, 10.dp, 10.dp, 12.dp, 16.dp, 16.dp)
 }
 
 val LocalAllFunRadii = staticCompositionLocalOf { radiiFor(CornerStyle.ROUNDED) }

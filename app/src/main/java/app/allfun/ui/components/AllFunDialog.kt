@@ -32,7 +32,7 @@ import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.LocalAllFunRadii
 
 /**
- * The Quiet Reading Room dialog: paper surface, serif title, flat text actions. Used
+ * The Aurora Ink dialog: lifted surface, serif title, flat text actions. Used
  * instead of Material's tonal AlertDialog so confirmation flows match the rest of the app.
  *
  * The body scrolls inside a height cap and the actions wrap onto a second line, so a long

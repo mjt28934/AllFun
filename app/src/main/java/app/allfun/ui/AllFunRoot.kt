@@ -192,11 +192,11 @@ private class LaunchDecision {
 }
 
 /**
- * A floating dock, not a wall-to-wall strip: it sits 16 dp in from the edges and 10 dp
- * above the navigation bar, so the page stays visible underneath and the app reads as
+ * A floating command dock, not a wall-to-wall strip: it sits 14 dp in from the edges and
+ * 12 dp above the navigation bar, so the page stays visible underneath and the app reads as
  * one sheet with a control resting on it. The surface is slightly translucent, so a cover
- * scrolling past shows through instead of disappearing behind a slab. Five equal items;
- * the selected one gets a solid accent icon well and a semibold label.
+ * scrolling past shows through instead of disappearing behind a slab. Five equal items; the
+ * selected one fills its slot with an accent-tinted capsule, while the rest stay quiet.
  */
 @Composable
 private fun AllFunBottomBar(
@@ -211,21 +211,27 @@ private fun AllFunBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .shadow(18.dp, shape, clip = false)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.40f),
+                    spotColor = Color.Black.copy(alpha = 0.40f)
+                )
                 .clip(shape)
-                .background(colors.surface1.copy(alpha = 0.96f))
-                .border(1.dp, colors.hairline.copy(alpha = 0.85f), shape)
-                // Sized by its own content with a 62 dp floor, not a fixed height: the labels
+                .background(colors.surface1.copy(alpha = 0.97f))
+                .border(1.dp, colors.hairline.copy(alpha = 0.9f), shape)
+                // Sized by its own content with a 68 dp floor, not a fixed height: the labels
                 // keep their full height at large font scales, and IntrinsicSize.Min lets
                 // each item fill that measured height.
-                .heightIn(min = 62.dp)
-                .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .heightIn(min = 68.dp)
+                .height(IntrinsicSize.Min)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { tab ->
@@ -246,13 +252,33 @@ private fun RowScope.BottomBarItem(
     onClick: () -> Unit
 ) {
     val colors = AllFun.colors
+    val radii = LocalAllFunRadii.current
     val haptic = LocalHapticFeedback.current
-    // No ripple rectangle: the accent rule and the filled icon are the selection state.
+    // No ripple rectangle: the filled capsule, icon and label are the selection state.
     val interaction = remember { MutableInteractionSource() }
+    val capsuleShape = RoundedCornerShape(radii.chip)
+    val container by animateColorAsState(
+        targetValue = if (selected) colors.accentContainer else Color.Transparent,
+        animationSpec = tween(
+            if (LocalReduceMotion.current) 0 else Motion.MEDIUM,
+            easing = Motion.EaseOut
+        ),
+        label = "navCapsule"
+    )
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.textSecondary,
+        animationSpec = tween(
+            if (LocalReduceMotion.current) 0 else Motion.FAST,
+            easing = Motion.EaseOut
+        ),
+        label = "navIcon"
+    )
     Box(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
+            .clip(capsuleShape)
+            .background(container)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -265,42 +291,25 @@ private fun RowScope.BottomBarItem(
                     onClick()
                 }
             )
-            .padding(horizontal = 4.dp),
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 8.dp)
+            modifier = Modifier.padding(vertical = 9.dp)
         ) {
-            val pill by animateColorAsState(
-                targetValue = if (selected) colors.accent else Color.Transparent,
-                animationSpec = tween(
-                    if (LocalReduceMotion.current) 0 else Motion.FAST,
-                    easing = Motion.EaseOut
-                ),
-                label = "navPill"
+            Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(23.dp)
             )
-            Box(
-                modifier = Modifier
-                    .width(44.dp)
-                    .height(28.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(pill),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (selected) tab.selectedIcon else tab.icon,
-                    contentDescription = null,
-                    tint = if (selected) colors.onAccent else colors.textSecondary,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = tab.label,
                 style = AllFunType.navLabel,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) colors.textPrimary else colors.textSecondary,
+                color = if (selected) colors.accent else colors.textTertiary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 2.dp)
@@ -404,7 +413,10 @@ fun AllFunRoot(container: AppContainer) {
             else fadeOut(tween(Motion.FAST))
         }
 
-        Box(Modifier.fillMaxSize()) {
+        // The page colour sits on the root so a screen without its own Scaffold (Library)
+        // still follows the chosen theme instead of letting the window background show
+        // through, which stayed dark in light mode.
+        Box(Modifier.fillMaxSize().background(AllFun.colors.bg)) {
             // The dock floats over the page rather than owning a band of the Scaffold, so a
             // list can scroll underneath it and the gap around it shows the page instead of a
             // solid strip. Screens read LocalDockInset and pad their own content instead.

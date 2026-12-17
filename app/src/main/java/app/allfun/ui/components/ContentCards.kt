@@ -108,13 +108,19 @@ fun ContentCard(
                 .aspectRatio(2f / 3f)
                 .shadow(
                     elevation = if (AllFun.colors.isDark) 8.dp else 14.dp,
-                    shape = coverShape
+                    shape = coverShape,
+                    ambientColor = Color.Black.copy(
+                        alpha = if (AllFun.colors.isDark) 0.55f else 0.18f
+                    ),
+                    spotColor = Color.Black.copy(
+                        alpha = if (AllFun.colors.isDark) 0.55f else 0.18f
+                    )
                 )
                 .clip(coverShape)
                 .background(AllFun.colors.surface2)
                 .border(
                     width = 1.dp,
-                    color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.06f)
+                    color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.10f)
                     else AllFun.colors.hairline,
                     shape = coverShape
                 )
@@ -122,28 +128,47 @@ fun ContentCard(
             CoverImage(
                 url = item.stub.coverUrl,
                 title = item.title,
-                modifier = Modifier.fillMaxSize()
-            )
-            // A short scrim keeps badges and the progress rule legible over bright art.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(72.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.42f))
-                        )
+                modifier = Modifier.fillMaxSize(),
+                overlay = {
+                    // Artwork gets a tinted wash at the top so it seats in the current
+                    // accent, and a short bottom scrim so badges stay legible over bright art.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        AllFun.colors.accent.copy(
+                                            alpha = if (AllFun.colors.isDark) 0.22f else 0.10f
+                                        ),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(72.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.48f))
+                                )
+                            )
+                    )
+                }
             )
             if (!format.isNullOrBlank()) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .padding(6.dp)
+                        .padding(7.dp)
                         .clip(RoundedCornerShape(radii.badge))
-                        .background(AllFun.colors.surface1.copy(alpha = 0.96f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -156,7 +181,7 @@ fun ContentCard(
                     Text(
                         text = format,
                         style = MaterialTheme.typography.labelSmall,
-                        color = AllFun.colors.textPrimary,
+                        color = Color.White,
                         maxLines = 1
                     )
                 }
@@ -165,36 +190,36 @@ fun ContentCard(
                 Text(
                     text = "+${item.alternateCount}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = AllFun.colors.textPrimary,
+                    color = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .padding(7.dp)
                         .clip(RoundedCornerShape(radii.badge))
-                        .background(AllFun.colors.surface1.copy(alpha = 0.96f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .background(Color.Black.copy(alpha = 0.56f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp)
                 )
             }
             if (downloadLabel != null) {
                 Row(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(start = 6.dp, end = 6.dp, bottom = 6.dp)
+                        .padding(start = 7.dp, end = 7.dp, bottom = 7.dp)
                         .clip(RoundedCornerShape(radii.badge))
-                        .background(AllFun.colors.surface1.copy(alpha = 0.96f))
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .background(AllFun.colors.accent)
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
                         Icons.Outlined.Download,
                         contentDescription = null,
-                        tint = AllFun.colors.textSecondary,
+                        tint = AllFun.colors.onAccent,
                         modifier = Modifier.size(11.dp)
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(
                         text = downloadLabel,
                         style = MaterialTheme.typography.labelSmall,
-                        color = AllFun.colors.textPrimary,
+                        color = AllFun.colors.onAccent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -205,14 +230,14 @@ fun ContentCard(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(2.dp)
+                        .height(3.dp)
                         .background(AllFun.colors.hairline)
                 ) {
-                    AnimatedProgress(progress = progress, height = 2)
+                    AnimatedProgress(progress = progress, height = 3)
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(9.dp))
         Text(
             text = item.title,
             style = MaterialTheme.typography.titleSmall,
@@ -221,7 +246,7 @@ fun ContentCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(3.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier

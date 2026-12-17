@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -71,16 +72,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.allfun.ui.theme.AllFun
-import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 
 /**
- * One button, four shapes. Primary carries a gentle top-to-bottom sheen, secondary and
- * compact sit on a soft tonal fill instead of a bare outline, and there is still no drop
- * shadow: depth comes from the tint, not from elevation.
+ * One button, four shapes. Primary is a softly lit capsule with a restrained lift, secondary
+ * sits on a lifted surface fill, compact is a tonal accent pill for dense rows and text is
+ * the bare link-style action.
  */
 enum class AllFunButtonVariant { PRIMARY, SECONDARY, COMPACT, TEXT }
 
@@ -108,7 +108,7 @@ fun AllFunButton(
 ) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
-    val height = if (variant == AllFunButtonVariant.COMPACT) 36.dp else 44.dp
+    val height = if (variant == AllFunButtonVariant.COMPACT) 38.dp else 48.dp
     val shape = RoundedCornerShape(radii.button)
     val fill = if (danger) colors.danger else colors.accent
     // On a filled red button the label is the page colour: dark on the pale dark-theme red,
@@ -116,32 +116,45 @@ fun AllFunButton(
     val onFill = if (danger) colors.bg else colors.onAccent
     val outline = if (danger) colors.danger.copy(alpha = 0.55f) else colors.hairline
     val tonalFill = if (danger) colors.danger.copy(alpha = 0.12f) else colors.surface2
+    val compactFill = if (danger) colors.danger.copy(alpha = 0.14f) else colors.accentContainer
     val label = when {
         variant == AllFunButtonVariant.PRIMARY -> onFill
         variant == AllFunButtonVariant.TEXT -> if (danger) colors.danger else colors.accent
+        variant == AllFunButtonVariant.COMPACT -> if (danger) colors.danger else colors.accent
         danger -> colors.danger
         else -> colors.textPrimary
     }
     val visual = Modifier
         .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
         .heightIn(min = height)
-        .then(if (variant == AllFunButtonVariant.COMPACT) Modifier.widthIn(min = 72.dp) else Modifier)
+        .then(if (variant == AllFunButtonVariant.COMPACT) Modifier.widthIn(min = 76.dp) else Modifier)
+        .then(
+            if (variant == AllFunButtonVariant.PRIMARY) {
+                Modifier.shadow(
+                    elevation = 4.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = 0.30f),
+                    spotColor = fill.copy(alpha = 0.28f)
+                )
+            } else {
+                Modifier
+            }
+        )
         .clip(shape)
         .then(
             when (variant) {
-                AllFunButtonVariant.PRIMARY -> Modifier.background(
-                    Brush.verticalGradient(
-                        listOf(
-                            lerp(fill, Color.White, 0.10f),
-                            fill,
-                            lerp(fill, Color.Black, 0.08f)
+                AllFunButtonVariant.PRIMARY -> Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(lerp(fill, Color.White, 0.14f), fill)
                         )
                     )
-                )
-                AllFunButtonVariant.SECONDARY, AllFunButtonVariant.COMPACT ->
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
+                AllFunButtonVariant.SECONDARY ->
                     Modifier
                         .background(tonalFill)
                         .border(1.dp, outline, shape)
+                AllFunButtonVariant.COMPACT -> Modifier.background(compactFill)
                 AllFunButtonVariant.TEXT -> Modifier
             }
         )
@@ -151,7 +164,11 @@ fun AllFunButton(
             onClick = onClick
         )
         .padding(
-            horizontal = if (variant == AllFunButtonVariant.TEXT) 4.dp else 16.dp,
+            horizontal = when (variant) {
+                AllFunButtonVariant.TEXT -> 6.dp
+                AllFunButtonVariant.COMPACT -> 16.dp
+                else -> 20.dp
+            },
             vertical = 0.dp
         )
         .alpha(if (enabled) 1f else 0.45f)
@@ -172,7 +189,7 @@ fun AllFunButton(
             } else {
                 MaterialTheme.typography.labelLarge
             },
-            fontWeight = FontWeight.Medium,
+            fontWeight = FontWeight.SemiBold,
             color = label,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -193,8 +210,8 @@ fun AllFunButton(
 }
 
 /**
- * A 34 dp chip with a padded hit area. The selected chip is a solid accent fill: at a
- * glance it reads as one state, not as a slightly different outline.
+ * A 36 dp capsule chip with a padded hit area. The selected chip is a solid accent fill
+ * with a faint matching glow; unselected chips rest on a lifted surface with a hairline.
  */
 @Composable
 fun AllFunChip(
@@ -212,16 +229,16 @@ fun AllFunChip(
     ) {
         Box(
             modifier = Modifier
-                .heightIn(min = 34.dp)
+                .heightIn(min = 36.dp)
                 .clip(shape)
                 .then(
                     if (selected) Modifier.background(colors.accent)
                     else Modifier
-                        .background(colors.surface2)
-                        .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
+                        .background(colors.surface1)
+                        .border(1.dp, colors.hairline, shape)
                 )
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -235,7 +252,7 @@ fun AllFunChip(
     }
 }
 
-/** Search field: 48 dp, surface2, hairline, accent border only on focus. */
+/** Search field: 54 dp capsule, lifted surface, accent rim on focus. */
 @Composable
 fun SearchField(
     value: String,
@@ -254,11 +271,15 @@ fun SearchField(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp)
+            .heightIn(min = 54.dp)
             .clip(shape)
             .background(colors.surface1)
-            .border(1.dp, if (focused) colors.accent else colors.hairline, shape)
-            .padding(horizontal = 12.dp),
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) colors.accent else colors.hairline,
+                shape = shape
+            )
+            .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
@@ -274,10 +295,10 @@ fun SearchField(
             Icon(
                 Icons.Outlined.Search,
                 contentDescription = null,
-                tint = colors.textTertiary,
+                tint = if (focused) colors.accent else colors.textTertiary,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(12.dp))
         }
         BasicTextField(
             value = value,
@@ -323,7 +344,7 @@ fun SearchField(
     }
 }
 
-/** A quiet form field: hairline border, accent on focus, label above the value. */
+/** A lifted form field: surface fill, hairline border, accent rim on focus, label above. */
 @Composable
 fun AllFunTextField(
     value: String,
@@ -358,11 +379,15 @@ fun AllFunTextField(
             visualTransformation = visualTransformation,
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
+                .heightIn(min = 50.dp)
                 .clip(shape)
-                .background(colors.surface2)
-                .border(1.dp, if (focused) colors.accent else colors.hairline, shape)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .background(colors.surface1)
+                .border(
+                    width = if (focused) 1.5.dp else 1.dp,
+                    color = if (focused) colors.accent else colors.hairline,
+                    shape = shape
+                )
+                .padding(horizontal = 14.dp, vertical = 13.dp),
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty() && placeholder != null) {
@@ -382,7 +407,8 @@ fun AllFunTextField(
 }
 
 /**
- * Text tabs with an accent underline; used for Installed / Discover / Updates.
+ * Capsule tabs; used for Installed / Discover / Updates. The selected tab is a filled
+ * accent-tinted pill, the rest sit on the page as plain labels.
  *
  * The row scrolls horizontally and keeps the selected tab in view, so a tab at the end of a
  * five-item set (Installed / Discover / Updates / Repositories / Disabled) is never selected
@@ -397,6 +423,7 @@ fun AllFunTabs(
     modifier: Modifier = Modifier
 ) {
     val colors = AllFun.colors
+    val radii = LocalAllFunRadii.current
     val listState = rememberLazyListState()
     // Bring the active tab into view after a programmatic change (a deep link, a restored
     // screen, or a selection made past the right edge). A tab that is already fully visible
@@ -446,34 +473,28 @@ fun AllFunTabs(
                     )
                 }
             ),
-        // 16 dp rather than 20: five counted tabs then fit one row at phone widths.
-        // Fewer tabs simply read a little tighter.
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+        // 8 dp between capsules: five counted tabs still fit one row at phone widths while
+        // each pill keeps its own rounded silhouette.
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(labels.size) { index ->
             val label = labels[index]
             val selected = index == selectedIndex
-            Column(
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .clickable(role = Role.Tab, onClick = { onSelect(index) })
-                    .padding(top = 10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+            Box(
+                modifier = Modifier.minimumInteractiveComponentSize(),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (selected) colors.textPrimary else colors.textSecondary,
-                    maxLines = 1
-                )
-                Spacer(Modifier.height(8.dp))
-                Box(
+                    color = if (selected) colors.accent else colors.textSecondary,
+                    maxLines = 1,
                     modifier = Modifier
-                        .height(3.dp)
-                        .width(if (selected) 26.dp else 0.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(if (selected) colors.accent else Color.Transparent)
+                        .clip(RoundedCornerShape(radii.chip))
+                        .background(if (selected) colors.accentContainer else Color.Transparent)
+                        .clickable(role = Role.Tab, onClick = { onSelect(index) })
+                        .padding(horizontal = 14.dp, vertical = 9.dp)
                 )
             }
         }
@@ -483,13 +504,13 @@ fun AllFunTabs(
 /** Width of the trailing "there is more to the right" fade. */
 private val FADE_WIDTH = 28.dp
 
-/** Section header: small caps in the tertiary colour, optional text action. */
+/** Section header: small tracked caps in the accent colour. */
 @Composable
 fun Overline(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
         style = AllFunType.overline,
-        color = AllFun.colors.textTertiary,
+        color = AllFun.colors.accent,
         modifier = modifier
     )
 }
@@ -513,69 +534,94 @@ fun AppTopBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     val colors = AllFun.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = if (collapsed) 56.dp else 0.dp)
-            .padding(
-                start = if (onBack != null) 4.dp else 20.dp,
-                end = 8.dp,
-                top = if (collapsed) 6.dp else 12.dp,
-                bottom = if (collapsed) 4.dp else 6.dp
-            )
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary
-                    )
-                }
-            }
-            Column(Modifier.weight(1f)) {
-                if (!eyebrow.isNullOrBlank() && !collapsed) {
-                    Text(
-                        text = eyebrow,
-                        style = AllFunType.eyebrow,
-                        color = colors.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(2.dp))
-                }
-                Text(
-                    text = title,
-                    style = when {
-                        collapsed -> MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = AllFunFonts.Serif,
-                            fontSize = 20.sp,
-                            lineHeight = 24.sp
+    Box(modifier = modifier.fillMaxWidth()) {
+        // Lamplight pooled in the top-start corner rather than a band across the header:
+        // the radius matches the header height so the tint reaches zero exactly at the
+        // bottom edge and leaves no seam above the content below it.
+        if (!collapsed) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    colors.accent.copy(
+                                        alpha = if (colors.isDark) 0.26f else 0.16f
+                                    ),
+                                    colors.accent.copy(
+                                        alpha = if (colors.isDark) 0.08f else 0.05f
+                                    ),
+                                    Color.Transparent
+                                ),
+                                center = Offset(0f, 0f),
+                                radius = size.height
+                            )
                         )
-                        onBack != null -> MaterialTheme.typography.headlineMedium
-                        else -> MaterialTheme.typography.displaySmall
-                    },
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    }
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (collapsed) 56.dp else 0.dp)
+                .padding(
+                    start = if (onBack != null) 4.dp else 20.dp,
+                    end = 8.dp,
+                    top = if (collapsed) 6.dp else 14.dp,
+                    bottom = if (collapsed) 4.dp else 8.dp
                 )
-                if (!meta.isNullOrBlank() && !collapsed) {
-                    Spacer(Modifier.height(4.dp))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.ArrowBack,
+                            contentDescription = "Back",
+                            tint = colors.textPrimary
+                        )
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    if (!eyebrow.isNullOrBlank() && !collapsed) {
+                        Text(
+                            text = eyebrow,
+                            style = AllFunType.eyebrow,
+                            color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                    }
                     Text(
-                        text = meta,
-                        style = AllFunType.mono,
-                        color = colors.textSecondary,
+                        text = title,
+                        style = when {
+                            collapsed -> MaterialTheme.typography.titleLarge
+                            onBack != null -> MaterialTheme.typography.headlineMedium
+                            else -> MaterialTheme.typography.displaySmall
+                        },
+                        color = colors.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (!meta.isNullOrBlank() && !collapsed) {
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = meta,
+                            style = AllFunType.mono,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    content = actions
+                )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions
-            )
         }
     }
 }
@@ -594,7 +640,7 @@ fun TopBarAction(
             contentDescription = contentDescription,
             tint = tint,
             modifier = Modifier
-                .size(24.dp)
+                .size(23.dp)
                 .alpha(if (enabled) 1f else 0.4f)
         )
     }
@@ -622,8 +668,8 @@ fun SettingsGroup(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp)
                 .clip(shape)
-                .background(colors.surface2)
-                .border(1.dp, colors.hairline.copy(alpha = 0.75f), shape),
+                .background(colors.surface1)
+                .border(1.dp, colors.hairline.copy(alpha = 0.9f), shape),
             content = content
         )
     }
@@ -644,8 +690,8 @@ fun SettingsRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-                .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 16.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
@@ -683,14 +729,14 @@ fun SettingsRow(
                 imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = null,
                 tint = colors.textTertiary,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
         if (divider) {
             HorizontalDivider(
-                modifier = Modifier.padding(start = 16.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp),
                 thickness = 1.dp,
-                color = colors.hairline
+                color = colors.hairline.copy(alpha = 0.7f)
             )
         }
     }

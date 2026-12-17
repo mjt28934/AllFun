@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -65,11 +67,13 @@ import app.allfun.ui.countLabel
 import app.allfun.ui.newChapterLabel
 import app.allfun.ui.percentLabel
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
 import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import kotlin.math.roundToInt
 
@@ -113,7 +117,12 @@ fun MediaKind.markColor(): Color = when (this) {
 fun CoverImage(
     url: String?,
     title: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /**
+     * Drawn over the artwork once it has actually loaded, never over the fallback cover, so
+     * a scrim meant to seat a photograph does not darken the cloth stand-in.
+     */
+    overlay: @Composable BoxScope.() -> Unit = {}
 ) {
     if (url.isNullOrBlank()) {
         FallbackCover(title, modifier)
@@ -127,27 +136,65 @@ fun CoverImage(
             contentScale = ContentScale.Crop,
             modifier = modifier,
             loading = { FallbackCover(title, Modifier.fillMaxSize()) },
-            error = { FallbackCover(title, Modifier.fillMaxSize()) }
+            error = { FallbackCover(title, Modifier.fillMaxSize()) },
+            success = {
+                SubcomposeAsyncImageContent()
+                Box(modifier = Modifier.fillMaxSize(), content = overlay)
+            }
         )
     }
 }
 
-/** A flat cover stand-in: initials in the serif face, no gradient, no glow. */
+/**
+ * A cloth-bound cover stand-in for artwork that has not loaded yet: a muted tonal panel with
+ * a blind-tooled inner frame and the title's initials set in the serif face. It reads as a
+ * plain hardback rather than an error placeholder, and takes its tint from the page tone.
+ */
 @Composable
 fun FallbackCover(title: String, modifier: Modifier = Modifier) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
+    val coverShape = RoundedCornerShape(radii.cover)
+    val frameShape = RoundedCornerShape((radii.cover - 6.dp).coerceAtLeast(2.dp))
     Box(
         modifier = modifier
-            .background(colors.surface2)
-            .border(1.dp, colors.hairline, RoundedCornerShape(radii.cover)),
+            .clip(coverShape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        lerp(colors.surface2, colors.surface3, 0.55f),
+                        colors.surface2
+                    )
+                )
+            )
+            .border(1.dp, colors.hairline, coverShape),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = title.take(2).uppercase(),
-            style = MaterialTheme.typography.headlineMedium,
-            color = colors.textTertiary
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(9.dp)
+                .border(1.dp, colors.hairline.copy(alpha = 0.65f), frameShape)
         )
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier
+                    .width(20.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(colors.accent.copy(alpha = 0.75f))
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = title.take(2).uppercase(),
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontFamily = AllFunFonts.Serif,
+                    fontSize = 30.sp,
+                    letterSpacing = 1.sp
+                ),
+                color = colors.textTertiary
+            )
+        }
     }
 }
 
@@ -232,7 +279,9 @@ fun MediaCard(
                 .aspectRatio(2f / 3f)
                 .shadow(
                     elevation = if (colors.isDark) 8.dp else 14.dp,
-                    shape = coverShape
+                    shape = coverShape,
+                    ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f),
+                    spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f)
                 )
                 .clip(coverShape)
                 .background(colors.surface2)
@@ -240,20 +289,38 @@ fun MediaCard(
             CoverImage(
                 url = media.coverUrl,
                 title = media.title,
-                modifier = Modifier.fillMaxSize()
-            )
-            // A permanent scrim, not only one under the badges: it seats the artwork in the
-            // page and keeps every label legible over a bright cover.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(104.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(Color.Transparent, Color.Black.copy(alpha = 0.62f))
-                        )
+                modifier = Modifier.fillMaxSize(),
+                overlay = {
+                    // Artwork gets a tinted wash at the top so it seats in the current
+                    // accent, and a bottom scrim so labels stay legible over bright covers.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        colors.accent.copy(
+                                            alpha = if (colors.isDark) 0.22f else 0.10f
+                                        ),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(104.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f))
+                                )
+                            )
+                    )
+                }
             )
             Box(
                 modifier = Modifier
@@ -262,7 +329,7 @@ fun MediaCard(
                         width = if (selected) 2.dp else 1.dp,
                         color = when {
                             selected -> colors.accent
-                            colors.isDark -> Color.White.copy(alpha = 0.10f)
+                            colors.isDark -> Color.White.copy(alpha = 0.12f)
                             else -> colors.hairline
                         },
                         shape = coverShape
@@ -319,7 +386,7 @@ fun MediaCard(
                 AnimatedProgress(
                     progress = progress,
                     modifier = Modifier.align(Alignment.BottomCenter),
-                    height = 2
+                    height = 3
                 )
             }
             if (selected) {
@@ -552,8 +619,8 @@ fun SectionHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     Modifier
-                        .width(3.dp)
-                        .height(12.dp)
+                        .width(18.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(2.dp))
                         .background(colors.accent)
                 )

@@ -10,8 +10,10 @@ import app.allfun.R
 
 /**
  * Three families, each with one job:
- * - Newsreader (serif) for screen and sheet titles.
- * - Hanken Grotesk (sans) for every piece of UI text.
+ * - Hanken Grotesk (sans) speaks for the interface: screen titles, section headings and
+ *   every control. Its semibold weight gives headings a crisp, confident silhouette.
+ * - Newsreader (serif) is kept for long-form reading surfaces (detail heroes and sheets),
+ *   where a bookish voice suits the content rather than the chrome.
  * - IBM Plex Mono for technical metadata only: versions, domains, counts, file types.
  */
 object AllFunFonts {
@@ -44,9 +46,9 @@ object AllFunType {
     val overline = TextStyle(
         fontFamily = AllFunFonts.Sans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 1.4.sp
+        letterSpacing = 1.6.sp
     )
 
     /** The tiny label above a screen title: "YOUR SHELF", not a second title. */
@@ -69,37 +71,38 @@ object AllFunType {
 }
 
 /**
- * The Material scale, rebuilt around the spec. Body text is 15 sp rather than the stock
- * 16 sp so a line of meta stays on one line on a 360 dp screen.
+ * The Material scale, rebuilt around the Aurora Ink voice. Headings are bold, tight sans
+ * with slightly negative tracking; body copy stays open at 15 sp so a line of meta stays on
+ * one line on a 360 dp screen while still breathing at large font scales.
  */
 val AllFunTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = AllFunFonts.Serif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 36.sp,
-        lineHeight = 40.sp,
-        letterSpacing = (-0.6).sp
+        fontFamily = AllFunFonts.Sans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 38.sp,
+        lineHeight = 42.sp,
+        letterSpacing = (-1.0).sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = AllFunFonts.Serif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.3).sp
+        fontFamily = AllFunFonts.Sans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.6).sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = AllFunFonts.Serif,
-        fontWeight = FontWeight.Medium,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = 0.sp
+        fontFamily = AllFunFonts.Sans,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 25.sp,
+        lineHeight = 31.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = AllFunFonts.Sans,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.1).sp
+        fontSize = 21.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontFamily = AllFunFonts.Sans,
@@ -119,26 +122,26 @@ val AllFunTypography = Typography(
         fontFamily = AllFunFonts.Sans,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 22.sp,
+        lineHeight = 23.sp,
         letterSpacing = 0.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = AllFunFonts.Sans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.sp
     ),
     bodySmall = TextStyle(
         fontFamily = AllFunFonts.Sans,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
-        lineHeight = 18.sp,
+        lineHeight = 19.sp,
         letterSpacing = 0.sp
     ),
     labelLarge = TextStyle(
         fontFamily = AllFunFonts.Sans,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.1.sp

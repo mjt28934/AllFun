@@ -81,6 +81,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -94,6 +95,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -118,7 +121,9 @@ import app.allfun.data.content.ContentItem
 import app.allfun.data.content.ProviderStatus
 import app.allfun.data.content.category
 import app.allfun.data.content.refId
+import app.allfun.data.content.format
 import app.allfun.data.db.LibraryRow
+import app.allfun.data.model.MediaDetails
 import app.allfun.data.net.UserError
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
@@ -127,6 +132,7 @@ import app.allfun.ui.components.AllFunSheet
 import app.allfun.ui.components.AllFunTabs
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.ContentCard
+import app.allfun.ui.components.CoverImage
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyIllustrationArt
 import app.allfun.ui.components.EmptyState
@@ -149,6 +155,7 @@ import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.countLabel
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
+import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.LocalDockInset
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
@@ -776,6 +783,20 @@ private fun CategorySections(
             }
         }
 
+        // A single editorial spotlight for the first result on the unfiltered shelf. It is a
+        // full-width banner, not a carousel: one title, one tap, and the same item still
+        // appears in the grid below so nothing is removed from the list.
+        val spotlight = visibleItems.firstOrNull()
+        if (spotlight != null && !state.hasActiveFilters) {
+            item(span = { GridItemSpan(maxLineSpan) }, key = "spotlight") {
+                CategorySpotlight(
+                    item = spotlight,
+                    details = state.detailsFor(spotlight),
+                    onClick = { onOpen(spotlight) }
+                )
+            }
+        }
+
         if (state.feed?.sources.isNullOrEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
@@ -880,6 +901,116 @@ private fun CategorySections(
 
         item(span = { GridItemSpan(maxLineSpan) }, key = "footer") {
             CategoryGridFooter(state, onLoadMore)
+        }
+    }
+}
+
+/**
+ * The top pick of the shelf: a wide artwork banner with the title laid over a dark scrim
+ * and a single accent chip naming the slot. Always legible, whatever the artwork or theme.
+ */
+@Composable
+private fun CategorySpotlight(
+    item: ContentItem,
+    details: MediaDetails?,
+    onClick: () -> Unit
+) {
+    val colors = AllFun.colors
+    val radii = LocalAllFunRadii.current
+    val shape = RoundedCornerShape(radii.group)
+    val interaction = remember { MutableInteractionSource() }
+    val format = item.format(details)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 198.dp)
+            .clip(shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClickLabel = "Open ${item.title}",
+                onClick = onClick
+            )
+    ) {
+        CoverImage(
+            url = item.stub.coverUrl,
+            title = item.title,
+            modifier = Modifier.matchParentSize()
+        )
+        // Full-height darkening plus a deeper bottom ramp: white type stays readable over
+        // bright art and over the flat fallback cover in both themes.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.30f),
+                        0.45f to Color.Black.copy(alpha = 0.42f),
+                        1f to Color.Black.copy(alpha = 0.90f)
+                    )
+                )
+        )
+        // A hint of the accent in the top corner ties the banner to the current theme.
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(colors.glow(0.38f), Color.Transparent),
+                            center = Offset(size.width * 0.12f, 0f),
+                            radius = size.width * 0.85f
+                        )
+                    )
+                }
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(18.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "SPOTLIGHT",
+                    style = AllFunType.overline,
+                    color = colors.onAccent,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(radii.badge))
+                        .background(colors.accent)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                )
+                if (!format.isNullOrBlank()) {
+                    Text(
+                        text = format,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.headlineSmall,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = item.sourceLabel,
+                style = AllFunType.mono,
+                color = Color.White.copy(alpha = 0.80f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

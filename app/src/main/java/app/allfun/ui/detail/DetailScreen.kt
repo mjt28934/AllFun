@@ -64,6 +64,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -567,8 +568,12 @@ private fun DetailHero(media: MediaEntity, category: ContentCategory) {
     ) {
         Box(
             modifier = Modifier
-                .width(104.dp)
-                .height(156.dp)
+                .width(112.dp)
+                .height(168.dp)
+                .shadow(
+                    elevation = if (AllFun.colors.isDark) 8.dp else 14.dp,
+                    shape = coverShape
+                )
                 .clip(coverShape)
                 .background(AllFun.colors.surface2)
                 .border(1.dp, AllFun.colors.hairline, coverShape)

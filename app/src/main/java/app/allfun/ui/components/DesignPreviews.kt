@@ -92,18 +92,18 @@ private fun DesignSpecimen(dark: Boolean) {
     }
 }
 
-@Preview(name = "Quiet Reading Room · dark", showBackground = true, widthDp = 390)
+@Preview(name = "Aurora Ink · dark", showBackground = true, widthDp = 390)
 @Composable
 private fun DesignDarkPreview() = DesignSpecimen(dark = true)
 
-@Preview(name = "Quiet Reading Room · light", showBackground = true, widthDp = 390)
+@Preview(name = "Aurora Ink · light", showBackground = true, widthDp = 390)
 @Composable
 private fun DesignLightPreview() = DesignSpecimen(dark = false)
 
-@Preview(name = "Quiet Reading Room · dark · 1.3", showBackground = true, widthDp = 360, fontScale = 1.3f)
+@Preview(name = "Aurora Ink · dark · 1.3", showBackground = true, widthDp = 360, fontScale = 1.3f)
 @Composable
 private fun DesignDarkLargePreview() = DesignSpecimen(dark = true)
 
-@Preview(name = "Quiet Reading Room · light · 1.3", showBackground = true, widthDp = 360, fontScale = 1.3f)
+@Preview(name = "Aurora Ink · light · 1.3", showBackground = true, widthDp = 360, fontScale = 1.3f)
 @Composable
 private fun DesignLightLargePreview() = DesignSpecimen(dark = false)
