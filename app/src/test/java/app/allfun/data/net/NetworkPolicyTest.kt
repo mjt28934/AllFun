@@ -66,4 +66,26 @@ class NetworkPolicyTest {
 
         assertEquals(listOf("media.local"), policy.approvedHosts().toList())
     }
+
+    @Test
+    fun revokingAlsoRemovesTheHostFromTheStoredCopy() {
+        val stored = setOf("media.local", "other.local")
+        val afterRevoke = NetworkPolicy.cleartextHostsAfter(
+            stored = stored,
+            memory = emptySet(),
+            key = "media.local",
+            approved = false
+        )
+
+        assertEquals(setOf("other.local"), afterRevoke)
+        assertEquals(
+            setOf("other.local", "new.local"),
+            NetworkPolicy.cleartextHostsAfter(
+                stored = stored,
+                memory = setOf("new.local"),
+                key = "media.local",
+                approved = false
+            )
+        )
+    }
 }

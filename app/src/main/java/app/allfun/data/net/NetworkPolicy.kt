@@ -37,7 +37,7 @@ class NetworkPolicy(context: Context? = null) {
         val key = normalizeHost(host) ?: return
         synchronized(LOCK) {
             memory += key
-            prefs?.edit()?.putStringSet(KEY_APPROVED, approvedHosts())?.apply()
+            persist(cleartextHostsAfter(storedHosts(), memory, key, approved = true))
         }
     }
 
@@ -45,8 +45,17 @@ class NetworkPolicy(context: Context? = null) {
         val key = normalizeHost(host) ?: return
         synchronized(LOCK) {
             memory -= key
-            prefs?.edit()?.putStringSet(KEY_APPROVED, approvedHosts())?.apply()
+            // The stored set still contains the revoked host, so it must be removed on disk
+            // too rather than written back from approvedHosts(), which would keep it alive.
+            persist(cleartextHostsAfter(storedHosts(), memory, key, approved = false))
         }
+    }
+
+    private fun storedHosts(): Set<String> =
+        prefs?.getStringSet(KEY_APPROVED, emptySet()).orEmpty()
+
+    private fun persist(hosts: Set<String>) {
+        prefs?.edit()?.putStringSet(KEY_APPROVED, hosts)?.apply()
     }
 
     fun isCleartextAllowed(host: String): Boolean {
@@ -91,6 +100,21 @@ class NetworkPolicy(context: Context? = null) {
 
         /** Loopback and the Android emulator's host alias; both are local by definition. */
         private val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1", "10.0.2.2")
+
+        /**
+         * The set to persist after one host is approved or revoked. Kept pure so the rule
+         * that a revocation removes the host from the stored copy as well as memory is
+         * covered without SharedPreferences.
+         */
+        internal fun cleartextHostsAfter(
+            stored: Set<String>,
+            memory: Set<String>,
+            key: String,
+            approved: Boolean
+        ): Set<String> {
+            val base = stored + memory
+            return if (approved) base + key else base - key
+        }
 
         internal fun normalizeHost(raw: String?): String? {
             val host = raw?.trim()?.lowercase()?.trimEnd('.') ?: return null
