@@ -107,21 +107,22 @@ fun ContentCard(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .shadow(
-                    elevation = if (AllFun.colors.isDark) 8.dp else 14.dp,
+                    elevation = if (AllFun.colors.isDark) 5.dp else 9.dp,
                     shape = coverShape,
                     ambientColor = Color.Black.copy(
-                        alpha = if (AllFun.colors.isDark) 0.55f else 0.18f
+                        alpha = if (AllFun.colors.isDark) 0.50f else 0.16f
                     ),
                     spotColor = Color.Black.copy(
-                        alpha = if (AllFun.colors.isDark) 0.55f else 0.18f
+                        alpha = if (AllFun.colors.isDark) 0.50f else 0.16f
                     )
                 )
                 .clip(coverShape)
                 .background(AllFun.colors.surface2)
                 .border(
                     width = 1.dp,
-                    color = if (AllFun.colors.isDark) Color.White.copy(alpha = 0.10f)
-                    else AllFun.colors.hairline,
+                    color = AllFun.colors.hairline.copy(
+                        alpha = if (AllFun.colors.isDark) 0.9f else 1f
+                    ),
                     shape = coverShape
                 )
         ) {
@@ -130,24 +131,8 @@ fun ContentCard(
                 title = item.title,
                 modifier = Modifier.fillMaxSize(),
                 overlay = {
-                    // Artwork gets a tinted wash at the top so it seats in the current
-                    // accent, and a short bottom scrim so badges stay legible over bright art.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        AllFun.colors.accent.copy(
-                                            alpha = if (AllFun.colors.isDark) 0.22f else 0.10f
-                                        ),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
+                    // Only a short bottom scrim, for badges over bright art; the cover is
+                    // left true to its colours with no accent wash on top.
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -155,7 +140,7 @@ fun ContentCard(
                             .height(72.dp)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.48f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.46f))
                                 )
                             )
                     )

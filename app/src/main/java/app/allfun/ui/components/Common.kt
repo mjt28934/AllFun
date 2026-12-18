@@ -287,10 +287,10 @@ fun MediaCard(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
                 .shadow(
-                    elevation = if (colors.isDark) 8.dp else 14.dp,
+                    elevation = if (colors.isDark) 5.dp else 9.dp,
                     shape = coverShape,
-                    ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f),
-                    spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.55f else 0.18f)
+                    ambientColor = Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.16f),
+                    spotColor = Color.Black.copy(alpha = if (colors.isDark) 0.50f else 0.16f)
                 )
                 .clip(coverShape)
                 .background(colors.surface2)
@@ -300,24 +300,8 @@ fun MediaCard(
                 title = media.title,
                 modifier = Modifier.fillMaxSize(),
                 overlay = {
-                    // Artwork gets a tinted wash at the top so it seats in the current
-                    // accent, and a bottom scrim so labels stay legible over bright covers.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        colors.accent.copy(
-                                            alpha = if (colors.isDark) 0.22f else 0.10f
-                                        ),
-                                        Color.Transparent
-                                    )
-                                )
-                            )
-                    )
+                    // Only a bottom scrim, for labels over bright art; the cover itself is
+                    // left true to its colours with no accent wash on top.
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -325,7 +309,7 @@ fun MediaCard(
                             .height(104.dp)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f))
+                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.64f))
                                 )
                             )
                     )
@@ -712,35 +696,21 @@ fun EmptyState(
             .padding(start = 20.dp, end = 20.dp, top = 120.dp, bottom = 40.dp),
         horizontalAlignment = Alignment.Start
     ) {
-        // The drawing sits in a shallow pool of the accent colour, the same corner light
-        // the header uses, so the illustration belongs to the page instead of floating on it.
+        // The drawing sits directly on the page with a short accent rule as its caption
+        // mark: no glow or disc behind it, the way a spot illustration sits in a margin.
+        EmptyIllustrationArt(
+            kind = illustration,
+            modifier = Modifier.size(width = 120.dp, height = 80.dp)
+        )
+        Spacer(Modifier.height(14.dp))
         Box(
-            modifier = Modifier
-                .size(width = 140.dp, height = 96.dp)
-                .drawBehind {
-                    // A circle, not a rectangle: the glow reaches zero exactly at the
-                    // drawing's edge, so no box outline ever shows behind the illustration.
-                    val pool = size.minDimension * 0.5f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colors.accent.copy(alpha = if (colors.isDark) 0.17f else 0.11f),
-                                colors.accent.copy(alpha = if (colors.isDark) 0.06f else 0.04f),
-                                Color.Transparent
-                            )
-                        ),
-                        radius = pool,
-                        center = Offset(size.width * 0.5f, size.height * 0.5f)
-                    )
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            EmptyIllustrationArt(
-                kind = illustration,
-                modifier = Modifier.size(width = 120.dp, height = 80.dp)
-            )
-        }
-        Spacer(Modifier.height(12.dp))
+            Modifier
+                .width(20.dp)
+                .height(3.dp)
+                .clip(RoundedCornerShape(1.5.dp))
+                .background(colors.accent)
+        )
+        Spacer(Modifier.height(14.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,

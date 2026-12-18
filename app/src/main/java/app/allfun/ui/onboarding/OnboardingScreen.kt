@@ -42,9 +42,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -101,21 +98,7 @@ fun LaunchCurtain(onFinished: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer { this.alpha = alpha }
-                .background(colors.bg)
-                .drawBehind {
-                    // The same corner lamplight the rest of the app opens with, pooled
-                    // behind the monogram.
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.14f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.42f),
-                            radius = size.width * 0.72f
-                        )
-                    )
-                },
+                .background(colors.bg),
             contentAlignment = Alignment.Center
         ) {
             ColophonMark()
@@ -194,18 +177,6 @@ fun OnboardingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.12f),
-                            Color.Transparent
-                        ),
-                        center = Offset(0f, 0f),
-                        radius = size.width * 0.95f
-                    )
-                )
-            }
     ) {
         Column(
             modifier = Modifier

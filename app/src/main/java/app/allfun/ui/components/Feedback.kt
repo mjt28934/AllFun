@@ -236,7 +236,8 @@ fun StatusPill(
     maxLines: Int = 1
 ) {
     val colors = AllFun.colors
-    val shape = RoundedCornerShape(LocalAllFunRadii.current.chip)
+    // Printed-sticker corners rather than a capsule: a status is a stamp, not a button.
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.badge)
     Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
@@ -260,17 +261,13 @@ fun IconBadge(
     modifier: Modifier = Modifier,
     size: Int = 44
 ) {
-    val shape = RoundedCornerShape(LocalAllFunRadii.current.cover)
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.chip)
     Box(
         modifier = modifier
             .size(size.dp)
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(tint.copy(alpha = 0.20f), tint.copy(alpha = 0.10f))
-                )
-            )
-            .border(1.dp, tint.copy(alpha = 0.20f), shape),
+            .background(tint.copy(alpha = 0.13f))
+            .border(1.dp, tint.copy(alpha = 0.22f), shape),
         contentAlignment = Alignment.Center
     ) {
         androidx.compose.material3.Icon(

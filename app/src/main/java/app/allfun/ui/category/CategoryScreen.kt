@@ -95,8 +95,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -950,21 +948,6 @@ private fun CategorySpotlight(
                     )
                 )
         )
-        // A hint of the accent in the top corner ties the banner to the current theme.
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(colors.glow(0.38f), Color.Transparent),
-                            center = Offset(size.width * 0.12f, 0f),
-                            radius = size.width * 0.85f
-                        )
-                    )
-                }
-        )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
@@ -975,16 +958,26 @@ private fun CategorySpotlight(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "SPOTLIGHT",
-                    style = AllFunType.overline,
-                    color = colors.onAccent,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(radii.badge))
-                        .background(colors.accent)
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                )
+                // A small accent rule and caption, not a filled pill: the banner is
+                // artwork, and a printed caption over it reads more like a book jacket.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(14.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(colors.accent)
+                    )
+                    Text(
+                        text = "SPOTLIGHT",
+                        style = AllFunType.overline,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
                 if (!format.isNullOrBlank()) {
                     Text(
                         text = format,

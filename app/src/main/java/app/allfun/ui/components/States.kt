@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -85,29 +84,24 @@ fun ErrorState(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            // A flat tinted stamp, not a glowing orb: the same restrained mark the rest of
+            // the interface uses.
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(64.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                colors.danger.copy(alpha = 0.22f),
-                                colors.danger.copy(alpha = 0.06f)
-                            )
-                        )
-                    )
-                    .border(1.dp, colors.danger.copy(alpha = 0.30f), CircleShape),
+                    .background(colors.danger.copy(alpha = 0.12f))
+                    .border(1.dp, colors.danger.copy(alpha = 0.35f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Outlined.CloudOff,
                     contentDescription = null,
                     tint = colors.danger,
-                    modifier = Modifier.size(28.dp)
+                    modifier = Modifier.size(26.dp)
                 )
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
                 text = "Something went wrong",
                 style = MaterialTheme.typography.headlineSmall,

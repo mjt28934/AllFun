@@ -194,9 +194,10 @@ private class LaunchDecision {
 /**
  * A floating command dock, not a wall-to-wall strip: it sits 14 dp in from the edges and
  * 12 dp above the navigation bar, so the page stays visible underneath and the app reads as
- * one sheet with a control resting on it. The surface is slightly translucent, so a cover
- * scrolling past shows through instead of disappearing behind a slab. Five equal items; the
- * selected one fills its slot with an accent-tinted capsule, while the rest stay quiet.
+ * one sheet with a control resting on it. The surface is slightly translucent and sits on a
+ * short shadow, so it reads as a card laid on the page rather than a slab hovering over it.
+ * Five equal items; the selected one is marked by a short accent rule above its icon, like a
+ * bookmark tab, while the rest stay quiet.
  */
 @Composable
 private fun AllFunBottomBar(
@@ -217,14 +218,14 @@ private fun AllFunBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .shadow(
-                    elevation = 16.dp,
+                    elevation = 9.dp,
                     shape = shape,
-                    ambientColor = Color.Black.copy(alpha = 0.40f),
-                    spotColor = Color.Black.copy(alpha = 0.40f)
+                    ambientColor = Color.Black.copy(alpha = 0.36f),
+                    spotColor = Color.Black.copy(alpha = 0.36f)
                 )
                 .clip(shape)
-                .background(colors.surface1.copy(alpha = 0.97f))
-                .border(1.dp, colors.hairline.copy(alpha = 0.9f), shape)
+                .background(colors.surface1.copy(alpha = 0.98f))
+                .border(1.dp, colors.hairline, shape)
                 // Sized by its own content with a 68 dp floor, not a fixed height: the labels
                 // keep their full height at large font scales, and IntrinsicSize.Min lets
                 // each item fill that measured height.
@@ -252,18 +253,16 @@ private fun RowScope.BottomBarItem(
     onClick: () -> Unit
 ) {
     val colors = AllFun.colors
-    val radii = LocalAllFunRadii.current
     val haptic = LocalHapticFeedback.current
-    // No ripple rectangle: the filled capsule, icon and label are the selection state.
+    // No ripple rectangle: the accent rule, icon and label are the selection state.
     val interaction = remember { MutableInteractionSource() }
-    val capsuleShape = RoundedCornerShape(radii.chip)
-    val container by animateColorAsState(
-        targetValue = if (selected) colors.accentContainer else Color.Transparent,
+    val ruleWidth by animateDpAsState(
+        targetValue = if (selected) 18.dp else 0.dp,
         animationSpec = tween(
             if (LocalReduceMotion.current) 0 else Motion.MEDIUM,
             easing = Motion.EaseOut
         ),
-        label = "navCapsule"
+        label = "navRule"
     )
     val iconTint by animateColorAsState(
         targetValue = if (selected) colors.accent else colors.textSecondary,
@@ -277,8 +276,6 @@ private fun RowScope.BottomBarItem(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(capsuleShape)
-            .background(container)
             .selectable(
                 selected = selected,
                 interactionSource = interaction,
@@ -296,8 +293,16 @@ private fun RowScope.BottomBarItem(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(vertical = 9.dp)
+            modifier = Modifier.padding(vertical = 8.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .width(ruleWidth)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(colors.accent)
+            )
+            Spacer(Modifier.height(7.dp))
             Icon(
                 imageVector = if (selected) tab.selectedIcon else tab.icon,
                 contentDescription = null,
