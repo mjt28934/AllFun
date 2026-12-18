@@ -62,6 +62,7 @@ import app.allfun.ui.components.ContentCard
 import app.allfun.ui.components.ContentReveal
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
+import app.allfun.ui.components.EmptyStateLayout
 import app.allfun.ui.components.ErrorState
 import app.allfun.ui.components.GridSkeleton
 import app.allfun.ui.components.LoadingState
@@ -238,7 +239,8 @@ fun GlobalSearchScreen(
                         message = "No installed source found results for \u201C${state.query}\u201D.",
                         actionLabel = "Add a source",
                         onAction = onManageExtensions,
-                        illustration = EmptyIllustration.LOUPE
+                        illustration = EmptyIllustration.LOUPE,
+                        layout = EmptyStateLayout.INLINE
                     )
 
                     else -> LazyColumn(
@@ -381,7 +383,8 @@ private fun SearchIdle(
                     },
                     actionLabel = if (hasSources) null else "Manage extensions",
                     onAction = if (hasSources) null else onManageExtensions,
-                    illustration = if (hasSources) EmptyIllustration.LOUPE else EmptyIllustration.PLUG
+                    illustration = if (hasSources) EmptyIllustration.LOUPE else EmptyIllustration.PLUG,
+                    layout = if (hasSources) EmptyStateLayout.SPOT else EmptyStateLayout.FEATURE
                 )
             }
         }

@@ -57,6 +57,25 @@ of place, and open space doing the work that glow used to do.
   The first-run screens dropped their corner lamplight and rely on the flat page and
   serif colophon.
 
+## Margin Notes additions (0.24.1)
+
+- **Empty states have three compositions.** `EmptyStateLayout.FEATURE` is a centred title
+  page (larger drawing, `headlineMedium` serif heading, italic standfirst, ornament,
+  action) for the first empty screen of a section - no-source shelves, Extensions with
+  nothing installed, Search before any source exists. `INLINE` is a compact text-led row
+  with a small drawing beside the heading for search and filter misses. `SPOT` stays the
+  left-aligned default for secondary screens.
+- **Colour swatches in chips.** `AllFunChip` accepts an optional `leading` slot. Appearance
+  uses it for a dot of each accent (`accentFamily`) and of each base tone (`toneSwatch`,
+  which always shows the non-AMOLED card tone so the four tones stay distinguishable); the
+  selected chip rings its dot.
+- **Serif italic asides.** `AllFunFonts.SerifItalic` (Newsreader italic medium,
+  `newsreader_italic_medium.ttf`, SIL OFL like the rest of Newsreader) and
+  `AllFunType.aside` set the first-run standfirsts and footnote, the explanatory notes in
+  Appearance, and dialog blurbs.
+- **Ornament.** `PageOrnament` draws a small diamond between two rules in the accent; it
+  appears on the welcome and ready pages and in the title-page empty state only.
+
 ## Accessibility and guardrails
 
 Contrast, AMOLED, surface-step, radius-order and default enum-name tests are unchanged

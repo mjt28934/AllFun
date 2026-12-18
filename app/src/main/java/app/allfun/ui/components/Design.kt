@@ -203,13 +203,17 @@ fun AllFunButton(
  * A 34 dp filter chip with a padded hit area and softly squared corners. The selected chip
  * is a solid accent fill; unselected chips are an outline on the page, so a row of them
  * reads as a tidy set of index tabs rather than a wall of buttons.
+ *
+ * [leading] is an optional mark before the label - a colour swatch on the Appearance
+ * screen - so a chip can show what it chooses rather than only name it.
  */
 @Composable
 fun AllFunChip(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    leading: (@Composable () -> Unit)? = null
 ) {
     val colors = AllFun.colors
     val radii = LocalAllFunRadii.current
@@ -230,13 +234,19 @@ fun AllFunChip(
                 .padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) colors.onAccent else colors.textSecondary,
-                maxLines = 1
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                leading?.invoke()
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (selected) colors.onAccent else colors.textSecondary,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

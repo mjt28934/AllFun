@@ -2,6 +2,7 @@ package app.allfun.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,6 +51,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +60,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -673,8 +676,50 @@ fun SectionHeader(
 }
 
 /**
- * Empty state: left-aligned, starts below the header, one illustration, one heading, one
- * sentence and one action. The illustration is per-screen, never a stock icon in a circle.
+ * The compositions an empty state can take, so a fresh install does not meet the same
+ * skeleton screen after screen:
+ * - [SPOT]: left-aligned, drawing first, rule, serif heading, message and action.
+ * - [FEATURE]: a centred title-page composition (drawing, large heading, italic standfirst,
+ *   ornament, action) for the first empty screen of a section.
+ * - [INLINE]: compact and text-led, with a small drawing beside the heading, for a search
+ *   or filter that came back empty.
+ */
+enum class EmptyStateLayout { SPOT, FEATURE, INLINE }
+
+/**
+ * A printer's ornament: a small diamond between two short rules. It recurs at the foot of
+ * the first-run pages and in the title-page empty state - the one drawn mark of the Margin
+ * Notes look, kept to those moments so it stays a signature rather than wallpaper.
+ */
+@Composable
+fun PageOrnament(
+    modifier: Modifier = Modifier,
+    tint: Color = AllFun.colors.accent
+) {
+    Canvas(modifier = modifier.size(width = 72.dp, height = 12.dp)) {
+        val cy = size.height / 2f
+        val cx = size.width / 2f
+        val stroke = 1.dp.toPx()
+        val d = 4.dp.toPx()
+        val gap = 12.dp.toPx()
+        val ink = tint.copy(alpha = 0.75f)
+        drawLine(ink, Offset(0f, cy), Offset(cx - gap, cy), strokeWidth = stroke)
+        drawLine(ink, Offset(cx + gap, cy), Offset(size.width, cy), strokeWidth = stroke)
+        val diamond = Path().apply {
+            moveTo(cx, cy - d)
+            lineTo(cx + d, cy)
+            lineTo(cx, cy + d)
+            lineTo(cx - d, cy)
+            close()
+        }
+        drawPath(diamond, ink)
+    }
+}
+
+/**
+ * Empty state: one illustration, one heading, one sentence and one action. The
+ * illustration is per-screen, never a stock icon in a circle. [layout] picks the composition
+ * so first-run shelves, filtered results and secondary screens do not all look alike.
  */
 @Composable
 fun EmptyState(
@@ -687,62 +732,178 @@ fun EmptyState(
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
     illustration: EmptyIllustration = EmptyIllustration.SHELF,
-    footnote: String? = null
+    footnote: String? = null,
+    layout: EmptyStateLayout = EmptyStateLayout.SPOT
 ) {
     val colors = AllFun.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 20.dp, top = 120.dp, bottom = 40.dp),
-        horizontalAlignment = Alignment.Start
-    ) {
-        // The drawing sits directly on the page with a short accent rule as its caption
-        // mark: no glow or disc behind it, the way a spot illustration sits in a margin.
-        EmptyIllustrationArt(
-            kind = illustration,
-            modifier = Modifier.size(width = 120.dp, height = 80.dp)
-        )
-        Spacer(Modifier.height(14.dp))
-        Box(
-            Modifier
-                .width(20.dp)
-                .height(3.dp)
-                .clip(RoundedCornerShape(1.5.dp))
-                .background(colors.accent)
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            color = colors.textPrimary
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
-            modifier = Modifier.fillMaxWidth(0.85f)
-        )
-        if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(20.dp))
-            AllFunButton(text = actionLabel, onClick = onAction)
+    when (layout) {
+        EmptyStateLayout.SPOT -> {
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 120.dp, bottom = 40.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                // The drawing sits directly on the page with a short accent rule as its
+                // caption mark: no glow or disc behind it, the way a spot illustration
+                // sits in a margin.
+                EmptyIllustrationArt(
+                    kind = illustration,
+                    modifier = Modifier.size(width = 120.dp, height = 80.dp)
+                )
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    Modifier
+                        .width(20.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(1.5.dp))
+                        .background(colors.accent)
+                )
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = colors.textPrimary
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textSecondary,
+                    modifier = Modifier.fillMaxWidth(0.85f)
+                )
+                if (actionLabel != null && onAction != null) {
+                    Spacer(Modifier.height(20.dp))
+                    AllFunButton(text = actionLabel, onClick = onAction)
+                }
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    Spacer(Modifier.height(8.dp))
+                    AllFunButton(
+                        text = secondaryActionLabel,
+                        onClick = onSecondaryAction,
+                        variant = AllFunButtonVariant.TEXT
+                    )
+                }
+                if (!footnote.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = footnote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        maxLines = 2
+                    )
+                }
+            }
         }
-        if (secondaryActionLabel != null && onSecondaryAction != null) {
-            Spacer(Modifier.height(8.dp))
-            AllFunButton(
-                text = secondaryActionLabel,
-                onClick = onSecondaryAction,
-                variant = AllFunButtonVariant.TEXT
-            )
+
+        EmptyStateLayout.FEATURE -> {
+            // A title page: the drawing is larger and centred, the heading is a full
+            // display line, the message is set as an italic standfirst, and the ornament
+            // is the mark that closes the page above the action.
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(start = 28.dp, end = 28.dp, top = 96.dp, bottom = 40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                EmptyIllustrationArt(
+                    kind = illustration,
+                    modifier = Modifier.size(width = 150.dp, height = 100.dp)
+                )
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message,
+                    style = AllFunType.aside,
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(0.9f)
+                )
+                Spacer(Modifier.height(20.dp))
+                PageOrnament()
+                if (actionLabel != null && onAction != null) {
+                    Spacer(Modifier.height(22.dp))
+                    AllFunButton(text = actionLabel, onClick = onAction)
+                }
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    Spacer(Modifier.height(6.dp))
+                    AllFunButton(
+                        text = secondaryActionLabel,
+                        onClick = onSecondaryAction,
+                        variant = AllFunButtonVariant.TEXT
+                    )
+                }
+                if (!footnote.isNullOrBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = footnote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
+                }
+            }
         }
-        if (!footnote.isNullOrBlank()) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = footnote,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.textTertiary,
-                maxLines = 2
-            )
+
+        EmptyStateLayout.INLINE -> {
+            // Compact and text-led: a small drawing sits beside the serif heading so the
+            // page still says "nothing here" without taking over the whole screen.
+            Column(
+                modifier = modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 56.dp, bottom = 32.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    EmptyIllustrationArt(
+                        kind = illustration,
+                        modifier = Modifier.size(width = 84.dp, height = 56.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = colors.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.fillMaxWidth(0.9f)
+                )
+                if (actionLabel != null && onAction != null) {
+                    Spacer(Modifier.height(16.dp))
+                    AllFunButton(text = actionLabel, onClick = onAction)
+                }
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    Spacer(Modifier.height(8.dp))
+                    AllFunButton(
+                        text = secondaryActionLabel,
+                        onClick = onSecondaryAction,
+                        variant = AllFunButtonVariant.TEXT
+                    )
+                }
+                if (!footnote.isNullOrBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = footnote,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                        maxLines = 2
+                    )
+                }
+            }
         }
     }
 }

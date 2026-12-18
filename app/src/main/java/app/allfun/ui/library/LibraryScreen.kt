@@ -62,6 +62,7 @@ import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
+import app.allfun.ui.components.EmptyStateLayout
 import app.allfun.ui.components.MediaCard
 import app.allfun.ui.components.MediaListRow
 import app.allfun.ui.components.SearchField
@@ -358,7 +359,14 @@ fun LibraryScreen(
                     },
                     actionLabel = "Add a source",
                     onAction = onBrowse,
-                    illustration = EmptyIllustration.SHELF
+                    illustration = EmptyIllustration.SHELF,
+                    // An empty shelf on first run gets the title-page composition; a
+                    // search or category with no hits gets the compact rows.
+                    layout = if (state.all.isEmpty()) {
+                        EmptyStateLayout.SPOT
+                    } else {
+                        EmptyStateLayout.INLINE
+                    }
                 )
             } else if (state.view == LibraryView.GRID) {
                 LazyVerticalGrid(

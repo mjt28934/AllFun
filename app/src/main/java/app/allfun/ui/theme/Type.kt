@@ -13,12 +13,17 @@ import app.allfun.R
  * - Newsreader (serif) is the editorial voice: screen titles, sheet headings and other
  *   display moments, the way a printed contents page carries its sections. Its warm,
  *   slightly literary shapes are what keep the app from reading like a stock component kit.
+ *   The italic cut is the aside voice - notes, blurbs and standfirsts that sit beside the
+ *   main text the way an italic caption sits under a plate in a printed book.
  * - Hanken Grotesk (sans) is the working voice: body copy, controls, labels and list rows.
  * - IBM Plex Mono for technical metadata only: versions, domains, counts, file types.
  */
 object AllFunFonts {
     val Serif = FontFamily(
         Font(R.font.newsreader_medium, FontWeight.Medium)
+    )
+    val SerifItalic = FontFamily(
+        Font(R.font.newsreader_italic_medium, FontWeight.Medium)
     )
     val Sans = FontFamily(
         Font(R.font.hanken_regular, FontWeight.Normal),
@@ -40,6 +45,19 @@ object AllFunType {
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.1.sp
+    )
+
+    /**
+     * The editorial aside: a short note in serif italic that sits beside the main copy -
+     * a welcome standfirst, the explanation under a setting, a dialog's blurb. Kept at body
+     * size so it reads as a quieter voice, not a second heading.
+     */
+    val aside = TextStyle(
+        fontFamily = AllFunFonts.SerifItalic,
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 23.sp,
+        letterSpacing = 0.sp
     )
 
     /** Small all-caps section headers. Apply `uppercase()` at the call site. */

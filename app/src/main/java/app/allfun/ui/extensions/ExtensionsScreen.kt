@@ -91,6 +91,7 @@ import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
+import app.allfun.ui.components.EmptyStateLayout
 import app.allfun.ui.components.IconBadge
 import app.allfun.ui.components.LoadingState
 import app.allfun.ui.components.NoticeCard
@@ -451,7 +452,8 @@ private fun InstalledTab(
             actionLabel = "Discover",
             onAction = onDiscover,
             illustration = EmptyIllustration.PUZZLE,
-            footnote = "Installed files stay in AllFun's private storage."
+            footnote = "Installed files stay in AllFun's private storage.",
+            layout = EmptyStateLayout.FEATURE
         )
         return
     }
@@ -467,7 +469,8 @@ private fun InstalledTab(
             icon = Icons.Outlined.Search,
             title = "No installed extension matches",
             message = "Nothing installed matches \u201C$needle\u201D. Try a shorter search.",
-            illustration = EmptyIllustration.LOUPE
+            illustration = EmptyIllustration.LOUPE,
+            layout = EmptyStateLayout.INLINE
         )
         return
     }
@@ -712,7 +715,8 @@ private fun DiscoverTab(
                     } else {
                         "The loaded repositories contain no extensions of this kind."
                     },
-                    illustration = EmptyIllustration.LOUPE
+                    illustration = EmptyIllustration.LOUPE,
+                    layout = EmptyStateLayout.INLINE
                 )
             }
         } else {
@@ -1158,7 +1162,8 @@ private fun DisabledTab(
                     icon = Icons.Outlined.Search,
                     title = "No disabled extension matches",
                     message = "Nothing disabled matches \u201C$needle\u201D. Try a shorter search.",
-                    illustration = EmptyIllustration.LOUPE
+                    illustration = EmptyIllustration.LOUPE,
+                    layout = EmptyStateLayout.INLINE
                 )
             }
         }

@@ -149,6 +149,15 @@ private data class ToneSurfaces(
     val textTertiary: Color
 )
 
+/**
+ * A single colour that stands for a base tone in a swatch: the lifted card tone, so the four
+ * choices (warm paper, cool slate, deep midnight, forest) are visibly different from one
+ * another in both themes. AMOLED is ignored here on purpose - a true-black dot would tell
+ * the four tones apart not at all.
+ */
+internal fun toneSwatch(tone: ThemeTone, dark: Boolean): Color =
+    toneSurfaces(tone, dark, amoled = false).surface2
+
 private fun toneSurfaces(tone: ThemeTone, dark: Boolean, amoled: Boolean): ToneSurfaces {
     if (dark) {
         // Outside AMOLED the page is a deep tinted ink rather than near-black: dark enough

@@ -59,6 +59,7 @@ import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.Overline
+import app.allfun.ui.components.PageOrnament
 import app.allfun.ui.components.rememberDownloadFolderPicker
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunFonts
@@ -280,7 +281,7 @@ fun OnboardingScreen(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "You can change all of this later in Settings.",
-                style = MaterialTheme.typography.bodySmall,
+                style = AllFunType.aside.copy(fontSize = 13.sp, lineHeight = 18.sp),
                 color = colors.textTertiary,
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = TextAlign.Center
@@ -304,10 +305,12 @@ private fun WelcomeStep() {
         Text(
             text = "Manga, light novels and film in one quiet shelf. AllFun keeps what you " +
                 "download on your own device and never asks for an account.",
-            style = MaterialTheme.typography.bodyLarge,
+            style = AllFunType.aside,
             color = AllFun.colors.textSecondary,
             textAlign = TextAlign.Center
         )
+        Spacer(Modifier.height(30.dp))
+        PageOrnament()
     }
 }
 
@@ -460,9 +463,11 @@ private fun ReadyStep(settings: Settings) {
         Text(
             text = "AllFun has no account, no cloud and no analytics. Everything you save " +
                 "stays on this device.",
-            style = MaterialTheme.typography.bodySmall,
+            style = AllFunType.aside,
             color = AllFun.colors.textSecondary
         )
+        Spacer(Modifier.height(26.dp))
+        PageOrnament()
     }
 }
 
@@ -476,7 +481,7 @@ private fun StepHeading(title: String, body: String) {
     Spacer(Modifier.height(10.dp))
     Text(
         text = body,
-        style = MaterialTheme.typography.bodyLarge,
+        style = AllFunType.aside,
         color = AllFun.colors.textSecondary
     )
 }

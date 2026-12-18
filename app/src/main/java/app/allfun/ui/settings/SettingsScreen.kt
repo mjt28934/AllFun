@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +117,8 @@ import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalDockInset
+import app.allfun.ui.theme.accentFamily
+import app.allfun.ui.theme.toneSwatch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -513,6 +517,7 @@ private fun SettingsPageContent(
         when (page) {
             SettingsPage.APPEARANCE -> item {
                 Column {
+                    val dark = AllFun.colors.isDark
                     SettingsSection("Appearance") {
                         SettingLabel("Theme")
                         ChoiceChips(
@@ -537,11 +542,14 @@ private fun SettingsPageContent(
                         )
                         Spacer(Modifier.height(14.dp))
                         SettingLabel("Accent colour")
+                        // Each chip carries a dot of its own colour, so the row reads as a
+                        // palette rather than eleven words to be read and imagined.
                         ChoiceChips(
                             options = AccentPalette.entries.toList(),
                             selected = settings.accent,
                             label = { it.label },
-                            onSelect = vm::setAccent
+                            onSelect = vm::setAccent,
+                            swatch = { accentFamily(it.name, dark).accent }
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -551,7 +559,7 @@ private fun SettingsPageContent(
                             } else {
                                 "Tints buttons, highlights and the navigation indicator."
                             },
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AllFunType.aside,
                             color = AllFun.colors.textSecondary
                         )
                         Spacer(Modifier.height(14.dp))
@@ -560,14 +568,15 @@ private fun SettingsPageContent(
                             options = ThemeTone.entries.toList(),
                             selected = settings.tone,
                             label = { it.label },
-                            onSelect = vm::setTone
+                            onSelect = vm::setTone,
+                            swatch = { toneSwatch(it, dark) }
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Changes the page and card tones behind the accent: warm " +
                                 "paper, cool slate, deep midnight or forest. Material You " +
                                 "overrides this.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AllFunType.aside,
                             color = AllFun.colors.textSecondary
                         )
                         Spacer(Modifier.height(14.dp))
@@ -590,7 +599,7 @@ private fun SettingsPageContent(
                         Text(
                             text = "Scales the app's text on top of Android's own font size. " +
                                 "System keeps whatever you set in display settings.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AllFunType.aside,
                             color = AllFun.colors.textSecondary
                         )
                     }
@@ -608,7 +617,7 @@ private fun SettingsPageContent(
                                 "targets, icons have spoken labels, and colour is never the only " +
                                 "way status is shown. Change text size in Android's display " +
                                 "settings.",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = AllFunType.aside,
                             color = AllFun.colors.textSecondary
                         )
                     }
@@ -1335,20 +1344,42 @@ private fun <T> ChoiceChips(
     options: List<T>,
     selected: T,
     label: (T) -> String,
-    onSelect: (T) -> Unit
+    onSelect: (T) -> Unit,
+    swatch: ((T) -> Color)? = null
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         options.forEach { option ->
+            val isSelected = option == selected
             AllFunChip(
                 label = label(option),
-                selected = option == selected,
-                onClick = { onSelect(option) }
+                selected = isSelected,
+                onClick = { onSelect(option) },
+                leading = swatch?.let { colorOf ->
+                    { ColorSwatchDot(color = colorOf(option), selected = isSelected) }
+                }
             )
         }
     }
+}
+
+/** A small painted dot inside a choice chip: the colour is the mark, the label confirms it. */
+@Composable
+private fun ColorSwatchDot(color: Color, selected: Boolean) {
+    val colors = AllFun.colors
+    Box(
+        modifier = Modifier
+            .size(11.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colors.surface1 else colors.hairline,
+                shape = CircleShape
+            )
+    )
 }
 
 @Composable

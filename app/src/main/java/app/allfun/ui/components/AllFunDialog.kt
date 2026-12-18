@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalAllFunRadii
 
 /**
@@ -88,9 +89,11 @@ fun AllFunDialog(
                     )
                     if (!message.isNullOrBlank()) {
                         Spacer(Modifier.height(8.dp))
+                        // The dialog's blurb is an editorial aside: serif italic under the
+                        // serif heading, against the sans forms and buttons below it.
                         Text(
                             text = message,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = AllFunType.aside,
                             color = AllFun.colors.textSecondary
                         )
                     }

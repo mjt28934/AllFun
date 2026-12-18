@@ -134,6 +134,7 @@ import app.allfun.ui.components.CoverImage
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyIllustrationArt
 import app.allfun.ui.components.EmptyState
+import app.allfun.ui.components.EmptyStateLayout
 import app.allfun.ui.components.ErrorState
 import app.allfun.ui.components.GridSkeleton
 import app.allfun.ui.components.LoadingState
@@ -350,7 +351,8 @@ fun CategoryScreen(
                         },
                         actionLabel = "Add a source",
                         onAction = onOpenExtensions,
-                        illustration = EmptyIllustration.PLUG
+                        illustration = EmptyIllustration.PLUG,
+                        layout = EmptyStateLayout.FEATURE
                     )
 
                     CategoryPhase.ERROR -> ErrorState(
@@ -876,6 +878,11 @@ private fun CategorySections(
                         EmptyIllustration.PLUG
                     } else {
                         EmptyIllustration.SHELF
+                    },
+                    layout = if (state.allItems.isEmpty()) {
+                        EmptyStateLayout.SPOT
+                    } else {
+                        EmptyStateLayout.INLINE
                     }
                 )
             }
@@ -1157,7 +1164,8 @@ private fun SearchGrid(
                 "\u201C${state.query}\u201D. Search only shows real responses; nothing is invented.",
             actionLabel = "Clear search",
             onAction = onClear,
-            illustration = EmptyIllustration.LOUPE
+            illustration = EmptyIllustration.LOUPE,
+            layout = EmptyStateLayout.INLINE
         )
         else -> LazyVerticalGrid(
             // Same minimum as the browse grid, so results keep the category's three
