@@ -58,14 +58,18 @@ import app.allfun.data.settings.ThemeTone
 import app.allfun.ui.components.AllFunButton
 import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
+import app.allfun.ui.components.AllFunSwitch
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.PageOrnament
+import app.allfun.ui.components.SwatchChoiceChips
 import app.allfun.ui.components.rememberDownloadFolderPicker
 import app.allfun.ui.theme.AllFun
 import app.allfun.ui.theme.AllFunFonts
 import app.allfun.ui.theme.AllFunType
 import app.allfun.ui.theme.LocalReduceMotion
 import app.allfun.ui.theme.Motion
+import app.allfun.ui.theme.accentFamily
+import app.allfun.ui.theme.toneSwatch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -328,8 +332,9 @@ private fun AppearanceStep(
                 "dark or system look, then warm or cool paper underneath it."
         )
         Spacer(Modifier.height(22.dp))
+        val dark = AllFun.colors.isDark
         StepLabel("Theme")
-        Chips(
+        SwatchChoiceChips(
             options = ThemeMode.entries.toList(),
             selected = settings.themeMode,
             label = {
@@ -343,15 +348,24 @@ private fun AppearanceStep(
         )
         Spacer(Modifier.height(16.dp))
         StepLabel("Paper")
-        Chips(
+        // The same chips-with-dots as Appearance, so the choice is made the same way in
+        // both places.
+        SwatchChoiceChips(
             options = ThemeTone.entries.toList(),
             selected = settings.tone,
             label = { it.label },
-            onSelect = onTone
+            onSelect = onTone,
+            swatch = { toneSwatch(it, dark) }
         )
         Spacer(Modifier.height(16.dp))
         StepLabel("Accent")
-        AccentSwatches(selected = settings.accent, onSelect = onAccent)
+        SwatchChoiceChips(
+            options = AccentPalette.entries.toList(),
+            selected = settings.accent,
+            label = { it.label },
+            onSelect = onAccent,
+            swatch = { accentFamily(it.name, dark).accent }
+        )
     }
 }
 
@@ -496,69 +510,6 @@ private fun StepLabel(text: String) {
     Spacer(Modifier.height(6.dp))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun <T> Chips(
-    options: List<T>,
-    selected: T,
-    label: (T) -> String,
-    onSelect: (T) -> Unit
-) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { option ->
-            AllFunChip(
-                label = label(option),
-                selected = option == selected,
-                onClick = { onSelect(option) }
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AccentSwatches(selected: AccentPalette, onSelect: (AccentPalette) -> Unit) {
-    val dark = AllFun.colors.isDark
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AccentPalette.entries.forEach { palette ->
-            val color = app.allfun.ui.theme.accentFamily(palette.name, dark).accent
-            val isSelected = palette == selected
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clickable(role = Role.RadioButton) { onSelect(palette) }
-                    .padding(vertical = 4.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(color)
-                        .border(
-                            width = if (isSelected) 2.dp else 1.dp,
-                            color = if (isSelected) {
-                                AllFun.colors.textPrimary
-                            } else {
-                                AllFun.colors.hairline
-                            },
-                            shape = CircleShape
-                        )
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = palette.label,
-                    style = AllFunType.mono,
-                    color = if (isSelected) {
-                        AllFun.colors.accent
-                    } else {
-                        AllFun.colors.textTertiary
-                    }
-                )
-            }
-        }
-    }
-}
-
 @Composable
 private fun ToggleRow(
     title: String,
@@ -586,7 +537,7 @@ private fun ToggleRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
+        AllFunSwitch(checked = checked, onCheckedChange = onChange)
     }
 }
 

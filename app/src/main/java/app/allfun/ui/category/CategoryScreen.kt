@@ -79,6 +79,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
@@ -1276,18 +1277,27 @@ private fun FilterSheet(
         }
 
         FilterGroup("Sort")
-        SortSegmentedControl(selected = state.sort, onSelect = onSort)
+        // Underlined text tabs, the control the Extensions screen already uses, so the
+        // sheet introduces no third tab idiom.
+        AllFunTabs(
+            labels = CategorySort.entries.map { it.shortLabel },
+            selectedIndex = CategorySort.entries.indexOf(state.sort).coerceAtLeast(0),
+            onSelect = { onSort(CategorySort.entries[it]) }
+        )
 
         if (state.formatOptions.isNotEmpty()) {
             FilterGroup("Format")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AllFunChip(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                IndexOption(
                     label = "All",
                     selected = state.formatFilter == null,
                     onClick = { onFormat(null) }
                 )
                 state.formatOptions.forEach { option ->
-                    AllFunChip(
+                    IndexOption(
                         label = option,
                         selected = state.formatFilter == option,
                         onClick = {
@@ -1300,14 +1310,17 @@ private fun FilterSheet(
 
         if (state.feed?.sources.orEmpty().size > 1) {
             FilterGroup("Source")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AllFunChip(
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                IndexOption(
                     label = "All",
                     selected = state.sourceFilter == null,
                     onClick = { onSource(null) }
                 )
                 state.feed?.sources.orEmpty().forEach { source ->
-                    AllFunChip(
+                    IndexOption(
                         label = source.name,
                         selected = state.sourceFilter == source.id,
                         onClick = {
@@ -1320,9 +1333,14 @@ private fun FilterSheet(
 
         if (state.genreOptions.isNotEmpty()) {
             FilterGroup("Genres")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A printed index rather than a wall of pills: the word itself carries the
+            // choice, in the accent ink when picked, over a short accent rule.
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 state.genreOptions.forEach { genre ->
-                    AllFunChip(
+                    IndexOption(
                         label = genre,
                         selected = state.genreFilter == genre,
                         onClick = {
@@ -1334,23 +1352,58 @@ private fun FilterSheet(
         }
 
         if (category == ContentCategory.MOVIES && state.yearOptions.isNotEmpty()) {
-            FilterGroup("Release year")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                state.yearOptions.forEach { year ->
-                    AllFunChip(
-                        label = year.toString(),
-                        selected = state.yearFilter == year,
-                        onClick = { onYear(if (state.yearFilter == year) null else year) }
-                    )
+            // Decades first, one row of years under the open decade: twenty years of
+            // pills become nine quiet tabs and five entries.
+            val decades = state.yearOptions
+                .map { (it / 10) * 10 }
+                .distinct()
+                .sortedDescending()
+            var decade by rememberSaveable(state) {
+                mutableStateOf(
+                    state.yearFilter?.let { (it / 10) * 10 }
+                        ?.takeIf { it in decades }
+                        ?: decades.first()
+                )
+            }
+            LaunchedEffect(state.yearFilter) {
+                val selected = state.yearFilter
+                if (selected != null && (selected / 10) * 10 in decades) {
+                    decade = (selected / 10) * 10
                 }
+            }
+            FilterGroup("Release year")
+            AllFunTabs(
+                labels = decades.map { "${it}s" },
+                selectedIndex = decades.indexOf(decade).coerceAtLeast(0),
+                onSelect = { decade = decades[it] }
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp),
+                modifier = Modifier.padding(top = 2.dp)
+            ) {
+                state.yearOptions
+                    .filter { (it / 10) * 10 == decade }
+                    .forEach { year ->
+                        IndexOption(
+                            label = year.toString(),
+                            selected = state.yearFilter == year,
+                            onClick = {
+                                onYear(if (state.yearFilter == year) null else year)
+                            }
+                        )
+                    }
             }
         }
 
         if (category == ContentCategory.BOOKS && state.authorOptions.isNotEmpty()) {
             FilterGroup("Authors")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
                 state.authorOptions.take(60).forEach { author ->
-                    AllFunChip(
+                    IndexOption(
                         label = author,
                         selected = state.authorFilter == author,
                         onClick = {
@@ -1364,7 +1417,7 @@ private fun FilterSheet(
         Spacer(Modifier.height(16.dp))
         Text(
             text = "Filters depend on what your sources provide.",
-            style = MaterialTheme.typography.bodySmall,
+            style = AllFunType.aside.copy(fontSize = 13.sp, lineHeight = 19.sp),
             color = AllFun.colors.textSecondary
         )
         Spacer(Modifier.height(12.dp))
@@ -1377,46 +1430,42 @@ private fun FilterSheet(
     }
 }
 
+/**
+ * One filter choice, set as a printed index entry: no box, just the word in the ink of
+ * its state and a short accent rule beneath when chosen. The padded hit area still keeps
+ * the 48 dp touch target.
+ */
 @Composable
-private fun SortSegmentedControl(
-    selected: CategorySort,
-    onSelect: (CategorySort) -> Unit
+private fun IndexOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.small)
-            .background(AllFun.colors.surface2)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    val colors = AllFun.colors
+    Column(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(6.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CategorySort.entries.forEach { option ->
-            val active = selected == option
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 36.dp)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .then(
-                        if (active) Modifier.background(AllFun.colors.accentContainer)
-                        else Modifier
-                    )
-                    .clickable(role = Role.Button, onClick = { onSelect(option) })
-                    .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = option.shortLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (active) AllFun.colors.accent else AllFun.colors.textSecondary,
-                    maxLines = 1,
-                    softWrap = false,
-                    // Four equal segments leave little room at a large app text size, and
-                    // with softWrap off the label used to be cut mid-word at the edge.
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.accent else colors.textSecondary,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .width(if (selected) 14.dp else 0.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(colors.accent)
+        )
     }
 }
 

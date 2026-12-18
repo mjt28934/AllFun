@@ -76,6 +76,29 @@ of place, and open space doing the work that glow used to do.
 - **Ornament.** `PageOrnament` draws a small diamond between two rules in the accent; it
   appears on the welcome and ready pages and in the title-page empty state only.
 
+## Margin Notes consistency pass (0.24.2)
+
+- **The accent rule lives in `Overline`.** Every section label built on the shared
+  `Overline` draws the short accent rule itself; the hand-drawn copies in
+  `SectionHeader` and the per-screen accent label styles in Extensions are gone.
+- **Index-style filters.** `CategoryScreen`'s Sort & filter sheet uses `AllFunTabs` for
+  sort and for decade selection, and a local `IndexOption` - a plain word in accent or
+  secondary ink with a short accent rule beneath when chosen, still a 48 dp target - for
+  format, source, genre, author and year entries.
+- **Extension bookplates.** `ExtensionAvatar` takes the extension's `ExtensionKind` and
+  draws either its icon or a hairline square (the `badge` radius) carrying the serif
+  italic initial in the kind's ink (`markManga`, `markBooks`, `markMovies`). Addon roles
+  in the directory use `Overline`.
+- **Byline asides.** Author/artist lines in `DetailScreen` and the film cast line use
+  `AllFunType.aside` (the cast line reads "With ...").
+- **Shared swatch chips.** `SwatchChoiceChips` and `ColorSwatchDot` live in `Design.kt`
+  and are used by both Appearance and the first-run Appearance step, for paper tone and
+  accent colour alike.
+- **`AllFunSwitch`.** A hairline track with a squarer thumb, accent-filled when on,
+  animated through `Motion.FAST` and snapped under `LocalReduceMotion`. It takes its own
+  `Role.Switch` toggle semantics only when given a callback; rows that already own the
+  semantics pass `null`.
+
 ## Accessibility and guardrails
 
 Contrast, AMOLED, surface-step, radius-order and default enum-name tests are unchanged

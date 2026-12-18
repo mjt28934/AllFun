@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -67,6 +68,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -86,12 +89,14 @@ import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunSwitch
 import app.allfun.ui.components.AllFunTabs
 import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.EmptyIllustration
 import app.allfun.ui.components.EmptyState
 import app.allfun.ui.components.EmptyStateLayout
+import app.allfun.ui.components.Overline
 import app.allfun.ui.components.IconBadge
 import app.allfun.ui.components.LoadingState
 import app.allfun.ui.components.NoticeCard
@@ -102,6 +107,7 @@ import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.countLabel
 import app.allfun.ui.theme.AllFun
+import app.allfun.ui.theme.LocalAllFunRadii
 import app.allfun.ui.theme.AllFunType
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
@@ -485,10 +491,8 @@ private fun InstalledTab(
                             .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
+                        Overline(
                             text = kind.plural,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = AllFun.colors.accent,
                             modifier = Modifier.weight(1f)
                         )
                         StatusPill(
@@ -512,6 +516,7 @@ private fun InstalledTab(
                         enabled = item.enabled,
                         onToggle = { enabled -> onToggle(item, enabled) },
                         showSwitch = item.canToggle,
+                        kind = item.kind,
                         onClick = { onOpen(item) },
                         modifier = Modifier
                             .staggeredReveal(index)
@@ -602,6 +607,7 @@ private fun UpdatesTab(
                 nsfw = item.nsfw,
                 status = "New version published by ${entry.repoUrl.hostLabel()}",
                 statusColor = AllFun.colors.accent,
+                kind = item.kind,
                 onClick = { onOpen(item) },
                 action = {
                     if (state.busyKey == entry.key) {
@@ -755,6 +761,11 @@ private fun DiscoverTab(
                     } else {
                         AllFun.colors.textSecondary
                     },
+                    kind = if (entry.kind == RepositoryKind.MANGA) {
+                        ExtensionKind.MANGA
+                    } else {
+                        ExtensionKind.NOVEL
+                    },
                     onClick = { onOpen(entry) },
                     action = {
                         when {
@@ -865,15 +876,12 @@ private fun VideoDiscover(
         }
         item(key = "directory-header") {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 2.dp)) {
-                Text(
-                    text = "Addon directory",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = AllFun.colors.accent
-                )
+                Overline("Addon directory")
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = "One tap installs the addon. Nothing is uploaded; AllFun only " +
                         "asks the addon for its manifest.",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AllFunType.aside,
                     color = AllFun.colors.textSecondary
                 )
             }
@@ -902,6 +910,7 @@ private fun VideoDiscover(
                     } else {
                         AllFun.colors.textSecondary
                     },
+                    kind = item.kind,
                     onClick = { onOpenInstalled(item) }
                 )
             }
@@ -916,6 +925,7 @@ private fun VideoDiscover(
                     nsfw = item.nsfw,
                     status = item.statusText(),
                     statusColor = AllFun.colors.textSecondary,
+                    kind = item.kind,
                     onClick = { onOpenInstalled(item) }
                 )
             }
@@ -945,7 +955,12 @@ private fun StremioInstallCard(installedCount: Int, onAdd: () -> Unit) {
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ExtensionAvatar(null, "Stremio", Modifier.size(40.dp))
+            ExtensionAvatar(
+                url = null,
+                name = "Stremio",
+                modifier = Modifier.size(40.dp),
+                kind = ExtensionKind.STREMIO
+            )
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1002,7 +1017,7 @@ private fun FeaturedAddonRow(
                     AddonRole.STREAMS -> Icons.Outlined.PlayCircle
                     AddonRole.SUBTITLES -> Icons.Outlined.Extension
                 },
-                tint = AllFun.colors.accent,
+                tint = AllFun.colors.markMovies,
                 size = 36
             )
             Spacer(Modifier.width(12.dp))
@@ -1011,14 +1026,11 @@ private fun FeaturedAddonRow(
                     Text(
                         text = addon.name,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = addon.role.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = AllFun.colors.accent
-                    )
+                    Spacer(Modifier.width(10.dp))
+                    Overline(addon.role.label)
                 }
                 Text(
                     text = addon.description,
@@ -1058,12 +1070,7 @@ private fun DiscoverGroupHeader(title: String, count: Int) {
             .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge,
-            color = AllFun.colors.accent,
-            modifier = Modifier.weight(1f)
-        )
+        Overline(text = title, modifier = Modifier.weight(1f))
         StatusPill(text = count.toString(), tint = AllFun.colors.textSecondary)
     }
 }
@@ -1175,6 +1182,7 @@ private fun DisabledTab(
                 nsfw = item.nsfw,
                 status = "Disabled",
                 statusColor = AllFun.colors.textSecondary,
+                kind = item.kind,
                 onClick = { onOpen(item) },
                 action = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1211,7 +1219,8 @@ private fun ExtensionRow(
     showSwitch: Boolean = false,
     action: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
-    language: String? = null
+    language: String? = null,
+    kind: ExtensionKind? = null
 ) {
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -1222,7 +1231,7 @@ private fun ExtensionRow(
                 .padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            ExtensionAvatar(iconUrl, name, Modifier.size(40.dp))
+            ExtensionAvatar(iconUrl, name, Modifier.size(40.dp), kind = kind)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1281,7 +1290,7 @@ private fun ExtensionRow(
             }
             when {
                 action != null -> action()
-                enabled != null && onToggle != null && showSwitch -> Switch(
+                enabled != null && onToggle != null && showSwitch -> AllFunSwitch(
                     checked = enabled,
                     onCheckedChange = onToggle,
                     modifier = Modifier.semantics { contentDescription = name }
@@ -1302,16 +1311,45 @@ private fun ExtensionRow(
     }
 }
 
+/**
+ * The kind's ink: the same marks the shelves use (blue for film, amber for books,
+ * coral for manga), so an extension's bookplate says what it feeds at a glance.
+ */
 @Composable
-private fun ExtensionAvatar(url: String?, name: String, modifier: Modifier) {
-    Box(
+private fun extensionTint(kind: ExtensionKind?): Color {
+    val colors = AllFun.colors
+    return when (kind) {
+        ExtensionKind.MANGA -> colors.markManga
+        ExtensionKind.NOVEL -> colors.markBooks
+        ExtensionKind.STREMIO, ExtensionKind.JELLYFIN -> colors.markMovies
+        null -> colors.accent
+    }
+}
+
+/**
+ * One mark for every extension: its own icon when it ships one, otherwise a bookplate -
+ * a hairline square (the plate shape, not a rounded app-icon tile) carrying the serif
+ * italic initial in its kind's ink.
+ */
+@Composable
+private fun ExtensionAvatar(
+    url: String?,
+    name: String,
+    modifier: Modifier = Modifier,
+    kind: ExtensionKind? = null
+) {
+    val shape = RoundedCornerShape(LocalAllFunRadii.current.badge)
+    val tint = extensionTint(kind)
+    BoxWithConstraints(
         modifier = modifier
-            .clip(MaterialTheme.shapes.small)
-            .background(AllFun.colors.surface2),
+            .clip(shape)
+            .background(AllFun.colors.surface1)
+            .border(1.dp, tint.copy(alpha = 0.5f), shape),
         contentAlignment = Alignment.Center
     ) {
+        val plate = maxWidth
         if (url.isNullOrBlank()) {
-            Initials(name)
+            Initials(name, tint, plate)
         } else {
             SubcomposeAsyncImage(
                 model = ImageRequest.Builder(LocalContext.current)
@@ -1321,19 +1359,25 @@ private fun ExtensionAvatar(url: String?, name: String, modifier: Modifier) {
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                loading = { Initials(name) },
-                error = { Initials(name) }
+                loading = { Initials(name, tint, plate) },
+                error = { Initials(name, tint, plate) }
             )
         }
     }
 }
 
 @Composable
-private fun Initials(name: String) {
+private fun Initials(name: String, tint: Color, plate: Dp) {
+    // Normalise by the system font scale so the initial keeps its proportion inside the
+    // fixed plate at large text sizes instead of clipping.
+    val fontScale = LocalDensity.current.fontScale
+    val size = (plate.value * 0.46f).coerceIn(14f, 26f) / fontScale
     Text(
         text = name.take(1).uppercase(),
-        style = MaterialTheme.typography.titleMedium,
-        color = AllFun.colors.accent
+        style = AllFunType.aside.copy(fontSize = size.sp, lineHeight = (size * 1.1f).sp),
+        color = tint,
+        maxLines = 1,
+        softWrap = false
     )
 }
 
@@ -1618,7 +1662,17 @@ private fun ExtensionDetailsDialog(
                 .verticalScroll(rememberScrollState())
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ExtensionAvatar(installed?.iconUrl ?: entry?.iconUrl, name, Modifier.size(52.dp))
+                ExtensionAvatar(
+                    url = installed?.iconUrl ?: entry?.iconUrl,
+                    name = name,
+                    modifier = Modifier.size(52.dp),
+                    kind = installed?.kind?.let {
+                        it
+                    } ?: entry?.kind?.let {
+                        if (it == RepositoryKind.MANGA) ExtensionKind.MANGA
+                        else ExtensionKind.NOVEL
+                    }
+                )
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleLarge)

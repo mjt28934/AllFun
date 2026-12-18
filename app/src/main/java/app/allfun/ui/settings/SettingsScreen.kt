@@ -106,12 +106,14 @@ import app.allfun.ui.components.AllFunButtonVariant
 import app.allfun.ui.components.AllFunDialog
 import app.allfun.ui.components.AllFunChip
 import app.allfun.ui.components.AllFunSheet
+import app.allfun.ui.components.AllFunSwitch
 import app.allfun.ui.components.AllFunTextField
 import app.allfun.ui.components.AppTopBar
 import app.allfun.ui.components.Overline
 import app.allfun.ui.components.SearchField
 import app.allfun.ui.components.SettingsGroup
 import app.allfun.ui.components.SettingsRow
+import app.allfun.ui.components.SwatchChoiceChips
 import app.allfun.ui.components.rememberViewModel
 import app.allfun.ui.components.staggeredReveal
 import app.allfun.ui.theme.AllFun
@@ -1338,7 +1340,6 @@ private fun SettingLabel(text: String) {    Text(
     Spacer(Modifier.height(8.dp))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceChips(
     options: List<T>,
@@ -1347,38 +1348,12 @@ private fun <T> ChoiceChips(
     onSelect: (T) -> Unit,
     swatch: ((T) -> Color)? = null
 ) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        options.forEach { option ->
-            val isSelected = option == selected
-            AllFunChip(
-                label = label(option),
-                selected = isSelected,
-                onClick = { onSelect(option) },
-                leading = swatch?.let { colorOf ->
-                    { ColorSwatchDot(color = colorOf(option), selected = isSelected) }
-                }
-            )
-        }
-    }
-}
-
-/** A small painted dot inside a choice chip: the colour is the mark, the label confirms it. */
-@Composable
-private fun ColorSwatchDot(color: Color, selected: Boolean) {
-    val colors = AllFun.colors
-    Box(
-        modifier = Modifier
-            .size(11.dp)
-            .clip(CircleShape)
-            .background(color)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                color = if (selected) colors.surface1 else colors.hairline,
-                shape = CircleShape
-            )
+    SwatchChoiceChips(
+        options = options,
+        selected = selected,
+        label = label,
+        onSelect = onSelect,
+        swatch = swatch
     )
 }
 
@@ -1414,7 +1389,7 @@ private fun SwitchRow(
         }
         Spacer(Modifier.width(12.dp))
         // The row owns the toggle semantics, so the switch itself is not a second target.
-        Switch(checked = checked, onCheckedChange = null)
+        AllFunSwitch(checked = checked, onCheckedChange = null)
     }
 }
 

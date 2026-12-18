@@ -1,5 +1,7 @@
 package app.allfun.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -23,8 +27,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -249,6 +255,130 @@ fun AllFunChip(
             }
         }
     }
+}
+
+/**
+ * A row of choice chips, optionally each carrying a painted dot of its colour. The one
+ * picker used wherever a theme colour or tone is chosen (first-run setup and Appearance),
+ * so the same decision looks the same in both places.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> SwatchChoiceChips(
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    swatch: ((T) -> Color)? = null
+) {
+    FlowRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = option == selected
+            AllFunChip(
+                label = label(option),
+                selected = isSelected,
+                onClick = { onSelect(option) },
+                leading = swatch?.let { colorOf ->
+                    { ColorSwatchDot(color = colorOf(option), selected = isSelected) }
+                }
+            )
+        }
+    }
+}
+
+/**
+ * The app's own switch: a hairline track and a squarer thumb that fills with the accent
+ * when on, so toggles carry the same printed shapes as the rest of the UI instead of the
+ * stock pill. It takes its own toggle semantics when [onCheckedChange] is supplied; pass
+ * null when an enclosing row already holds the [Role.Switch] semantics, as the settings
+ * rows do, so the control is never announced twice.
+ */
+@Composable
+fun AllFunSwitch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val colors = AllFun.colors
+    val spec = tween<Color>(if (LocalReduceMotion.current) 0 else Motion.FAST)
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) colors.accent else colors.surface2,
+        animationSpec = spec,
+        label = "switchTrack"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (checked) colors.accent else colors.hairline,
+        animationSpec = spec,
+        label = "switchBorder"
+    )
+    val thumbColor by animateColorAsState(
+        targetValue = if (checked) colors.onAccent else colors.textTertiary,
+        animationSpec = spec,
+        label = "switchThumb"
+    )
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 24.dp else 4.dp,
+        animationSpec = tween(if (LocalReduceMotion.current) 0 else Motion.FAST),
+        label = "switchThumbOffset"
+    )
+    val trackShape = RoundedCornerShape(9.dp)
+    val thumbShape = RoundedCornerShape(5.dp)
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .then(
+                if (onCheckedChange != null) {
+                    Modifier.toggleable(
+                        value = checked,
+                        enabled = enabled,
+                        role = Role.Switch,
+                        onValueChange = onCheckedChange
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .then(if (enabled) Modifier else Modifier.alpha(0.45f)),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            Modifier
+                .size(width = 46.dp, height = 26.dp)
+                .clip(trackShape)
+                .background(trackColor)
+                .border(1.dp, borderColor, trackShape)
+        )
+        Box(
+            Modifier
+                .padding(start = thumbOffset)
+                .size(18.dp)
+                .clip(thumbShape)
+                .background(thumbColor)
+        )
+    }
+}
+
+/** A small painted dot inside a choice chip: the colour is the mark, the label confirms it. */
+@Composable
+fun ColorSwatchDot(color: Color, selected: Boolean) {
+    val colors = AllFun.colors
+    Box(
+        modifier = Modifier
+            .size(11.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                width = if (selected) 1.5.dp else 1.dp,
+                color = if (selected) colors.surface1 else colors.hairline,
+                shape = CircleShape
+            )
+    )
 }
 
 /** Search field: 50 dp printed field, lifted surface, accent rim on focus. */
@@ -514,17 +644,32 @@ fun AllFunTabs(
 private val FADE_WIDTH = 28.dp
 
 /**
- * Section label: small tracked caps in the quiet secondary ink, so the accent stays
- * reserved for the mark beside it and for actions.
+ * Section label: a short accent rule followed by small tracked caps in the quiet
+ * secondary ink. The rule is the app's printer's mark for "a section starts here", so it
+ * lives in the one composable every section label goes through rather than being redrawn
+ * by each caller.
  */
 @Composable
 fun Overline(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text.uppercase(),
-        style = AllFunType.overline,
-        color = AllFun.colors.textSecondary,
-        modifier = modifier
-    )
+    val colors = AllFun.colors
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .width(12.dp)
+                .height(2.dp)
+                .clip(RoundedCornerShape(1.dp))
+                .background(colors.accent)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text.uppercase(),
+            style = AllFunType.overline,
+            color = colors.textSecondary
+        )
+    }
 }
 
 /**

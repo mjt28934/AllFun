@@ -625,9 +625,12 @@ private fun DetailHero(media: MediaEntity, category: ContentCategory) {
                 ContentCategory.MOVIES -> media.author?.takeIf { it.isNotBlank() }
             }
             if (!creator.isNullOrBlank()) {
+                // The byline is the aside voice: serif italic against the sans and mono
+                // around it, like a credit line set under a title.
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = creator,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = AllFunType.aside,
                     color = AllFun.colors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -646,9 +649,9 @@ private fun DetailHero(media: MediaEntity, category: ContentCategory) {
             if (category == ContentCategory.MOVIES && media.castList.isNotEmpty()) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Cast: " + media.castList.joinToString(", "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AllFun.colors.textTertiary,
+                    text = "With " + media.castList.joinToString(", "),
+                    style = AllFunType.aside,
+                    color = AllFun.colors.textSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
