@@ -1,0 +1,19 @@
+package eu.kanade.tachiyomi.source
+
+@Suppress("Unused")
+@Deprecated("Use Source interface directly", ReplaceWith("Source"))
+interface CatalogueSource : Source {
+
+    override val language: String
+        get() = when (val value = lang.lowercase()) {
+            "all" -> "mul"
+            "other" -> "und"
+            else -> value
+        }
+
+    /**
+     * An ISO 639-1 compliant language code (two letters in lower case).
+     */
+    @Deprecated("Use the language API instead", ReplaceWith("language"))
+    val lang: String
+}

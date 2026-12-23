@@ -1,0 +1,29 @@
+# Gradle / Android build output
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local machine config (Android SDK path)
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
+# Python
+__pycache__/
+*.pyc
+
+# adb UI dumps
+artifacts/shots/*.xml
