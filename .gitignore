@@ -13,6 +13,11 @@ captures/
 # Local machine config (Android SDK path)
 local.properties
 
+# Release signing (the keystore itself lives outside the repo)
+keystore.properties
+*.jks
+*.keystore
+
 # IDE
 .idea/
 *.iml

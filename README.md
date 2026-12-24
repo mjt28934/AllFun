@@ -51,7 +51,7 @@ The video player and comic reader always use the dark colour scheme so artwork, 
 The gear button at the top right of Home (left of the light/dark toggle) opens **Settings**:
 
 - **Appearance** — Paper, Midnight or System, as above. System follows the phone's light/dark setting live, so the app switches with the device.
-- **Updates** — the app checks [AllFun on GitHub Releases](https://github.com/mjt28934/AllFun/releases) for the newest published build (drafts and pre-releases are ignored). When a newer version exists, a snackbar on launch says so with an **Update** button that opens Settings; nothing downloads until you tap **Download update** there. The download shows its progress, then **Install update** hands the APK to Android's own package installer, which asks you to confirm. The first time, Android asks you to allow installs from Lorebox (Settings → Install unknown apps); the app opens that screen for you and says what to do when you come back. Your library, follows, progress and add-ons stay as they are. The automatic check on launch can be turned off with **Check automatically on launch**; **Check again** and **Check for updates** check on demand. Updates only install over a copy signed with the same key, so this works for debug builds over debug builds (and release builds over release builds) — a debug build can't update a release-signed copy, or the other way round.
+- **Updates** — the app checks [AllFun on GitHub Releases](https://github.com/mjt28934/AllFun/releases) for the newest published build (drafts and pre-releases are ignored). When a newer version exists, a snackbar on launch says so with an **Update** button that opens Settings; nothing downloads until you tap **Download update** there. The download shows its progress, then **Install update** hands the APK to Android's own package installer, which asks you to confirm. The first time, Android asks you to allow installs from Lorebox (Settings → Install unknown apps); the app opens that screen for you and says what to do when you come back. Your library, follows, progress and add-ons stay as they are. The automatic check on launch can be turned off with **Check automatically on launch**; **Check again** and **Check for updates** check on demand. Updates only install over a copy signed with the same key, so release builds update release builds and debug builds update debug builds — a debug build can't update a release-signed copy, or the other way round. Releases from 0.3.1 on are signed with a release key; if you installed the debug build of 0.2 or 0.3, uninstall it once before installing 0.3.1.
 - **Storage & privacy** — shows how much space cached covers and artwork take, with a **Clear** button that empties the image cache, plus a plain note that your library, follows, progress, downloads and add-ons stay on the device.
 
 ### Where content comes from
@@ -80,7 +80,7 @@ Lorebox is a reader and player; it does not bundle content. You choose the sourc
 
 ## Trying it
 
-A ready-to-install debug build is attached to [AllFun 0.3 on GitHub Releases](https://github.com/mjt28934/AllFun/releases/tag/v0.3) as `Lorebox-debug.apk` (Android 8.0+, API 26+); the same file is in the repo's working tree at `artifacts/Lorebox-debug.apk` (not tracked in git). Install it with `adb install Lorebox-debug.apk` or by copying it to your phone.
+A ready-to-install signed release build is attached to [AllFun 0.3.1 on GitHub Releases](https://github.com/mjt28934/AllFun/releases/tag/v0.3.1) as `Lorebox.apk` (Android 8.0+, API 26+); the same file is in the repo's working tree at `artifacts/Lorebox.apk` (not tracked in git). Install it with `adb install Lorebox.apk` or by copying it to your phone. If a debug build of 0.2 or 0.3 is installed, uninstall it first (the signatures differ).
 
 1. **Start from Home** — open **For you** or a kind tab and tap any cover: the rows are the catalogs of the built-in sources (MangaDex, Project Gutenberg, Internet Archive Films) and of whatever add-ons you've installed. **See all** on a row opens that source at that section so you can browse further or search inside it; **All sources** near the bottom lists every source in one place, filtered by kind.
 2. **Add a Stremio add-on** from the **Add-ons** tab on the bottom dock by pasting its `manifest.json` address, e.g. `https://v3-cinemeta.strem.io/manifest.json` for movie and series catalogs (Cinemeta is a catalog add-on: it lists titles and episodes, but doesn't serve streams — a streaming add-on that returns direct links does). Its catalogs show up as title rows under **For you** and **Movies & shows** as soon as it's installed, and its titles are searchable too. Catalogs that can't be requested without an extra Lorebox doesn't have (Cinemeta's by-year and last-videos lists, for example) are left out instead of failing.
@@ -138,6 +138,9 @@ Requirements: JDK 17+ and the Android SDK with platform 35. `local.properties` (
 # debug APK → app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleDebug
 
+# release APK → app/build/outputs/apk/release/app-release.apk
+./gradlew :app:assembleRelease
+
 # install on a connected device or emulator
 ./gradlew :app:installDebug
 
@@ -145,7 +148,7 @@ Requirements: JDK 17+ and the Android SDK with platform 35. `local.properties` (
 ./gradlew :app:testDebugUnitTest
 ```
 
-On Windows use `gradlew.bat`. The unit tests cover the source models, the extension-store and LNReader plugin-store catalog parsing, filters and language labels, the Stremio addon client (including skipping catalogs that need extras Lorebox can't send), Home's shelf selection rules and shelf cache, the plugin client, EPUB/TXT/HTML parsing and text formatting against a loopback HTTP server, the chapter-HTML-to-text cleanup used for LNReader chapters, and the updater's version comparison and GitHub release parsing. Loading an extension APK or running a plugin script needs an Android device or emulator, so that part is not in the JVM tests.
+On Windows use `gradlew.bat`. Release builds are signed with a keystore of your own: put `keystore.properties` in the repo root with `storeFile`, `storePassword`, `keyAlias` and `keyPassword` (gitignored; keep the keystore itself outside the repo). Without that file, `assembleRelease` produces an unsigned APK. Releases built here are signed with the release key of the AllFun project; keep the keystore and its passwords safe, because future updates must be signed with the same key. The unit tests cover the source models, the extension-store and LNReader plugin-store catalog parsing, filters and language labels, the Stremio addon client (including skipping catalogs that need extras Lorebox can't send), Home's shelf selection rules and shelf cache, the plugin client, EPUB/TXT/HTML parsing and text formatting against a loopback HTTP server, the chapter-HTML-to-text cleanup used for LNReader chapters, and the updater's version comparison and GitHub release parsing. Loading an extension APK or running a plugin script needs an Android device or emulator, so that part is not in the JVM tests.
 
 ## Project layout
 
@@ -163,7 +166,7 @@ app/src/main/java/androidx/preference/   in-memory PreferenceScreen stubs
 app/src/test/      JVM unit tests
 docs/PLUGINS.md    Lorebox plugin protocol (v1)
 plugins/           example plugin (Python stdlib only)
-artifacts/         debug APK and device screenshots
+artifacts/         release APK and device screenshots
 ```
 
 ### Komikku extension support
@@ -187,4 +190,4 @@ Known gaps: extension settings screens, filter sheets, WebView-based challenges/
 - Lorebox is a personal project and not affiliated with MangaDex, Project Gutenberg, the Internet Archive, Stremio, Keiyoushi, Yuzono/Komikku, Mihon/Tachiyomi, LNReader, or any add-on, extension or plugin author. Respect the terms and laws that apply where you are.
 - The Komikku extension runtime is built on the Mihon/Tachiyomi extensions-lib API (Apache License 2.0) and Komikku's extension-lib fork; extension catalogs come from the Keiyoushi and Yuzono repositories and remain the property of their authors.
 - LNReader plugins run in [QuickJS for Android](https://github.com/taoweiji/quickjs-android) (`io.github.taoweiji.quickjs:quickjs-android`, Apache License 2.0) with a small host layer and bundled copies of cheerio/htmlparser2 and dayjs (MIT) in `assets/lnreader/`; the plugins themselves are downloaded on demand from the LNReader plugin repository and remain the property of their authors.
-- Package id `com.lorebox.app`; version 0.3 (debug build signed with the debug key). The project is published on GitHub as [AllFun](https://github.com/mjt28934/AllFun); the app itself is still named Lorebox.
+- Package id `com.lorebox.app`; version 0.3.1 (release build signed with the AllFun release key). The project is published on GitHub as [AllFun](https://github.com/mjt28934/AllFun); the app itself is still named Lorebox.
