@@ -80,6 +80,7 @@ import com.lorebox.app.ui.components.Overline
 import com.lorebox.app.ui.components.RemoteCover
 import com.lorebox.app.ui.components.SectionHeader
 import com.lorebox.app.ui.components.SeriesCard
+import com.lorebox.app.ui.components.SettingsButton
 import com.lorebox.app.ui.components.ThemeToggle
 import com.lorebox.app.ui.components.ThinProgress
 import com.lorebox.app.ui.components.toneForKind
@@ -96,7 +97,6 @@ import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Surface1
-import com.lorebox.app.ui.theme.ThemeMode
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -147,8 +147,10 @@ fun HomeScreen(
     /** First pages of the catalog shelves, keyed by [ShelfSpec.key]. */
     shelves: Map<String, ShelfState>,
     addonCount: Int,
-    themeMode: ThemeMode,
+    /** The appearance showing right now (dark includes "follow the device" when the device is dark). */
+    darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
     /** Asks for a shelf to be loaded; [retry] is true when the user tapped "Try again". */
     onLoadShelf: (ShelfSpec, Boolean) -> Unit,
     onOpenSearch: () -> Unit,
@@ -203,7 +205,9 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BrandRow(modifier = Modifier.weight(1f))
-                ThemeToggle(mode = themeMode, onToggle = onToggleTheme)
+                SettingsButton(onClick = onOpenSettings)
+                Spacer(Modifier.width(8.dp))
+                ThemeToggle(dark = darkTheme, onToggle = onToggleTheme)
             }
         }
 

@@ -59,14 +59,25 @@ object Http {
         }
     }
 
-    /** Downloads [url] into [dest] (atomically, via a temp file). Returns the byte count. */
-    fun download(url: String, dest: File, headers: Map<String, String> = emptyMap(), timeoutMs: Int = 30_000): Long {
+    /**
+     * Downloads [url] into [dest] (atomically, via a temp file). Returns the byte count.
+     * [onProgress] is called with the bytes written so far and the expected total (or -1 when
+     * the server did not say how big the file is).
+     */
+    fun download(
+        url: String,
+        dest: File,
+        headers: Map<String, String> = emptyMap(),
+        timeoutMs: Int = 30_000,
+        onProgress: ((downloaded: Long, total: Long) -> Unit)? = null,
+    ): Long {
         val conn = open(url, headers, timeoutMs, "GET")
         try {
             val code = conn.responseCode
             if (code >= 400) throw httpError(url, code)
             dest.parentFile?.mkdirs()
             val temp = File(dest.parentFile, dest.name + ".part")
+            val expected = if (conn.contentEncoding?.contains("gzip", true) == true) -1L else conn.contentLengthLong
             var total = 0L
             conn.inputStream.use { raw ->
                 val input = if (conn.contentEncoding?.contains("gzip", true) == true) GZIPInputStream(raw) else raw
@@ -77,6 +88,7 @@ object Http {
                         if (read <= 0) break
                         output.write(buffer, 0, read)
                         total += read
+                        onProgress?.invoke(total, expected)
                     }
                 }
             }

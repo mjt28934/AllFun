@@ -23,6 +23,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -87,6 +88,7 @@ import com.lorebox.app.data.LibraryItem
 import com.lorebox.app.data.MediaKind
 import com.lorebox.app.data.SourceKind
 import com.lorebox.app.data.library.SeriesEntry
+import com.lorebox.app.data.update.UpdateState
 import com.lorebox.app.ui.addons.AddonsScreen
 import com.lorebox.app.ui.explore.GlobalSearchScreen
 import com.lorebox.app.ui.explore.SourceBrowseScreen
@@ -100,6 +102,7 @@ import com.lorebox.app.ui.series.RemoteComicReader
 import com.lorebox.app.ui.series.RemoteFilmPlayer
 import com.lorebox.app.ui.series.RemoteNovelReader
 import com.lorebox.app.ui.series.SeriesDetailScreen
+import com.lorebox.app.ui.settings.SettingsScreen
 import com.lorebox.app.ui.sheets.ImportProgressDialog
 import com.lorebox.app.ui.sheets.ItemActionsSheet
 import com.lorebox.app.ui.theme.Ember
@@ -129,24 +132,32 @@ class MainActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             var mode by remember { mutableStateOf(ThemePrefs.load(context)) }
-            // Light/dark system bar icons follow the chosen appearance.
-            LaunchedEffect(mode) {
-                val barStyle = if (mode == ThemeMode.PAPER) {
-                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
-                } else {
+            // "System" follows the device setting; everything else is explicit.
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (mode) {
+                ThemeMode.PAPER -> false
+                ThemeMode.MIDNIGHT -> true
+                ThemeMode.SYSTEM -> systemDark
+            }
+            // Light/dark system bar icons follow the appearance showing now.
+            LaunchedEffect(dark) {
+                val barStyle = if (dark) {
                     SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
                 }
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+            val selectTheme: (ThemeMode) -> Unit = { next ->
+                mode = next
+                ThemePrefs.save(context, next)
             }
             LoreboxTheme(mode = mode) {
                 LoreboxRoot(
                     app = app,
                     themeMode = mode,
-                    onToggleTheme = {
-                        val next = mode.toggled()
-                        mode = next
-                        ThemePrefs.save(context, next)
-                    },
+                    darkTheme = dark,
+                    onSelectTheme = selectTheme,
                 )
             }
         }
@@ -167,13 +178,15 @@ private fun chapterRoute(kind: SourceKind, sourceId: String, seriesId: String, c
 private fun LoreboxRoot(
     app: LoreboxApp,
     themeMode: ThemeMode,
-    onToggleTheme: () -> Unit,
+    darkTheme: Boolean,
+    onSelectTheme: (ThemeMode) -> Unit,
 ) {
     val repo = app.library
     val seriesLibrary = app.seriesLibrary
     val downloads = app.downloads
     val addons = app.addons
     val sourcesManager = app.sources
+    val updater = app.updater
 
     val navController = rememberNavController()
     val items by repo.items.collectAsStateWithLifecycle()
@@ -190,6 +203,24 @@ private fun LoreboxRoot(
     val showBottomBar = currentRoute == "home" || currentRoute == "addons" || currentRoute == "library"
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Quietly look for a newer AllFun release once per launch, unless the setting is off. A found
+    // update is only announced; downloading and installing stay in Settings.
+    LaunchedEffect(Unit) {
+        if (updater.autoCheck) {
+            val result = updater.check()
+            if (result is UpdateState.Available) {
+                val answer = snackbarHostState.showSnackbar(
+                    message = "${result.release.title} is available.",
+                    actionLabel = "Update",
+                    duration = SnackbarDuration.Long,
+                )
+                if (answer == SnackbarResult.ActionPerformed && navController.currentDestination?.route != "settings") {
+                    navController.navigate("settings")
+                }
+            }
+        }
+    }
 
     var libraryRequest by remember { mutableStateOf<LibraryRequest?>(null) }
     var actionItemId by remember { mutableStateOf<String?>(null) }
@@ -315,8 +346,9 @@ private fun LoreboxRoot(
                     sources = sources,
                     shelves = shelves,
                     addonCount = addonsList.size,
-                    themeMode = themeMode,
-                    onToggleTheme = onToggleTheme,
+                    darkTheme = darkTheme,
+                    onToggleTheme = { onSelectTheme(if (darkTheme) ThemeMode.PAPER else ThemeMode.MIDNIGHT) },
+                    onOpenSettings = { navController.navigate("settings") },
                     onLoadShelf = { spec, retry -> app.feed.request(spec, retry) },
                     onOpenSearch = { navController.navigate("search") },
                     onOpenAllSources = { kind ->
@@ -363,6 +395,14 @@ private fun LoreboxRoot(
                     // Add-ons sits directly on the bottom dock, so it has no in-screen back button.
                     onBack = null,
                     loadErrors = addonErrors,
+                )
+            }
+            composable("settings") {
+                SettingsScreen(
+                    themeMode = themeMode,
+                    onThemeSelected = onSelectTheme,
+                    updater = updater,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable("search") {

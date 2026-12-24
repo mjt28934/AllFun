@@ -1,6 +1,7 @@
 package com.lorebox.app.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -26,6 +27,14 @@ fun materialYouScheme(dark: Boolean): ColorScheme {
     }
 }
 
+/** Whether [mode] means the dark look right now; "System" follows the device setting. */
+@Composable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.PAPER -> false
+    ThemeMode.MIDNIGHT -> true
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+}
+
 /** Stock Material 3 theme: dynamic colour, default type scale, default shapes. */
 @Composable
 fun LoreboxTheme(
@@ -33,7 +42,7 @@ fun LoreboxTheme(
     content: @Composable () -> Unit,
 ) {
     MaterialTheme(
-        colorScheme = materialYouScheme(dark = mode == ThemeMode.MIDNIGHT),
+        colorScheme = materialYouScheme(dark = mode.isDark()),
         typography = Typography(),
         shapes = Shapes(),
         content = content,

@@ -42,9 +42,17 @@ Older screenshots from earlier builds, kept to show features (title shelves, rea
 
 ### Appearance
 
-Lorebox follows **Material You**. On Android 12 and later it takes its colours from your wallpaper (dynamic colour); on older versions it uses the Material 3 baseline palette. It opens in dark mode by default, and the theme button at the top right of Home switches between light and dark; the choice is remembered on your device. Screens use stock Material 3 components — chips, outlined fields, cards, tabs, dialogs and snackbars — with Material 3 typography and shapes. The bottom dock floats over the page as a rounded pill, with a spring-animated Material 3 selection pill, and slides away on pages outside the three tabs. Movement follows Material 3 motion: switching tabs crossfades with a slight scale (fade through), opening a title or source slides the new page a short distance from the right (shared axis) and back reverses it, and covers fade in as they load.
+Lorebox follows **Material You**. On Android 12 and later it takes its colours from your wallpaper (dynamic colour); on older versions it uses the Material 3 baseline palette. It opens in dark mode by default, and the theme button at the top right of Home switches between light and dark; the gear button next to it opens **Settings**, where you can pick **Paper** (light), **Midnight** (dark) or **System** (follow the device's light/dark setting). The choice is remembered on your device. Screens use stock Material 3 components — chips, outlined fields, cards, tabs, dialogs and snackbars — with Material 3 typography and shapes. The bottom dock floats over the page as a rounded pill, with a spring-animated Material 3 selection pill, and slides away on pages outside the three tabs. Movement follows Material 3 motion: switching tabs crossfades with a slight scale (fade through), opening a title or source slides the new page a short distance from the right (shared axis) and back reverses it, and covers fade in as they load.
 
 The video player and comic reader always use the dark colour scheme so artwork, frames and controls stay legible on black, whichever app theme is on. The book reader keeps its own reading themes (Paper, Sepia, Night) independent of the app theme.
+
+### Settings and updates
+
+The gear button at the top right of Home (left of the light/dark toggle) opens **Settings**:
+
+- **Appearance** — Paper, Midnight or System, as above. System follows the phone's light/dark setting live, so the app switches with the device.
+- **Updates** — the app checks [AllFun on GitHub Releases](https://github.com/mjt28934/AllFun/releases) for the newest published build (drafts and pre-releases are ignored). When a newer version exists, a snackbar on launch says so with an **Update** button that opens Settings; nothing downloads until you tap **Download update** there. The download shows its progress, then **Install update** hands the APK to Android's own package installer, which asks you to confirm. The first time, Android asks you to allow installs from Lorebox (Settings → Install unknown apps); the app opens that screen for you and says what to do when you come back. Your library, follows, progress and add-ons stay as they are. The automatic check on launch can be turned off with **Check automatically on launch**; **Check again** and **Check for updates** check on demand. Updates only install over a copy signed with the same key, so this works for debug builds over debug builds (and release builds over release builds) — a debug build can't update a release-signed copy, or the other way round.
+- **Storage & privacy** — shows how much space cached covers and artwork take, with a **Clear** button that empties the image cache, plus a plain note that your library, follows, progress, downloads and add-ons stay on the device.
 
 ### Where content comes from
 
@@ -133,11 +141,11 @@ Requirements: JDK 17+ and the Android SDK with platform 35. `local.properties` (
 # install on a connected device or emulator
 ./gradlew :app:installDebug
 
-# unit tests (84 tests, JVM only, no device needed)
+# unit tests (94 tests, JVM only, no device needed)
 ./gradlew :app:testDebugUnitTest
 ```
 
-On Windows use `gradlew.bat`. The unit tests cover the source models, the extension-store and LNReader plugin-store catalog parsing, filters and language labels, the Stremio addon client (including skipping catalogs that need extras Lorebox can't send), Home's shelf selection rules and shelf cache, the plugin client, EPUB/TXT/HTML parsing and text formatting against a loopback HTTP server, and the chapter-HTML-to-text cleanup used for LNReader chapters. Loading an extension APK or running a plugin script needs an Android device or emulator, so that part is not in the JVM tests.
+On Windows use `gradlew.bat`. The unit tests cover the source models, the extension-store and LNReader plugin-store catalog parsing, filters and language labels, the Stremio addon client (including skipping catalogs that need extras Lorebox can't send), Home's shelf selection rules and shelf cache, the plugin client, EPUB/TXT/HTML parsing and text formatting against a loopback HTTP server, the chapter-HTML-to-text cleanup used for LNReader chapters, and the updater's version comparison and GitHub release parsing. Loading an extension APK or running a plugin script needs an Android device or emulator, so that part is not in the JVM tests.
 
 ## Project layout
 
@@ -147,7 +155,8 @@ app/src/main/java/com/lorebox/app/
   data/source/     built-in catalogs, Stremio addon client, Lorebox plugin client, Home shelf selection and cache
   data/source/komikku/  extension store, DexClassLoader runtime and source adapter
   data/source/lnreader/ LNReader plugin store, QuickJS plugin runtime (host.js + bundled libs in assets/lnreader/) and source adapter
-  ui/              Compose screens: home (tabs of title shelves + For you), all sources, add-ons (inline Komikku extension and LNReader plugin catalogs, by-address install, installed list), library, series detail, readers, player, search
+  data/update/     in-app updater: GitHub Releases check, APK download and hand-off to Android's installer
+  ui/              Compose screens: home (tabs of title shelves + For you), all sources, add-ons (inline Komikku extension and LNReader plugin catalogs, by-address install, installed list), library, series detail, readers, player, search, settings (appearance, updates, image cache)
 app/src/main/java/eu/kanade/tachiyomi/   host implementation of the extension API (network, models, HttpSource)
 app/src/main/java/uy/kohesive/injekt/    small Injekt shim used by extension bases
 app/src/main/java/androidx/preference/   in-memory PreferenceScreen stubs
@@ -170,6 +179,7 @@ Known gaps: extension settings screens, filter sheets, WebView-based challenges/
 - Follows, reading/watching progress, history, downloads and local-file references are stored only in the app's private storage on your device (`allowBackup="false"`, so they aren't included in Android cloud backups). Nothing is sent anywhere else.
 - The app talks only to the catalogs and add-ons you open: MangaDex, Project Gutenberg, archive.org, the Keiyoushi/Yuzono repository catalog and the extension APK you choose to install (from that repository's GitHub releases), the LNReader plugin repository index and the plugin script you choose to install, and whatever add-on addresses you install.
 - Installed extension APKs live only in the app's private storage (`files/extensions/`) and are deleted when you remove the extension. Installed LNReader plugin scripts live in `files/lnreader/<plugin>/plugin.js`, each with its own small preferences file, and are deleted together with that file when you remove the plugin.
+- The updater's only network call is an unauthenticated request to `api.github.com` for the latest AllFun release; a downloaded update APK is kept in the app's own external files folder (`Android/data/com.lorebox.app/files/updates/`) and removed when you update or when the app clears old update files. You can turn the launch check off in Settings.
 - No analytics, no crash reporting, no accounts.
 
 ## Notes

@@ -9,6 +9,7 @@ import com.lorebox.app.data.source.CatalogFeed
 import com.lorebox.app.data.source.SourceManager
 import com.lorebox.app.data.source.komikku.KomikkuRuntime
 import com.lorebox.app.data.source.lnreader.LnReaderRuntime
+import com.lorebox.app.data.update.AppUpdater
 
 class LoreboxApp : Application() {
     override fun onCreate() {
@@ -26,4 +27,6 @@ class LoreboxApp : Application() {
     val feed: CatalogFeed by lazy { CatalogFeed() }
     val seriesLibrary: SeriesLibraryRepository by lazy { SeriesLibraryRepository(this) }
     val downloads: DownloadManager by lazy { DownloadManager(this, seriesLibrary) { id -> sources.find(id) } }
+    /** Checks GitHub Releases for newer AllFun builds and installs them. */
+    val updater: AppUpdater by lazy { AppUpdater(this) }
 }

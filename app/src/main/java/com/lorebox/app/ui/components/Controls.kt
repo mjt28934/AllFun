@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalIconButton
@@ -110,16 +111,16 @@ fun Overline(text: String, modifier: Modifier = Modifier, color: Color = Ember) 
     )
 }
 
-/** Light/dark switch. Shows the mode you'll get when you tap it. */
+/** Light/dark switch. [dark] is the appearance showing now; the icon is the one you'll get when you tap it. */
 @Composable
-fun ThemeToggle(mode: ThemeMode, onToggle: () -> Unit, modifier: Modifier = Modifier) {
-    val next = mode.toggled()
+fun ThemeToggle(dark: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
+    val nextLabel = if (dark) ThemeMode.PAPER.label else ThemeMode.MIDNIGHT.label
     FilledTonalIconButton(
         onClick = onToggle,
-        modifier = modifier.semantics { contentDescription = "Switch to ${next.label} appearance" },
+        modifier = modifier.semantics { contentDescription = "Switch to $nextLabel appearance" },
     ) {
         AnimatedContent(
-            targetState = mode,
+            targetState = dark,
             transitionSpec = {
                 (fadeIn(tween(Motion.Short4, easing = Motion.EmphasizedDecelerate)) +
                     scaleIn(tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate), initialScale = 0.72f)) togetherWith
@@ -149,11 +150,22 @@ fun ThemeToggle(mode: ThemeMode, onToggle: () -> Unit, modifier: Modifier = Modi
                 }
             }
             Icon(
-                imageVector = if (current == ThemeMode.PAPER) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                imageVector = if (current) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                 contentDescription = null,
                 modifier = Modifier.graphicsLayer { rotationZ = rotation },
             )
         }
+    }
+}
+
+/** Opens the settings page; styled to pair with [ThemeToggle] on the Home header. */
+@Composable
+fun SettingsButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = modifier.semantics { contentDescription = "Settings" },
+    ) {
+        Icon(Icons.Rounded.Settings, contentDescription = null)
     }
 }
 

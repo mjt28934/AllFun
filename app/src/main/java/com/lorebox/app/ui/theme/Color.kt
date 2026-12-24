@@ -6,10 +6,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
-/** Light ("Paper") or dark ("Midnight") appearance. On first launch the app opens in dark mode. */
+/**
+ * Appearance: light ("Paper"), dark ("Midnight"), or follow the device ("System").
+ * On first launch the app opens in dark mode.
+ */
 enum class ThemeMode(val label: String) {
     PAPER("Paper"),
-    MIDNIGHT("Midnight");
+    MIDNIGHT("Midnight"),
+    SYSTEM("System");
 
     fun toggled(): ThemeMode = if (this == PAPER) MIDNIGHT else PAPER
 }
