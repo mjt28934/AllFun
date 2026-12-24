@@ -235,7 +235,6 @@ private fun ProceduralCover(item: LibraryItem) {
                 Spacer(Modifier.weight(1f))
                 Text(
                     text = item.title,
-                    fontFamily = com.lorebox.app.ui.theme.Fraunces,
                     fontWeight = FontWeight.Bold,
                     fontSize = titleSize,
                     lineHeight = titleSize * 1.1f,
@@ -317,7 +316,6 @@ private fun ProceduralCover(item: LibraryItem) {
                 Spacer(Modifier.height(if (compact) 6.dp else 10.dp))
                 Text(
                     text = item.title,
-                    fontFamily = com.lorebox.app.ui.theme.Fraunces,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = if (compact) 12.sp else 18.sp,
                     lineHeight = if (compact) 14.sp else 21.sp,
@@ -374,7 +372,6 @@ fun ShowcaseTile(
             Spacer(Modifier.height(7.dp))
             Text(
                 text = label,
-                fontFamily = com.lorebox.app.ui.theme.Fraunces,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 lineHeight = 17.sp,

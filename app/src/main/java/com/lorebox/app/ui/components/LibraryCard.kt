@@ -22,6 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,7 +48,6 @@ import com.lorebox.app.data.LibraryItem
 import com.lorebox.app.data.MediaKind
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.Muted
@@ -61,43 +62,42 @@ fun LibraryCard(
     onMore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = MaterialTheme.shapes.medium
     val tone = toneFor(item.kind)
-    val source = remember { MutableInteractionSource() }
     Column(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.68f)
-                .tactileScale(source)
                 .shadow(6.dp, shape, clip = false, ambientColor = Color.Black.copy(alpha = 0.22f), spotColor = Color.Black.copy(alpha = 0.22f))
                 .clip(shape)
-                .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+                .clickable(role = Role.Button, onClick = onClick),
         ) {
             MediaCover(
                 item = item,
                 modifier = Modifier.fillMaxSize(),
-                cornerRadius = 10.dp,
+                cornerRadius = 12.dp,
                 showProgress = false,
             )
             KindBadge(item.kind, Modifier.align(Alignment.TopStart).padding(8.dp))
-            Box(
+            Surface(
+                onClick = onMore,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(7.dp)
                     .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Ink.copy(alpha = 0.64f))
-                    .clickable(onClick = onMore)
                     .semantics { contentDescription = "More options for ${item.title}" },
-                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Rounded.MoreHoriz,
-                    contentDescription = null,
-                    tint = Paper,
-                    modifier = Modifier.size(18.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.MoreHoriz,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             if (item.completed) {
                 Row(
@@ -155,13 +155,9 @@ fun ContinueHero(
     modifier: Modifier = Modifier,
 ) {
     val tone = toneFor(item.kind)
-    Surface(
+    ElevatedCard(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -233,21 +229,11 @@ fun ContinueHero(
                 }
                 Spacer(Modifier.height(6.dp))
                 ThinProgress(progress = item.progress, color = tone)
-                Spacer(Modifier.height(13.dp))
-                Surface(
-                    onClick = onClick,
-                    shape = RoundedCornerShape(50),
-                    color = tone,
-                    contentColor = AccentInk,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Text("Continue", style = MaterialTheme.typography.labelLarge, color = AccentInk)
-                    }
+                Spacer(Modifier.height(12.dp))
+                FilledTonalButton(onClick = onClick) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Continue", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -272,18 +258,20 @@ fun ContinueMiniCard(
                 .clickable(onClick = onClick),
         ) {
             MediaCover(item = item, modifier = Modifier.fillMaxSize(), cornerRadius = 10.dp, showProgress = false)
-            Box(
+            Surface(
+                onClick = onMore,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
                     .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Ink.copy(alpha = 0.64f))
-                    .clickable(onClick = onMore)
                     .semantics { contentDescription = "More options for ${item.title}" },
-                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.MoreHoriz, null, tint = Paper, modifier = Modifier.size(16.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.MoreHoriz, null, modifier = Modifier.size(16.dp))
+                }
             }
             ThinProgress(
                 progress = item.progress,

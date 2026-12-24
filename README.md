@@ -2,35 +2,29 @@
 
 A native Android app for reading comics, books and novels, and for watching films, shows and animation — in one library. Built with Kotlin and Jetpack Compose. Everything on your device stays on your device: no account, no sync, no telemetry.
 
-Paper (default):
+Material You (dynamic colour from the wallpaper on Android 12+):
 
-| Home — For you | Home — title shelves | Home — Movies & shows | Home — Comics & manhwa |
+| Home — light | Home — dark | Add-ons | Library |
 | --- | --- | --- | --- |
-| ![Home For you tab with Continue hero and theme toggle](artifacts/shots/v6_paper_for_you.png) | ![Home shelves with covers from Cinemeta, MangaDex and Project Gutenberg in one feed](artifacts/shots/v6_paper_for_you_shelves.png) | ![Home Movies & shows tab with Cinemeta movie and series shelves](artifacts/shots/v6_paper_movies.png) | ![Home Comics & manhwa tab with MangaDex Popular and Latest shelves](artifacts/shots/v6_paper_comics.png) |
+| ![Home in light mode with dynamic Material You colours](artifacts/shots/my_home_light.png) | ![Home in dark mode with dynamic Material You colours](artifacts/shots/my_home_dark.png) | ![Add-ons tab with store search, catalog chips and extension cards](artifacts/shots/my_addons_light.png) | ![Library with Material 3 tabs and cover cards](artifacts/shots/my_library_light.png) |
 
-| Home — Books & novels | All sources | Add-ons tab | Library | Book details |
-| --- | --- | --- | --- | --- |
-| ![Home Books & novels tab with Project Gutenberg shelves](artifacts/shots/v6_paper_books.png) | ![All sources list with kind filter chips](artifacts/shots/v6_paper_all_sources.png) | ![Add-ons tab with store search, catalog chips and extension cards with Install buttons](artifacts/shots/v8_paper_addons_store.png) | ![Library on device grid](artifacts/shots/v5_paper_library.png) | ![Book details with kind overline](artifacts/shots/v4_paper_detail.png) |
+Older screenshots from earlier builds, kept to show features (title shelves, readers, novel plugins); their theme predates the Material You refresh:
+
+| Home — title shelves | Home — Movies & shows | Home — Comics & manhwa | Home — Books & novels |
+| --- | --- | --- | --- |
+| ![Home shelves with covers from Cinemeta, MangaDex and Project Gutenberg in one feed](artifacts/shots/v6_paper_for_you_shelves.png) | ![Home Movies & shows tab with Cinemeta movie and series shelves](artifacts/shots/v6_paper_movies.png) | ![Home Comics & manhwa tab with MangaDex Popular and Latest shelves](artifacts/shots/v6_paper_comics.png) | ![Home Books & novels tab with Project Gutenberg shelves](artifacts/shots/v6_paper_books.png) |
+
+| All sources | Book details | Novel plugins in Add-ons | Novel source on Home |
+| --- | --- | --- | --- |
+| ![All sources list with kind filter chips](artifacts/shots/v6_paper_all_sources.png) | ![Book details with kind overline](artifacts/shots/v4_paper_detail.png) | ![LNReader plugins section in the Add-ons tab with installed-first cards and Install buttons](artifacts/shots/v8_paper_addons_store_more.png) | ![Home with a Royal Road Popular shelf of novel covers](artifacts/shots/v7_paper_royalroad_shelf.png) |
 
 | Comic reader | Book reader | Video player | Search |
 | --- | --- | --- | --- |
 | ![Comic reader with dark chrome](artifacts/shots/v4_paper_comic.png) | ![Book reader in Paper reading theme](artifacts/shots/v4_paper_book.png) | ![Video player with always-dark controls](artifacts/shots/v4_paper_player.png) | ![Search results across sources](artifacts/shots/v4_paper_search.png) |
 
-LNReader novel plugins:
-
-| Novel plugins in Add-ons | Installed plugin | Novel source on Home |
-| --- | --- | --- |
-| ![LNReader plugins section in the Add-ons tab with installed-first cards and Install buttons](artifacts/shots/v8_paper_addons_store_more.png) | ![Add-ons list with an installed LNReader plugin card](artifacts/shots/v7_paper_lnreader_addon.png) | ![Home with a Royal Road Popular shelf of novel covers](artifacts/shots/v7_paper_royalroad_shelf.png) |
-
 | Novel details with chapters | Chapter text in the book reader |
 | --- | --- |
 | ![Mother of Learning details from the Royal Road plugin with genres, summary and 109 chapters](artifacts/shots/v7_paper_royalroad_detail.png) | ![Mother of Learning chapter one in the book reader](artifacts/shots/v7_paper_royalroad_reader.png) |
-
-Midnight:
-
-| Home — title shelves | Library | Series details |
-| --- | --- | --- |
-| ![Home For you title shelves in Midnight](artifacts/shots/v6_midnight_for_you.png) | ![Library in Midnight](artifacts/shots/v5_midnight_library.png) | ![Series details in Midnight](artifacts/shots/v4_midnight_detail.png) |
 
 ## What it does
 
@@ -48,9 +42,9 @@ Midnight:
 
 ### Appearance
 
-Lorebox opens in the warm **Paper** look — cream canvas, dark ink, a terracotta accent, Fraunces headings and tighter editorial covers. Tap the moon/sun button in the Home header to switch to **Midnight**, the dark alternative; the choice is remembered on your device.
+Lorebox follows **Material You**. On Android 12 and later it takes its colours from your wallpaper (dynamic colour); on older versions it uses the Material 3 baseline palette. It follows the system light/dark setting, and the theme button at the top right of Home switches between light and dark; the choice is remembered on your device. Screens use stock Material 3 components — navigation bar, chips, outlined fields, cards, tabs, dialogs and snackbars — with Material 3 typography and shapes.
 
-The video player and comic reader always use the dark palette so artwork, frames and controls stay legible on black, whichever app theme is on. The book reader keeps its own reading themes (Paper, Sepia, Night) independent of the app theme.
+The video player and comic reader always use the dark colour scheme so artwork, frames and controls stay legible on black, whichever app theme is on. The book reader keeps its own reading themes (Paper, Sepia, Night) independent of the app theme.
 
 ### Where content comes from
 

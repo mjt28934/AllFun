@@ -60,14 +60,10 @@ fun ReaderPlaceholder(
             Spacer(Modifier.height(8.dp))
             Text(message, style = MaterialTheme.typography.bodyMedium, color = Muted, textAlign = TextAlign.Center)
             Spacer(Modifier.height(22.dp))
-            Button(
-                onClick = onBack,
-                shape = RoundedCornerShape(50),
-                colors = ButtonDefaults.buttonColors(containerColor = Ember, contentColor = AccentInk),
-            ) {
+            Button(onClick = onBack) {
                 Icon(Icons.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text("Back to library", style = MaterialTheme.typography.labelLarge, color = AccentInk)
+                Spacer(Modifier.size(8.dp))
+                Text("Back to library", style = MaterialTheme.typography.labelLarge)
             }
         }
     }

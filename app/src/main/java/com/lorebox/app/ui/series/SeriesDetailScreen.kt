@@ -38,13 +38,18 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,7 +87,6 @@ import com.lorebox.app.ui.components.toneForKind
 import com.lorebox.app.ui.explore.ScreenTopBar
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
@@ -153,7 +157,7 @@ fun SeriesDetailScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(color = Ember, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(30.dp))
                     Spacer(Modifier.height(14.dp))
                     Text("Loading series…", style = MaterialTheme.typography.bodySmall, color = Muted)
                 }
@@ -216,7 +220,6 @@ fun SeriesDetailScreen(
                                     Text(
                                         text = info.title,
                                         style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontFamily = Fraunces,
                                             fontWeight = FontWeight.SemiBold,
                                             lineHeight = 30.sp,
                                         ),
@@ -279,16 +282,17 @@ fun SeriesDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     detail.genres.take(12).forEach { genre ->
-                                        Text(
-                                            text = genre,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Paper.copy(alpha = 0.85f),
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(Surface2)
-                                                .padding(horizontal = 11.dp, vertical = 6.dp),
-                                            maxLines = 1,
-                                        )
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = genre,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                maxLines = 1,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -297,38 +301,27 @@ fun SeriesDetailScreen(
                             Spacer(Modifier.height(18.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (nextChapter != null) {
-                                    Surface(
+                                    Button(
                                         onClick = {
                                             library.cacheDetail(detail)
                                             onOpenChapter(info.sourceId, info.id, nextChapter.id)
                                         },
-                                        shape = RoundedCornerShape(50),
-                                        color = tone,
-                                        contentColor = AccentInk,
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 13.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Center,
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFilm) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.ArrowForward,
-                                                contentDescription = null,
-                                                tint = AccentInk,
-                                                modifier = Modifier.size(19.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = if (hasProgress) (if (isFilm) "Continue watching" else "Continue reading") else (if (isFilm) "Start watching" else "Start reading"),
-                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                                color = AccentInk,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = if (isFilm) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.ArrowForward,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = if (hasProgress) (if (isFilm) "Continue watching" else "Continue reading") else (if (isFilm) "Start watching" else "Start reading"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
                                     }
-                                    Spacer(Modifier.width(10.dp))
+                                    Spacer(Modifier.width(8.dp))
                                 }
                                 FollowButton(
                                     following = entry?.followed == true,
@@ -359,16 +352,15 @@ fun SeriesDetailScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (description.length > 220) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (expanded) "Show less" else "Read more",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Ember,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable(role = Role.Button) { expanded = !expanded }
-                                            .padding(vertical = 6.dp),
-                                    )
+                                    TextButton(
+                                        onClick = { expanded = !expanded },
+                                        contentPadding = PaddingValues(horizontal = 4.dp),
+                                    ) {
+                                        Text(
+                                            text = if (expanded) "Show less" else "Read more",
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -451,30 +443,22 @@ private fun taskKey(sourceId: String, seriesId: String, chapterId: String) = "$s
 
 @Composable
 private fun FollowButton(following: Boolean, onToggle: () -> Unit) {
-    Surface(
-        onClick = onToggle,
-        shape = RoundedCornerShape(50),
-        color = if (following) Surface2 else Color.Transparent,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, if (following) Ember else Line),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (following) Icons.Rounded.Check else Icons.Rounded.Add,
-                contentDescription = null,
-                tint = if (following) Ember else Paper,
-                modifier = Modifier.size(17.dp),
-            )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = if (following) "Following" else "Follow",
-                style = MaterialTheme.typography.labelLarge,
-                color = if (following) Ember else Paper,
-            )
-        }
+    val content: @Composable () -> Unit = {
+        Icon(
+            imageVector = if (following) Icons.Rounded.Check else Icons.Rounded.Add,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (following) "Following" else "Follow",
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+    if (following) {
+        FilledTonalButton(onClick = onToggle) { content() }
+    } else {
+        OutlinedButton(onClick = onToggle) { content() }
     }
 }
 
@@ -490,22 +474,12 @@ private fun EntryMenu(
     val readWord = if (entry.kind == SourceKind.FILM) "watched" else "read"
     val anyDownloaded = entry.chapters.any { it.downloaded }
     Box {
-        Surface(
-            onClick = { open = true },
-            shape = CircleShape,
-            color = Surface1,
-            contentColor = Paper,
-            border = BorderStroke(1.dp, Line),
-            modifier = Modifier.size(44.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options", tint = Paper, modifier = Modifier.size(20.dp))
-            }
+        FilledTonalIconButton(onClick = { open = true }) {
+            Icon(Icons.Rounded.MoreHoriz, contentDescription = "More options")
         }
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            containerColor = Surface2,
         ) {
             if (entry.unreadCount > 0) {
                 DropdownMenuItem(

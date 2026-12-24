@@ -36,6 +36,7 @@ import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -76,7 +77,6 @@ import com.lorebox.app.data.LibraryRepository
 import com.lorebox.app.ui.components.IconCircleButton
 import com.lorebox.app.ui.components.ThinProgress
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Gold
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
@@ -465,7 +465,6 @@ fun BookReader(
                                 Text(
                                     text = state.chapter.title.ifBlank { chapterTitle },
                                     style = MaterialTheme.typography.headlineLarge.copy(
-                                        fontFamily = Fraunces,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 28.sp,
                                         lineHeight = 34.sp,
@@ -637,9 +636,6 @@ fun BookReader(
         ModalBottomSheet(
             onDismissRequest = { showSettings = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Surface1,
-            contentColor = Paper,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Muted.copy(alpha = 0.4f)) },
         ) {
             Column(
                 modifier = Modifier
@@ -662,7 +658,6 @@ fun BookReader(
                         Text(
                             text = "Aa",
                             style = TextStyle(
-                                fontFamily = Fraunces,
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = (fontSize + 4).coerceAtMost(34).sp,
                                 color = Paper,
@@ -703,7 +698,6 @@ fun BookReader(
                                 Text(
                                     text = "Aa",
                                     style = TextStyle(
-                                        fontFamily = Fraunces,
                                         fontWeight = FontWeight.SemiBold,
                                         fontSize = 24.sp,
                                         color = option.text,
@@ -733,9 +727,6 @@ fun BookReader(
         ModalBottomSheet(
             onDismissRequest = { showChapters = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Surface1,
-            contentColor = Paper,
-            dragHandle = { BottomSheetDefaults.DragHandle(color = Muted.copy(alpha = 0.4f)) },
         ) {
             Column(
                 modifier = Modifier
@@ -778,7 +769,7 @@ fun BookReader(
                         ) {
                             Text(
                                 text = "%02d".format(index + 1),
-                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = Fraunces),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (current) Ember else Muted,
                                 modifier = Modifier.width(34.dp),
                             )
@@ -805,19 +796,17 @@ fun BookReader(
 
 @Composable
 private fun FontStepButton(label: String, small: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    Surface(
+    FilledTonalButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = Surface2,
-        contentColor = Paper,
+        contentPadding = PaddingValues(0.dp),
         modifier = Modifier.size(56.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
                 style = TextStyle(
-                    fontFamily = Fraunces,
                     fontWeight = FontWeight.Bold,
                     fontSize = if (small) 15.sp else 23.sp,
                     color = if (enabled) Paper else Muted.copy(alpha = 0.4f),

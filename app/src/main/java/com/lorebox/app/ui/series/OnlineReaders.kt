@@ -29,10 +29,13 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,7 +76,6 @@ import com.lorebox.app.ui.reader.ReaderPage
 import com.lorebox.app.ui.reader.initialPageFor
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.Muted
@@ -453,7 +455,6 @@ private fun StreamPicker(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = Fraunces,
                             fontWeight = FontWeight.SemiBold,
                         ),
                         color = Paper,
@@ -500,13 +501,9 @@ private fun StreamPicker(
 @Composable
 private fun PlayableStreamRow(stream: StreamOption, onClick: () -> Unit) {
     val tone = toneForKind(com.lorebox.app.data.SourceKind.FILM)
-    Surface(
+    ElevatedCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -549,13 +546,9 @@ private fun PlayableStreamRow(stream: StreamOption, onClick: () -> Unit) {
 
 @Composable
 private fun ExternalStreamRow(stream: StreamOption, onClick: () -> Unit) {
-    Surface(
+    ElevatedCard(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -565,10 +558,15 @@ private fun ExternalStreamRow(stream: StreamOption, onClick: () -> Unit) {
                 modifier = Modifier
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Paper.copy(alpha = 0.08f)),
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Language, contentDescription = null, tint = Paper, modifier = Modifier.size(22.dp))
+                Icon(
+                    Icons.Rounded.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(22.dp),
+                )
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -596,13 +594,7 @@ private fun ExternalStreamRow(stream: StreamOption, onClick: () -> Unit) {
 
 @Composable
 private fun UnsupportedStreamRow(stream: StreamOption) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = Surface1.copy(alpha = 0.55f),
-        contentColor = Muted,
-        border = BorderStroke(1.dp, Line.copy(alpha = 0.6f)),
-    ) {
+    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -649,21 +641,19 @@ private fun OnlineLoading(label: String, onBack: () -> Unit) {
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            CircularProgressIndicator(color = Ember, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+            CircularProgressIndicator(modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(14.dp))
             Text(label, style = MaterialTheme.typography.bodySmall, color = Muted)
         }
-        IconCircleButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+        FilledTonalIconButton(
             onClick = onBack,
-            tint = Paper,
-            background = Surface1,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
                 .padding(10.dp),
-        )
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        }
     }
 }
 
@@ -705,34 +695,22 @@ private fun OnlineError(
             Spacer(Modifier.height(8.dp))
             Text(message, style = MaterialTheme.typography.bodyMedium, color = Muted, textAlign = TextAlign.Center)
             Spacer(Modifier.height(22.dp))
-            Surface(
-                onClick = onRetry,
-                shape = RoundedCornerShape(50),
-                color = Ember,
-                contentColor = AccentInk,
-            ) {
-                Text(
-                    text = "Try again",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = AccentInk,
-                    modifier = Modifier.padding(horizontal = 22.dp, vertical = 12.dp),
-                )
+            Button(onClick = onRetry) {
+                Text("Try again", style = MaterialTheme.typography.labelLarge)
             }
             Spacer(Modifier.height(4.dp))
             TextButton(onClick = onBack) {
-                Text("Go back", style = MaterialTheme.typography.labelLarge, color = Paper.copy(alpha = 0.8f))
+                Text("Go back", style = MaterialTheme.typography.labelLarge)
             }
         }
-        IconCircleButton(
-            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = "Back",
+        FilledTonalIconButton(
             onClick = onBack,
-            tint = Paper,
-            background = Surface1,
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
                 .padding(10.dp),
-        )
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+        }
     }
 }

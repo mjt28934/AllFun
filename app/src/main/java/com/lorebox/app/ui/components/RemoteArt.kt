@@ -22,8 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material3.Button
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,7 +51,6 @@ import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.CoverInkPairs
 import com.lorebox.app.ui.theme.CoverPalettePairs
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Gold
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
@@ -127,7 +129,6 @@ private fun CoverFallback(title: String, kind: SourceKind) {
             Spacer(Modifier.weight(1f))
             Text(
                 text = title,
-                fontFamily = Fraunces,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp,
                 lineHeight = 17.sp,
@@ -200,11 +201,10 @@ fun SeriesCard(
     tagContent: Color = Paper,
     showKindTag: Boolean = false,
 ) {
-    val source = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .tactileScale(source)
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Box(
             modifier = Modifier
@@ -308,15 +308,13 @@ fun SeriesWideCard(
     actionLabel: String? = null,
 ) {
     val tone = toneForKind(kind)
-    val source = remember { MutableInteractionSource() }
+    ElevatedCard(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+    ) {
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(14.dp))
-            .tactileScale(source, 0.98f)
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -367,15 +365,19 @@ fun SeriesWideCard(
         }
         if (actionLabel != null) {
             Spacer(Modifier.width(10.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(tone)
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                color = tone.copy(alpha = 0.14f),
+                contentColor = tone,
             ) {
-                Text(actionLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold), color = AccentInk)
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
             }
         }
+    }
     }
 }
 
@@ -405,18 +407,8 @@ fun InlineNotice(
         )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
-            androidx.compose.material3.Surface(
-                onClick = onAction,
-                shape = RoundedCornerShape(50),
-                color = tint,
-                contentColor = AccentInk,
-            ) {
-                Text(
-                    text = actionLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = AccentInk,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
-                )
+            Button(onClick = onAction) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
             }
         }
     }

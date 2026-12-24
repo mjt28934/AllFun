@@ -27,8 +27,6 @@ import com.lorebox.app.data.SourceKind
 import com.lorebox.app.data.source.Source
 import com.lorebox.app.ui.components.ChipButton
 import com.lorebox.app.ui.components.InlineNotice
-import com.lorebox.app.ui.components.toneForKind
-import com.lorebox.app.ui.theme.Ember
 
 /**
  * Every installed or built-in source as a plain list, with chips to filter by kind.
@@ -75,14 +73,12 @@ fun SourcesScreen(
                     label = "All",
                     selected = kindFilter == null,
                     onClick = { kindFilter = null },
-                    accent = Ember,
                 )
                 SourceKind.entries.forEach { kind ->
                     ChipButton(
                         label = kind.plural,
                         selected = kindFilter == kind,
                         onClick = { kindFilter = kind },
-                        accent = toneForKind(kind),
                     )
                 }
             }

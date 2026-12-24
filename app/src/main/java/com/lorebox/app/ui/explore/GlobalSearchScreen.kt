@@ -146,7 +146,7 @@ fun GlobalSearchScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Ember, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(30.dp))
                         Spacer(Modifier.height(14.dp))
                         Text("Searching ${sources.size} sources for \"$trimmed\"…", style = MaterialTheme.typography.bodySmall, color = Muted)
                     }

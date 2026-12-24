@@ -20,9 +20,10 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -236,7 +237,7 @@ private fun SourceBrowseContent(
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = Ember, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(30.dp))
                         Spacer(Modifier.height(14.dp))
                         Text(
                             text = if (debouncedQuery.isNotBlank()) "Searching ${info.name}…" else "Loading ${info.name}…",
@@ -293,37 +294,19 @@ private fun SourceBrowseContent(
                             contentAlignment = Alignment.Center,
                         ) {
                             when {
-                                loadingMore -> CircularProgressIndicator(
-                                    color = Ember,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(26.dp),
-                                )
+                                loadingMore -> CircularProgressIndicator(modifier = Modifier.size(26.dp))
 
-                                loadMoreError != null -> Surface(
-                                    onClick = { loadMore() },
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                    color = Surface1,
-                                    contentColor = Paper,
-                                ) {
+                                loadMoreError != null -> TextButton(onClick = { loadMore() }) {
                                     Text(
-                                        text = "Couldn't load more — tap to retry",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Ember,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        text = "Couldn't load more - tap to retry",
+                                        style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
 
-                                else -> Surface(
-                                    onClick = { loadMore() },
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                                    color = Surface1,
-                                    contentColor = Paper,
-                                ) {
+                                else -> FilledTonalButton(onClick = { loadMore() }) {
                                     Text(
                                         text = "Load more",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Paper,
-                                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                                        style = MaterialTheme.typography.labelLarge,
                                     )
                                 }
                             }

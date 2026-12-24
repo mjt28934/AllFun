@@ -38,6 +38,8 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarData
@@ -263,14 +265,7 @@ private fun LoreboxRoot(
         modifier = Modifier.fillMaxSize(),
         containerColor = Ink,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = {
-            SnackbarHost(
-                hostState = snackbarHostState,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-            ) { data ->
-                LoreboxSnackbar(data)
-            }
-        },
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             if (showBottomBar) {
                 LoreboxBottomBar(currentRoute = currentRoute, onSelect = ::navigateTab)
@@ -540,168 +535,53 @@ private fun LoreboxRoot(
     if (report != null) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { failuresReport = null },
-            containerColor = Surface1,
-            shape = RoundedCornerShape(24.dp),
             title = {
                 Text(
                     text = if (report.size == 1) "One file wasn't added" else "${report.size} files weren't added",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Paper,
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     report.forEach { message ->
-                        Text(message, style = MaterialTheme.typography.bodyMedium, color = Paper.copy(alpha = 0.82f))
+                        Text(message, style = MaterialTheme.typography.bodyMedium)
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
                         text = "For the widest support, convert to CBZ, EPUB, PDF, MP4, or MKV.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = Muted,
                     )
                 }
             },
             confirmButton = {
                 TextButton(onClick = { failuresReport = null }) {
-                    Text("Got it", style = MaterialTheme.typography.labelLarge, color = Ember)
+                    Text("Got it", style = MaterialTheme.typography.labelLarge)
                 }
             },
         )
     }
 }
 
-/** Floating "shelf dock": a single pill that hovers above the page instead of a full-width bar. */
+/** Material 3 bottom navigation: Home, Add-ons and Library. */
 @Composable
 private fun LoreboxBottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Ink)
-            .navigationBarsPadding()
-            .padding(start = 28.dp, end = 28.dp, top = 4.dp, bottom = 10.dp),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = Surface1,
-            contentColor = Paper,
-            border = BorderStroke(1.dp, Line),
-            shadowElevation = 12.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BottomTab(
-                    label = "Home",
-                    icon = Icons.Rounded.Home,
-                    selected = currentRoute == "home",
-                    onClick = { onSelect("home") },
-                    modifier = Modifier.weight(1f),
-                )
-                BottomTab(
-                    label = "Add-ons",
-                    icon = Icons.Rounded.Extension,
-                    selected = currentRoute == "addons",
-                    onClick = { onSelect("addons") },
-                    modifier = Modifier.weight(1f),
-                )
-                BottomTab(
-                    label = "Library",
-                    icon = Icons.Rounded.AutoStories,
-                    selected = currentRoute == "library",
-                    onClick = { onSelect("library") },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BottomTab(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val pill by animateColorAsState(
-        targetValue = if (selected) Ember.copy(alpha = 0.15f) else Color.Transparent,
-        animationSpec = tween(260),
-        label = "tabPill",
-    )
-    val tint by animateColorAsState(
-        targetValue = if (selected) Ember else Muted,
-        animationSpec = tween(260),
-        label = "tabTint",
-    )
-    Row(
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(50))
-            .background(pill)
-            .clickable(role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected },
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(20.dp),
+    NavigationBar {
+        NavigationBarItem(
+            selected = currentRoute == "home",
+            onClick = { onSelect("home") },
+            icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
+            label = { Text("Home") },
         )
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-            color = tint,
+        NavigationBarItem(
+            selected = currentRoute == "addons",
+            onClick = { onSelect("addons") },
+            icon = { Icon(Icons.Rounded.Extension, contentDescription = null) },
+            label = { Text("Add-ons") },
         )
-    }
-}
-
-@Composable
-private fun LoreboxSnackbar(data: SnackbarData) {
-    Surface(
-        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = Surface3,
-        contentColor = Paper,
-        shadowElevation = 8.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                start = 16.dp,
-                end = if (data.visuals.actionLabel != null) 6.dp else 16.dp,
-                top = 10.dp,
-                bottom = 10.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = data.visuals.message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Paper,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            data.visuals.actionLabel?.let { label ->
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Ember,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .clickable { data.performAction() }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                )
-            }
-        }
+        NavigationBarItem(
+            selected = currentRoute == "library",
+            onClick = { onSelect("library") },
+            icon = { Icon(Icons.Rounded.AutoStories, contentDescription = null) },
+            label = { Text("Library") },
+        )
     }
 }

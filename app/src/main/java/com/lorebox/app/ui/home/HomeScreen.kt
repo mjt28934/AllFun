@@ -37,11 +37,15 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -78,7 +82,6 @@ import com.lorebox.app.ui.components.SectionHeader
 import com.lorebox.app.ui.components.SeriesCard
 import com.lorebox.app.ui.components.ThemeToggle
 import com.lorebox.app.ui.components.ThinProgress
-import com.lorebox.app.ui.components.tactileScale
 import com.lorebox.app.ui.components.toneForKind
 import com.lorebox.app.ui.explore.AddonsCard
 import com.lorebox.app.ui.explore.SearchEntry
@@ -86,7 +89,6 @@ import com.lorebox.app.ui.library.LibraryRequest
 import com.lorebox.app.ui.library.LibraryTab
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Fraunces
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
@@ -478,25 +480,22 @@ fun HomeScreen(
 /** The content-kind chips that sit pinned under the search bar. */
 @Composable
 private fun HomeTabs(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().background(Ink)) {
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 16.dp, bottom = 12.dp),
+                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 12.dp, bottom = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             HomeTab.entries.forEach { item ->
-                val accent = item.kind?.let { toneForKind(it) } ?: Ember
                 ChipButton(
                     label = item.label,
                     selected = item == selected,
                     onClick = { onSelect(item) },
-                    accent = accent,
                 )
             }
         }
-        HorizontalDivider(color = LineSoft)
     }
 }
 
@@ -612,14 +611,17 @@ private fun ShelfPlaceholderRow(modifier: Modifier = Modifier) {
 /** One shelf whose source didn't answer: stays in place with a retry, never blocks other rows. */
 @Composable
 private fun ShelfErrorRow(spec: ShelfSpec, message: String, onRetry: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
+    Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = H_PAD.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Surface1)
-            .border(1.dp, LineSoft, RoundedCornerShape(14.dp))
-            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            .padding(horizontal = H_PAD.dp),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
@@ -642,70 +644,47 @@ private fun ShelfErrorRow(spec: ShelfSpec, message: String, onRetry: () -> Unit,
             )
         }
         Spacer(Modifier.width(8.dp))
-        Surface(
-            onClick = onRetry,
-            shape = RoundedCornerShape(50),
-            color = Ember.copy(alpha = 0.12f),
-            contentColor = Ember,
-        ) {
-            Text(
-                text = "Try again",
-                style = MaterialTheme.typography.labelMedium,
-                color = Ember,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+        TextButton(onClick = onRetry) {
+            Text("Try again", style = MaterialTheme.typography.labelLarge)
         }
+    }
     }
 }
 
 /** Card that opens the plain list of every source, for sources without a shelf on Home. */
 @Composable
 private fun AllSourcesCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val source = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        interactionSource = source,
-        modifier = modifier.tactileScale(source, 0.98f),
-        shape = RoundedCornerShape(16.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Ember.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = Ember, modifier = Modifier.size(22.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.AutoStories, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "All sources",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Paper,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "$count ${if (count == 1) "source" else "sources"} · browse any catalog one by one",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = null,
-                tint = Ember,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }
@@ -893,51 +872,37 @@ private val SeriesEntry.continueProgress: Float
 /** Shown when there are no local files yet, so adding files stays one tap from Home. */
 @Composable
 private fun AddFilesCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val source = remember { MutableInteractionSource() }
-    Surface(
-        onClick = onClick,
-        interactionSource = source,
-        modifier = modifier.tactileScale(source, 0.98f),
-        shape = RoundedCornerShape(16.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Ember.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(40.dp),
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, tint = Ember, modifier = Modifier.size(22.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Add files from this device",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Paper,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "CBZ · PDF · EPUB · TXT · MP4 · MKV · WebM",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                Icons.AutoMirrored.Rounded.ArrowForward,
-                contentDescription = null,
-                tint = Ember,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }
@@ -958,17 +923,9 @@ private fun ContinueSeriesHero(
         entry.unreadCount > 0 -> "${entry.unreadCount} unread"
         else -> "All caught up"
     }
-    val source = remember { MutableInteractionSource() }
-    Surface(
+    ElevatedCard(
         onClick = onClick,
-        interactionSource = source,
-        modifier = modifier
-            .fillMaxWidth()
-            .tactileScale(source, 0.98f),
-        shape = RoundedCornerShape(18.dp),
-        color = Surface1,
-        contentColor = Paper,
-        border = BorderStroke(1.dp, Line),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Row(modifier = Modifier.height(IntrinsicSize.Min)) {
             // Book-spine accent.
@@ -1029,7 +986,6 @@ private fun ContinueSeriesHero(
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
                             text = "$percent",
-                            fontFamily = Fraunces,
                             fontWeight = FontWeight.Bold,
                             fontSize = 30.sp,
                             lineHeight = 32.sp,
@@ -1038,7 +994,6 @@ private fun ContinueSeriesHero(
                         )
                         Text(
                             text = "%",
-                            fontFamily = Fraunces,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 16.sp,
                             color = tone,
@@ -1058,26 +1013,15 @@ private fun ContinueSeriesHero(
                     }
                     Spacer(Modifier.height(8.dp))
                     ThinProgress(progress = entry.continueProgress, color = tone)
-                    Spacer(Modifier.height(14.dp))
-                    Surface(
-                        onClick = onClick,
-                        shape = RoundedCornerShape(50),
-                        color = tone,
-                        contentColor = AccentInk,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(start = 13.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = AccentInk,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text("Continue", style = MaterialTheme.typography.labelLarge, color = AccentInk)
-                        }
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(onClick = onClick) {
+                        Icon(
+                            Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Continue", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -1093,13 +1037,12 @@ private fun SeriesMiniCard(
     modifier: Modifier = Modifier,
 ) {
     val tone = toneForKind(entry.kind)
-    val source = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
             .width(136.dp)
-            .tactileScale(source)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(bottom = 4.dp),
     ) {
         Box(
             modifier = Modifier

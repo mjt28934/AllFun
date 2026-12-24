@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -377,23 +378,15 @@ private fun ComicReaderContent(
 
         // At the last page in paged mode, offer the next chapter as a floating pill.
         if (onNextChapter != null && mode != ReaderMode.VERTICAL && currentPage == lastIndex) {
-            Surface(
+            Button(
                 onClick = onNextChapter,
-                shape = RoundedCornerShape(50),
-                color = Ember,
-                contentColor = Ink,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 112.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Next chapter", style = MaterialTheme.typography.labelLarge, color = Ink)
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = Ink, modifier = Modifier.size(17.dp))
-                }
+                Text("Next chapter", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(8.dp))
+                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -452,22 +445,13 @@ private fun NextChapterFooter(label: String?, onNext: () -> Unit) {
             .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 96.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
+        Button(
             onClick = onNext,
-            shape = RoundedCornerShape(50),
-            color = Ember,
-            contentColor = Ink,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            ) {
-                Text("Next chapter", style = MaterialTheme.typography.labelLarge, color = Ink)
-                Spacer(Modifier.width(6.dp))
-                Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = Ink, modifier = Modifier.size(18.dp))
-            }
+            Text("Next chapter", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
         }
         if (!label.isNullOrBlank()) {
             Spacer(Modifier.height(10.dp))
@@ -539,7 +523,6 @@ private fun ReaderTopBar(
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
-                containerColor = Surface2,
             ) {
                 Text(
                     text = "READING MODE",
@@ -751,11 +734,7 @@ private fun PagePlaceholder(fillWidth: Boolean, loading: Boolean, index: Int) {
     }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                color = Ember,
-                strokeWidth = 2.5.dp,
-            )
+            CircularProgressIndicator(modifier = Modifier.size(28.dp))
         } else {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = Muted, modifier = Modifier.size(30.dp))

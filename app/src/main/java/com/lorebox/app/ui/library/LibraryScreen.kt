@@ -37,9 +37,15 @@ import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -261,6 +267,7 @@ fun LibraryScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LibrarySegments(
     selected: LibraryTab,
@@ -270,57 +277,40 @@ private fun LibrarySegments(
     onSelect: (LibraryTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    PrimaryTabRow(
+        selectedTabIndex = LibraryTab.entries.indexOf(selected).coerceAtLeast(0),
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(50),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
     ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            LibraryTab.entries.forEach { entry ->
-                val count = when (entry) {
-                    LibraryTab.FOLLOWING -> followingCount
-                    LibraryTab.DEVICE -> deviceCount
-                    LibraryTab.HISTORY -> historyCount
-                }
-                val isSelected = entry == selected
-                Surface(
-                    onClick = { onSelect(entry) },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(50),
-                    color = if (isSelected) Paper else Color.Transparent,
-                    contentColor = if (isSelected) Ink else Paper,
-                ) {
+        LibraryTab.entries.forEach { entry ->
+            val count = when (entry) {
+                LibraryTab.FOLLOWING -> followingCount
+                LibraryTab.DEVICE -> deviceCount
+                LibraryTab.HISTORY -> historyCount
+            }
+            Tab(
+                selected = entry == selected,
+                onClick = { onSelect(entry) },
+                text = {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 9.dp, horizontal = 4.dp),
-                        horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
                     ) {
                         Text(
                             text = entry.label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                            color = if (isSelected) Ink else Paper,
+                            style = MaterialTheme.typography.titleSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         if (count > 0) {
-                            Spacer(Modifier.width(5.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = count.toString(),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isSelected) Ink.copy(alpha = 0.55f) else Muted,
+                                style = MaterialTheme.typography.labelSmall,
                             )
                         }
                     }
-                }
-            }
+                },
+            )
         }
     }
 }
@@ -599,12 +589,7 @@ private fun DownloadTaskRow(
 ) {
     val failed = task.state == DownloadState.FAILED
     val tone = if (failed) Ember else Tide
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -675,16 +660,11 @@ private fun DownloadTaskRow(
             }
             if (failed) {
                 TextButton(onClick = onRetry) {
-                    Text("Retry", style = MaterialTheme.typography.labelLarge, color = Ember)
+                    Text("Retry", style = MaterialTheme.typography.labelLarge)
                 }
-                IconCircleButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Dismiss failed download",
-                    onClick = onDismiss,
-                    tint = Muted,
-                    background = Color.Transparent,
-                    size = 34,
-                )
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss failed download")
+                }
             }
         }
     }
@@ -761,13 +741,13 @@ private fun HistorySeriesRow(entry: SeriesEntry, onClick: () -> Unit) {
 @Composable
 private fun HistoryLocalRow(item: LibraryItem, onClick: () -> Unit) {
     val tone = toneFor(item.kind)
+    ElevatedCard(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(Surface1)
-            .border(1.dp, Line, RoundedCornerShape(20.dp))
-            .clickable(role = Role.Button, onClick = onClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -819,18 +799,18 @@ private fun HistoryLocalRow(item: LibraryItem, onClick: () -> Unit) {
             }
         }
         Spacer(Modifier.width(10.dp))
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(tone)
-                .padding(horizontal = 14.dp, vertical = 9.dp),
+        Surface(
+            shape = MaterialTheme.shapes.small,
+            color = tone.copy(alpha = 0.14f),
+            contentColor = tone,
         ) {
             Text(
                 text = "Continue",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = AccentInk,
+                style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             )
         }
+    }
     }
 }
 
@@ -845,27 +825,15 @@ private val MediaKind.pluralLabel: String
 private fun SortButton(current: SortMode, onSelect: (SortMode) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
-        Surface(
-            onClick = { expanded = true },
-            shape = RoundedCornerShape(50),
-            color = Surface1,
-            contentColor = Paper,
-            border = BorderStroke(1.dp, Line),
-            modifier = Modifier.size(38.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Rounded.SwapVert,
-                    contentDescription = "Sort library, currently ${current.label}",
-                    tint = Paper,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
+        FilledTonalIconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.SwapVert,
+                contentDescription = "Sort library, currently ${current.label}",
+            )
         }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
-            containerColor = Surface2,
         ) {
             Text(
                 text = "SORT BY",
@@ -927,7 +895,6 @@ private fun NoMatches(query: String, filter: MediaKind?, onClear: () -> Unit) {
             Text(
                 text = "Clear search & filters",
                 style = MaterialTheme.typography.labelLarge,
-                color = Ember,
             )
         }
     }

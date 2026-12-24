@@ -86,9 +86,6 @@ fun ItemActionsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Surface1,
-        contentColor = Paper,
-        dragHandle = { BottomSheetDefaults.DragHandle(color = Muted.copy(alpha = 0.4f)) },
     ) {
         Column(
             modifier = Modifier
@@ -216,7 +213,7 @@ private fun SheetAction(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -269,9 +266,8 @@ fun ImportProgressDialog(progress: ImportProgress) {
     ) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(26.dp),
-            color = Surface1,
-            border = BorderStroke(1.dp, Line),
+            shape = MaterialTheme.shapes.extraLarge,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
             Column(
                 modifier = Modifier
@@ -282,13 +278,11 @@ fun ImportProgressDialog(progress: ImportProgress) {
                 Box(
                     modifier = Modifier
                         .size(52.dp)
-                        .background(Ember.copy(alpha = 0.14f), RoundedCornerShape(18.dp)),
+                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(26.dp),
-                        color = Ember,
-                        trackColor = Color.Transparent,
                         strokeWidth = 2.5.dp,
                     )
                 }
@@ -304,7 +298,7 @@ fun ImportProgressDialog(progress: ImportProgress) {
                     Spacer(Modifier.height(16.dp))
                     ThinProgress(
                         progress = progress.completed.toFloat() / progress.total.toFloat(),
-                        color = Ember,
+                        color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))

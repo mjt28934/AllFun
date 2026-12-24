@@ -18,8 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,10 +29,12 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -697,18 +699,15 @@ fun AddonsScreen(
 
         if (addons.isEmpty()) {
             item(key = "installed_empty") {
-                Surface(
+                ElevatedCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(22.dp),
-                    color = Surface1,
-                    border = BorderStroke(1.dp, Line),
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
                             text = "No add-ons yet",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium,
                             color = Paper,
                         )
                         Spacer(Modifier.height(5.dp))
@@ -771,12 +770,12 @@ private fun StoreSectionHeader(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(30.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(tone.copy(alpha = 0.15f)),
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(tone.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(17.dp))
+            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.width(10.dp))
         Text(
@@ -796,7 +795,7 @@ private fun StoreSectionHeader(
 @Composable
 private fun StoreLoading(label: String, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator(color = Ember, strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
+        CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(26.dp))
         Spacer(Modifier.height(12.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = Muted)
     }
@@ -809,27 +808,22 @@ private fun StoreErrorCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(modifier = modifier) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
                 color = Paper,
             )
             Spacer(Modifier.height(5.dp))
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 4.dp)) {
-                Text("Try again", style = MaterialTheme.typography.labelLarge, color = Ember)
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onRetry, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                Text("Try again", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -837,22 +831,17 @@ private fun StoreErrorCard(
 
 @Composable
 private fun StoreEmptyCard(title: String, message: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(modifier = modifier) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
                 color = Paper,
             )
             Spacer(Modifier.height(5.dp))
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )
         }
@@ -866,76 +855,42 @@ private fun UrlField(
     installing: Boolean,
     onSubmit: () -> Unit,
 ) {
-    Surface(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            enabled = !installing,
+            singleLine = true,
+            shape = MaterialTheme.shapes.extraLarge,
+            placeholder = {
+                Text(
+                    text = "https://…/manifest.json",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = { Icon(Icons.Rounded.Link, contentDescription = null) },
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Uri,
+                imeAction = ImeAction.Go,
+                autoCorrectEnabled = false,
+            ),
+            keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+        )
+        Spacer(Modifier.width(8.dp))
+        Button(
+            onClick = onSubmit,
+            enabled = value.isNotBlank() && !installing,
         ) {
-            Icon(Icons.Rounded.Link, contentDescription = null, tint = Ember, modifier = Modifier.size(20.dp))
-            Spacer(Modifier.width(10.dp))
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 8.dp),
-                singleLine = true,
-                enabled = !installing,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Paper),
-                cursorBrush = SolidColor(Ember),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Go,
-                    autoCorrectEnabled = false,
-                ),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
-                decorationBox = { inner ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = "https://…/manifest.json or http://…",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Muted.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        inner()
-                    }
-                },
-            )
-            Spacer(Modifier.width(8.dp))
-            val canSubmit = value.isNotBlank() && !installing
-            Surface(
-                onClick = { if (canSubmit) onSubmit() },
-                enabled = canSubmit,
-                shape = RoundedCornerShape(50),
-                color = if (canSubmit) Ember else Surface2,
-                contentColor = if (canSubmit) AccentInk else Muted,
-            ) {
-                Box(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (installing) {
-                        CircularProgressIndicator(
-                            color = Ember,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                        )
-                    } else {
-                        Text(
-                            text = "Install",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (canSubmit) AccentInk else Muted,
-                        )
-                    }
-                }
+            if (installing) {
+                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            } else {
+                Text("Install", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -963,19 +918,14 @@ private fun AddonCard(
         isLnReader -> "LNReader plugin"
         else -> "Lorebox plugin"
     }
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Surface1,
-        border = BorderStroke(1.dp, Line),
-    ) {
-        Column(modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 8.dp)) {
+    ElevatedCard(modifier = modifier) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(tone.copy(alpha = 0.15f)),
+                        .clip(CircleShape)
+                        .background(tone.copy(alpha = 0.14f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -993,7 +943,7 @@ private fun AddonCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = addon.name.ifBlank { addon.id },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium,
                         color = Paper,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1063,7 +1013,7 @@ private fun AddonCard(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = onRemove) {
-                    Text("Remove", style = MaterialTheme.typography.labelLarge, color = Ember)
+                    Text("Remove", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -1072,16 +1022,11 @@ private fun AddonCard(
 
 @Composable
 private fun HowCard(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Surface2,
-        border = BorderStroke(1.dp, Line),
-    ) {
+    ElevatedCard(modifier = modifier) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = "How add-ons work",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium,
                 color = Paper,
             )
             Spacer(Modifier.height(8.dp))

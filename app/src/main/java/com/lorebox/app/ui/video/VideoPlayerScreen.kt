@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -460,17 +461,10 @@ private fun VideoPlayerContent(
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(18.dp))
-                Surface(
-                    onClick = onBack,
-                    shape = RoundedCornerShape(50),
-                    color = Ember,
-                    contentColor = OnAccent,
-                ) {
+                Button(onClick = onBack) {
                     Text(
                         text = backLabel,
                         style = MaterialTheme.typography.labelLarge,
-                        color = OnAccent,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
                     )
                 }
             }
@@ -532,7 +526,7 @@ private fun VideoPlayerContent(
         ) {
             val buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
             if (buffering && player.playWhenReady) {
-                CircularProgressIndicator(color = Ember, strokeWidth = 3.dp, modifier = Modifier.size(46.dp))
+                CircularProgressIndicator(modifier = Modifier.size(46.dp))
             } else {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
