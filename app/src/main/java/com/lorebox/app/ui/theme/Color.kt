@@ -1,13 +1,12 @@
 package com.lorebox.app.ui.theme
 
 import android.content.Context
-import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
-/** Light ("Paper") or dark ("Midnight") appearance. On first launch it follows the system setting. */
+/** Light ("Paper") or dark ("Midnight") appearance. On first launch the app opens in dark mode. */
 enum class ThemeMode(val label: String) {
     PAPER("Paper"),
     MIDNIGHT("Midnight");
@@ -22,10 +21,8 @@ object ThemePrefs {
 
     fun load(context: Context): ThemeMode {
         val name = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(KEY, null)
-        if (name != null) return ThemeMode.entries.firstOrNull { it.name == name } ?: ThemeMode.PAPER
-        val night = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        return if (night) ThemeMode.MIDNIGHT else ThemeMode.PAPER
+        if (name != null) return ThemeMode.entries.firstOrNull { it.name == name } ?: ThemeMode.MIDNIGHT
+        return ThemeMode.MIDNIGHT
     }
 
     fun save(context: Context, mode: ThemeMode) {
