@@ -2,6 +2,7 @@ package com.lorebox.app.ui.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -12,6 +13,19 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+
+/**
+ * Rounder Material You shape scale than the stock Material 3 defaults: cards and dialogs have
+ * generous corners, small pieces stay softly rounded.
+ */
+private val LoreboxShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
+)
 
 /**
  * The app's colour scheme. On Android 12+ this is the wallpaper-derived Material You scheme;
@@ -35,7 +49,7 @@ fun ThemeMode.isDark(): Boolean = when (this) {
     ThemeMode.SYSTEM -> isSystemInDarkTheme()
 }
 
-/** Stock Material 3 theme: dynamic colour, default type scale, default shapes. */
+/** Material You theme: dynamic colour, stock Material 3 type scale, rounder [LoreboxShapes]. */
 @Composable
 fun LoreboxTheme(
     mode: ThemeMode = ThemeMode.PAPER,
@@ -44,7 +58,7 @@ fun LoreboxTheme(
     MaterialTheme(
         colorScheme = materialYouScheme(dark = mode.isDark()),
         typography = Typography(),
-        shapes = Shapes(),
+        shapes = LoreboxShapes,
         content = content,
     )
 }
@@ -55,7 +69,7 @@ fun MidnightArea(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = materialYouScheme(dark = true),
         typography = Typography(),
-        shapes = Shapes(),
+        shapes = LoreboxShapes,
         content = content,
     )
 }

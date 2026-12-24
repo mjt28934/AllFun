@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Check
@@ -98,12 +97,12 @@ fun BrandRow(modifier: Modifier = Modifier) {
     }
 }
 
-/** Small tracked label that sits above a heading. */
+/** Small label that sits above a heading; sentence case, tinted with the accent. */
 @Composable
 fun Overline(text: String, modifier: Modifier = Modifier, color: Color = Ember) {
     Text(
-        text = text.uppercase(),
-        style = MaterialTheme.typography.labelMedium,
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
         color = color,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -183,8 +182,8 @@ fun AddPillButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: Str
 }
 
 /**
- * Section heading with an optional "see all" link on the right and a small eyebrow line above
- * the title (used on Home to say which source a shelf is from).
+ * Section heading with an optional "see all" action on the right and a small line above the
+ * title saying which source a shelf is from (used on Home).
  */
 @Composable
 fun SectionHeader(
@@ -201,8 +200,8 @@ fun SectionHeader(
         Column(modifier = Modifier.weight(1f)) {
             if (!eyebrow.isNullOrBlank()) {
                 Text(
-                    text = eyebrow.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = eyebrow,
+                    style = MaterialTheme.typography.labelMedium,
                     color = Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -220,15 +219,9 @@ fun SectionHeader(
         if (trailing != null && onTrailingClick != null) {
             TextButton(
                 onClick = onTrailingClick,
-                contentPadding = PaddingValues(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             ) {
                 Text(trailing, style = MaterialTheme.typography.labelLarge)
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
             }
         }
     }

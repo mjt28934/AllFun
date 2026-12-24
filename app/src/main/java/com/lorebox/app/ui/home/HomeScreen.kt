@@ -6,7 +6,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -38,12 +36,15 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -71,7 +72,6 @@ import com.lorebox.app.data.source.ShelfSpec
 import com.lorebox.app.data.source.ShelfState
 import com.lorebox.app.data.source.Source
 import com.lorebox.app.ui.components.BrandRow
-import com.lorebox.app.ui.components.ChipButton
 import com.lorebox.app.ui.components.ContinueHero
 import com.lorebox.app.ui.components.ContinueMiniCard
 import com.lorebox.app.ui.components.IconCircleButton
@@ -91,7 +91,6 @@ import com.lorebox.app.ui.library.LibraryTab
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
-import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
 import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
@@ -107,13 +106,13 @@ private val SHELF_CARD_WIDTH = 132.dp
  * Tabs across the top of Home: a personal "For you" feed, then one tab per content kind.
  * Every tab shows titles directly — rows pulled from the catalogs of the installed add-ons
  * and the built-in sources, so there is nothing to open first. Each kind tab also gathers
- * your own shelf items of that kind.
+ * your own shelf items of that kind. Labels are the short forms so four tabs fit across a phone.
  */
 private enum class HomeTab(val label: String, val kind: SourceKind?) {
     FOR_YOU("For you", null),
-    FILMS(SourceKind.FILM.plural, SourceKind.FILM),
-    COMICS(SourceKind.COMIC.plural, SourceKind.COMIC),
-    NOVELS(SourceKind.NOVEL.plural, SourceKind.NOVEL),
+    FILMS("Movies", SourceKind.FILM),
+    COMICS("Comics", SourceKind.COMIC),
+    NOVELS("Books", SourceKind.NOVEL),
 }
 
 /** One entry in the "Continue" area: either a series from a source or a file on this device. */
@@ -351,37 +350,25 @@ private fun HomeTabBody(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = H_PAD.dp)
-                    .padding(top = 22.dp),
+                    .padding(top = 20.dp),
             ) {
-                Overline(greeting)
-                Spacer(Modifier.height(8.dp))
                 Text(
                     text = when {
-                        continueRows.isNotEmpty() -> "Welcome back."
-                        hasAnything -> "Your shelf is ready."
-                        else -> "Find your next story."
+                        continueRows.isNotEmpty() -> greeting
+                        hasAnything -> "Your shelf is ready"
+                        else -> "Find your next story"
                     },
-                    style = MaterialTheme.typography.displayLarge,
+                    style = MaterialTheme.typography.headlineMedium,
                     color = Paper,
                 )
                 if (summary.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(4.dp))
                     Text(
                         text = summary,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = Muted,
                     )
                 }
-                if (specs.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "Fresh titles from ${if (specs.map { HomeShelves.groupKey(it.source.info) }.distinct().size == 1) "your source" else "your sources"}, ready to open.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Muted,
-                    )
-                }
-                Spacer(Modifier.height(18.dp))
-                HorizontalDivider(color = Line)
             }
 
             ContinueItems(
@@ -527,24 +514,28 @@ private fun HomeTabBody(
 }
 
 
-/** The content-kind chips that sit pinned under the search bar. */
+/** The content-kind tabs pinned under the search bar; the pill indicator slides between them. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun HomeTabs(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HomeTab.entries.forEach { item ->
-                ChipButton(
-                    label = item.label,
-                    selected = item == selected,
-                    onClick = { onSelect(item) },
-                )
-            }
+    PrimaryTabRow(
+        selectedTabIndex = selected.ordinal,
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        HomeTab.entries.forEach { item ->
+            Tab(
+                selected = item == selected,
+                onClick = { onSelect(item) },
+                text = {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
         }
     }
 }
@@ -699,7 +690,11 @@ private fun ShelfErrorRow(spec: ShelfSpec, message: String, onRetry: () -> Unit,
 /** Card that opens the plain list of every source, for sources without a shelf on Home. */
 @Composable
 private fun AllSourcesCard(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ElevatedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -905,7 +900,11 @@ private val SeriesEntry.continueProgress: Float
 /** Shown when there are no local files yet, so adding files stays one tap from Home. */
 @Composable
 private fun AddFilesCard(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ElevatedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -956,11 +955,16 @@ private fun ContinueSeriesHero(
         entry.unreadCount > 0 -> "${entry.unreadCount} unread"
         else -> "All caught up"
     }
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
     ) {
-        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+        Row(
+            modifier = Modifier
+                .height(IntrinsicSize.Min)
+                .clip(CardDefaults.shape),
+        ) {
             // Book-spine accent.
             Box(
                 modifier = Modifier

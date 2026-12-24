@@ -777,8 +777,8 @@ private fun HistoryLocalRow(item: LibraryItem, onClick: () -> Unit) {
                 .padding(start = 14.dp),
         ) {
             Text(
-                text = "ON DEVICE",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 1.1.sp),
+                text = "On device",
+                style = MaterialTheme.typography.labelMedium,
                 color = tone,
                 maxLines = 1,
             )

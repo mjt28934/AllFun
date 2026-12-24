@@ -23,7 +23,8 @@ import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Button
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -309,9 +310,10 @@ fun SeriesWideCard(
     actionLabel: String? = null,
 ) {
     val tone = toneForKind(kind)
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {
     Row(
         modifier = Modifier
@@ -335,8 +337,8 @@ fun SeriesWideCard(
         ) {
             if (eyebrow.isNotBlank()) {
                 Text(
-                    text = eyebrow.uppercase(),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 1.1.sp),
+                    text = eyebrow,
+                    style = MaterialTheme.typography.labelMedium,
                     color = tone,
                     maxLines = 1,
                 )

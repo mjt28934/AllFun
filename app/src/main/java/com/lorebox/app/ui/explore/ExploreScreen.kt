@@ -20,7 +20,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,7 +81,11 @@ fun SearchEntry(onClick: () -> Unit, modifier: Modifier = Modifier) {
 /** Card that opens Add-ons: the way to install extensions, Stremio addons and Lorebox plugins. */
 @Composable
 fun AddonsCard(addonCount: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ElevatedCard(onClick = onClick, modifier = modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+    ) {
         Row(
             modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -119,7 +124,11 @@ fun AddonsCard(addonCount: Int, onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 fun SourceCard(info: SourceInfo, onClick: () -> Unit) {
     val tone = toneForKind(info.kind)
-    ElevatedCard(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         Row(
             modifier = Modifier
                 .height(IntrinsicSize.Min)
