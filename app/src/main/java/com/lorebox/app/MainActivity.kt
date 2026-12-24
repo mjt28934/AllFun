@@ -9,12 +9,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,14 +38,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarData
@@ -61,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -267,7 +273,11 @@ private fun LoreboxRoot(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (showBottomBar) {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(tween(300)) { it / 3 } + fadeIn(tween(240)),
+                exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(160)),
+            ) {
                 LoreboxBottomBar(currentRoute = currentRoute, onSelect = ::navigateTab)
             }
         },
@@ -564,24 +574,104 @@ private fun LoreboxRoot(
 /** Material 3 bottom navigation: Home, Add-ons and Library. */
 @Composable
 private fun LoreboxBottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
-    NavigationBar {
-        NavigationBarItem(
-            selected = currentRoute == "home",
-            onClick = { onSelect("home") },
-            icon = { Icon(Icons.Rounded.Home, contentDescription = null) },
-            label = { Text("Home") },
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            tonalElevation = 3.dp,
+            shadowElevation = 8.dp,
+        ) {
+            Row(
+                modifier = Modifier
+                    .padding(6.dp)
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BottomBarItem(
+                    label = "Home",
+                    icon = Icons.Rounded.Home,
+                    selected = currentRoute == "home",
+                    onClick = { onSelect("home") },
+                    modifier = Modifier.weight(1f),
+                )
+                BottomBarItem(
+                    label = "Add-ons",
+                    icon = Icons.Rounded.Extension,
+                    selected = currentRoute == "addons",
+                    onClick = { onSelect("addons") },
+                    modifier = Modifier.weight(1f),
+                )
+                BottomBarItem(
+                    label = "Library",
+                    icon = Icons.Rounded.AutoStories,
+                    selected = currentRoute == "library",
+                    onClick = { onSelect("library") },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomBarItem(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val pill by animateColorAsState(
+        targetValue = if (selected) colors.secondaryContainer else Color.Transparent,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "bottomBarPill",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+        label = "bottomBarTint",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1f else 0.9f,
+        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+        label = "bottomBarIconScale",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(CircleShape)
+            .background(pill)
+            .clickable(role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected },
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier
+                .size(22.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
         )
-        NavigationBarItem(
-            selected = currentRoute == "addons",
-            onClick = { onSelect("addons") },
-            icon = { Icon(Icons.Rounded.Extension, contentDescription = null) },
-            label = { Text("Add-ons") },
-        )
-        NavigationBarItem(
-            selected = currentRoute == "library",
-            onClick = { onSelect("library") },
-            icon = { Icon(Icons.Rounded.AutoStories, contentDescription = null) },
-            label = { Text("Library") },
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

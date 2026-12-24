@@ -42,7 +42,7 @@ Older screenshots from earlier builds, kept to show features (title shelves, rea
 
 ### Appearance
 
-Lorebox follows **Material You**. On Android 12 and later it takes its colours from your wallpaper (dynamic colour); on older versions it uses the Material 3 baseline palette. It follows the system light/dark setting, and the theme button at the top right of Home switches between light and dark; the choice is remembered on your device. Screens use stock Material 3 components — navigation bar, chips, outlined fields, cards, tabs, dialogs and snackbars — with Material 3 typography and shapes.
+Lorebox follows **Material You**. On Android 12 and later it takes its colours from your wallpaper (dynamic colour); on older versions it uses the Material 3 baseline palette. It follows the system light/dark setting, and the theme button at the top right of Home switches between light and dark; the choice is remembered on your device. Screens use stock Material 3 components — chips, outlined fields, cards, tabs, dialogs and snackbars — with Material 3 typography and shapes. The bottom dock floats over the page as a rounded pill, with a spring-animated Material 3 selection pill, and slides away on pages outside the three tabs.
 
 The video player and comic reader always use the dark colour scheme so artwork, frames and controls stay legible on black, whichever app theme is on. The book reader keeps its own reading themes (Paper, Sepia, Night) independent of the app theme.
 
