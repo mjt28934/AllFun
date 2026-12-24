@@ -1,5 +1,7 @@
 package com.lorebox.app.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.lorebox.app.data.LibraryItem
 import com.lorebox.app.data.MediaKind
 import com.lorebox.app.ui.theme.CoverInkPairs
@@ -51,6 +56,7 @@ import com.lorebox.app.ui.theme.Gold
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.InkSoft
 import com.lorebox.app.ui.theme.Line
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Tide
@@ -97,6 +103,12 @@ fun ThinProgress(
     track: Color = Line.copy(alpha = 0.45f),
     height: Dp = 4.dp,
 ) {
+    // Progress changes (downloads, reading position) glide to their new position instead of jumping.
+    val shown by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(Motion.Medium4, easing = Motion.Standard),
+        label = "thinProgress",
+    )
     Box(
         modifier = modifier
             .height(height)
@@ -106,7 +118,7 @@ fun ThinProgress(
         Box(
             modifier = Modifier
                 .fillMaxHeight()
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxWidth(shown)
                 .clip(RoundedCornerShape(50))
                 .background(color),
         )
@@ -134,8 +146,14 @@ fun MediaCover(
             .background(SurfaceFallback),
     ) {
         if (showImage) {
+            val request = remember(coverFile) {
+                ImageRequest.Builder(context)
+                    .data(coverFile)
+                    .crossfade(Motion.Short4)
+                    .build()
+            }
             AsyncImage(
-                model = coverFile,
+                model = request,
                 contentDescription = "Cover of ${item.title}",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

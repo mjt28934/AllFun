@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -17,9 +18,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -76,6 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -108,6 +108,7 @@ import com.lorebox.app.ui.theme.InkSoft
 import com.lorebox.app.ui.theme.LineSoft
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LoreboxTheme
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.ThemeMode
 import com.lorebox.app.ui.theme.ThemePrefs
 import com.lorebox.app.ui.theme.Muted
@@ -275,8 +276,12 @@ private fun LoreboxRoot(
         bottomBar = {
             AnimatedVisibility(
                 visible = showBottomBar,
-                enter = slideInVertically(tween(300)) { it / 3 } + fadeIn(tween(240)),
-                exit = slideOutVertically(tween(220)) { it / 3 } + fadeOut(tween(160)),
+                enter = slideInVertically(
+                    animationSpec = tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate),
+                ) { it / 3 } + fadeIn(tween(Motion.Short4, delayMillis = 60, easing = Motion.StandardDecelerate)),
+                exit = slideOutVertically(
+                    animationSpec = tween(Motion.Medium1, easing = Motion.EmphasizedAccelerate),
+                ) { it / 3 } + fadeOut(tween(Motion.Short3, easing = Motion.EmphasizedAccelerate)),
             ) {
                 LoreboxBottomBar(currentRoute = currentRoute, onSelect = ::navigateTab)
             }
@@ -288,18 +293,19 @@ private fun LoreboxRoot(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
-            // Pages slide in a short distance and fade; back pops the same way in reverse.
+            // Top-level tabs crossfade (fade through); pages pushed on top slide a short distance
+            // across and fade, and back pops the same way in reverse (Material shared axis X).
             enterTransition = {
-                slideInHorizontally(tween(340)) { it / 5 } + fadeIn(tween(280))
+                if (betweenTabs()) Motion.fadeThroughEnter else Motion.sharedAxisXIn(forward = true)
             },
             exitTransition = {
-                slideOutHorizontally(tween(340)) { -it / 12 } + fadeOut(tween(200))
+                if (betweenTabs()) Motion.fadeThroughExit else Motion.sharedAxisXOut(forward = true)
             },
             popEnterTransition = {
-                slideInHorizontally(tween(340)) { -it / 12 } + fadeIn(tween(280))
+                if (betweenTabs()) Motion.fadeThroughEnter else Motion.sharedAxisXIn(forward = false)
             },
             popExitTransition = {
-                slideOutHorizontally(tween(300)) { it / 5 } + fadeOut(tween(200))
+                if (betweenTabs()) Motion.fadeThroughExit else Motion.sharedAxisXOut(forward = false)
             },
         ) {
             composable("home") {
@@ -571,7 +577,16 @@ private fun LoreboxRoot(
     }
 }
 
-/** Material 3 bottom navigation: Home, Add-ons and Library. */
+/** The three top-level destinations on the dock; moving between them uses a fade through. */
+private val TAB_ROUTES = setOf("home", "addons", "library")
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.betweenTabs(): Boolean {
+    val from = initialState.destination.route
+    val to = targetState.destination.route
+    return from in TAB_ROUTES && to in TAB_ROUTES && from != to
+}
+
+/** Floating Material You dock: Home, Add-ons and Library. */
 @Composable
 private fun LoreboxBottomBar(currentRoute: String?, onSelect: (String) -> Unit) {
     Box(

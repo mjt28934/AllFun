@@ -55,6 +55,7 @@ import com.lorebox.app.ui.theme.Gold
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Surface1
@@ -86,7 +87,7 @@ fun RemoteCover(
             val context = LocalContext.current
             val request = ImageRequest.Builder(context)
                 .data(coverUrl)
-                .crossfade(true)
+                .crossfade(Motion.Short4)
                 .build()
             SubcomposeAsyncImage(
                 model = request,

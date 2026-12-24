@@ -1,6 +1,8 @@
 package com.lorebox.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lorebox.app.ui.theme.Ember
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.ThemeMode
@@ -117,14 +121,37 @@ fun ThemeToggle(mode: ThemeMode, onToggle: () -> Unit, modifier: Modifier = Modi
         AnimatedContent(
             targetState = mode,
             transitionSpec = {
-                (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.6f)) togetherWith
-                    (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.6f))
+                (fadeIn(tween(Motion.Short4, easing = Motion.EmphasizedDecelerate)) +
+                    scaleIn(tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate), initialScale = 0.72f)) togetherWith
+                    (fadeOut(tween(Motion.Short2, easing = Motion.EmphasizedAccelerate)) +
+                        scaleOut(tween(Motion.Short3, easing = Motion.EmphasizedAccelerate), targetScale = 0.72f))
             },
             label = "themeIcon",
         ) { current ->
+            // The old icon spins out one way and the new one settles in from the other.
+            val rotation by transition.animateFloat(
+                transitionSpec = {
+                    tween(
+                        durationMillis = if (targetState == EnterExitState.Visible) Motion.Medium2 else Motion.Short3,
+                        easing = if (targetState == EnterExitState.Visible) {
+                            Motion.EmphasizedDecelerate
+                        } else {
+                            Motion.EmphasizedAccelerate
+                        },
+                    )
+                },
+                label = "themeIconRotation",
+            ) { state ->
+                when (state) {
+                    EnterExitState.PreEnter -> -120f
+                    EnterExitState.Visible -> 0f
+                    EnterExitState.PostExit -> 120f
+                }
+            }
             Icon(
                 imageVector = if (current == ThemeMode.PAPER) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                 contentDescription = null,
+                modifier = Modifier.graphicsLayer { rotationZ = rotation },
             )
         }
     }

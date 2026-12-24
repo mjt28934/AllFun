@@ -2,6 +2,7 @@ package com.lorebox.app.ui.reader
 
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -87,6 +88,7 @@ import com.lorebox.app.ui.components.ThinProgress
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.MidnightArea
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.PaperDim
@@ -392,8 +394,16 @@ private fun ComicReaderContent(
 
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn() + slideInVertically { -it / 3 },
-            exit = fadeOut() + slideOutVertically { -it / 3 },
+            enter = fadeIn(
+                tween(Motion.Short4, easing = Motion.EmphasizedDecelerate),
+            ) + slideInVertically(
+                tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate),
+            ) { -it / 3 },
+            exit = fadeOut(
+                tween(Motion.Short3, easing = Motion.StandardAccelerate),
+            ) + slideOutVertically(
+                tween(Motion.Short1, easing = Motion.StandardAccelerate),
+            ) { -it / 3 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             ReaderTopBar(
@@ -412,8 +422,16 @@ private fun ComicReaderContent(
 
         AnimatedVisibility(
             visible = chromeVisible,
-            enter = fadeIn() + slideInVertically { it / 3 },
-            exit = fadeOut() + slideOutVertically { it / 3 },
+            enter = fadeIn(
+                tween(Motion.Short4, easing = Motion.EmphasizedDecelerate),
+            ) + slideInVertically(
+                tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate),
+            ) { it / 3 },
+            exit = fadeOut(
+                tween(Motion.Short3, easing = Motion.StandardAccelerate),
+            ) + slideOutVertically(
+                tween(Motion.Short1, easing = Motion.StandardAccelerate),
+            ) { it / 3 },
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             ReaderBottomBar(

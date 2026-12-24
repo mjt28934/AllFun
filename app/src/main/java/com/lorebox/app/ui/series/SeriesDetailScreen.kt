@@ -1,5 +1,6 @@
 package com.lorebox.app.ui.series
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -90,6 +91,7 @@ import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Surface1
@@ -151,286 +153,296 @@ fun SeriesDetailScreen(
             onBack = onBack,
         )
 
-        when (val state = loadState) {
-            DetailLoad.Loading -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(modifier = Modifier.size(30.dp))
-                    Spacer(Modifier.height(14.dp))
-                    Text("Loading series…", style = MaterialTheme.typography.bodySmall, color = Muted)
-                }
-            }
-
-            is DetailLoad.Failed -> InlineNotice(
-                title = "Couldn't open this series",
-                message = state.message,
-                actionLabel = if (source != null) "Try again" else null,
-                onAction = if (source != null) ({ reloadTick++ }) else null,
-            )
-
-            is DetailLoad.Ready -> {
-                val detail = state.detail
-                val info = detail.summary
-                val entry = entries.firstOrNull { it.sourceId == info.sourceId && it.seriesId == info.id }
-                val tone = toneForKind(info.kind)
-                val isFilm = info.kind == SourceKind.FILM
-                val readWord = if (isFilm) "watched" else "read"
-
-                val nextChapter: ChapterSummary? = remember(entry, detail.chapters) {
-                    val nextId = entry?.resumeChapter?.id
-                    detail.chapters.firstOrNull { it.id == nextId } ?: detail.chapters.firstOrNull()
-                }
-                val hasProgress = entry?.lastChapter != null || entry?.chapters?.any { it.hasStarted } == true
-
-                LazyColumn(
+        // Loading, an error and the loaded page crossfade (Material fade through) so the
+        // switch from spinner to content does not flash.
+        AnimatedContent(
+            targetState = loadState,
+            contentKey = { it::class },
+            transitionSpec = { Motion.fadeThrough() },
+            modifier = Modifier.fillMaxSize(),
+            label = "seriesDetail",
+        ) { state ->
+            when (val shown = state) {
+                DetailLoad.Loading -> Box(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    // ----- Hero -----
-                    item(key = "hero") {
-                        Column(modifier = Modifier.padding(horizontal = H_PAD.dp)) {
-                            Row(verticalAlignment = Alignment.Top) {
-                                RemoteCover(
-                                    title = info.title,
-                                    coverUrl = detail.summary.coverUrl ?: entry?.coverUrl,
-                                    kind = info.kind,
-                                    modifier = Modifier
-                                        .width(124.dp)
-                                        .aspectRatio(0.68f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(1.dp, LineSoft, RoundedCornerShape(10.dp)),
-                                    cornerRadius = 10.dp,
-                                )
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(start = 16.dp),
-                                ) {
-                                    Overline(
-                                        text = when (info.kind) {
-                                            SourceKind.COMIC -> "Comic & manhwa"
-                                            SourceKind.NOVEL -> "Book"
-                                            SourceKind.FILM -> "Film & show"
-                                        },
-                                        color = tone,
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.height(14.dp))
+                        Text("Loading series…", style = MaterialTheme.typography.bodySmall, color = Muted)
+                    }
+                }
+
+                is DetailLoad.Failed -> InlineNotice(
+                    title = "Couldn't open this series",
+                    message = shown.message,
+                    actionLabel = if (source != null) "Try again" else null,
+                    onAction = if (source != null) ({ reloadTick++ }) else null,
+                )
+
+                is DetailLoad.Ready -> {
+                    val detail = shown.detail
+                    val info = detail.summary
+                    val entry = entries.firstOrNull { it.sourceId == info.sourceId && it.seriesId == info.id }
+                    val tone = toneForKind(info.kind)
+                    val isFilm = info.kind == SourceKind.FILM
+                    val readWord = if (isFilm) "watched" else "read"
+
+                    val nextChapter: ChapterSummary? = remember(entry, detail.chapters) {
+                        val nextId = entry?.resumeChapter?.id
+                        detail.chapters.firstOrNull { it.id == nextId } ?: detail.chapters.firstOrNull()
+                    }
+                    val hasProgress = entry?.lastChapter != null || entry?.chapters?.any { it.hasStarted } == true
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 32.dp),
+                    ) {
+                        // ----- Hero -----
+                        item(key = "hero") {
+                            Column(modifier = Modifier.padding(horizontal = H_PAD.dp)) {
+                                Row(verticalAlignment = Alignment.Top) {
+                                    RemoteCover(
+                                        title = info.title,
+                                        coverUrl = detail.summary.coverUrl ?: entry?.coverUrl,
+                                        kind = info.kind,
+                                        modifier = Modifier
+                                            .width(124.dp)
+                                            .aspectRatio(0.68f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .border(1.dp, LineSoft, RoundedCornerShape(10.dp)),
+                                        cornerRadius = 10.dp,
                                     )
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = info.title,
-                                        style = MaterialTheme.typography.headlineMedium.copy(
-                                            fontWeight = FontWeight.SemiBold,
-                                            lineHeight = 30.sp,
-                                        ),
-                                        color = Paper,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    val byline = detail.author.ifBlank { detail.artist }.ifBlank { info.author }
-                                    if (byline.isNotBlank()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(start = 16.dp),
+                                    ) {
+                                        Overline(
+                                            text = when (info.kind) {
+                                                SourceKind.COMIC -> "Comic & manhwa"
+                                                SourceKind.NOVEL -> "Book"
+                                                SourceKind.FILM -> "Film & show"
+                                            },
+                                            color = tone,
+                                        )
                                         Spacer(Modifier.height(6.dp))
                                         Text(
-                                            text = byline,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = Paper.copy(alpha = 0.82f),
-                                            maxLines = 2,
+                                            text = info.title,
+                                            style = MaterialTheme.typography.headlineMedium.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                lineHeight = 30.sp,
+                                            ),
+                                            color = Paper,
+                                            maxLines = 4,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                    }
-                                    val meta = buildList {
-                                        if (detail.status.isNotBlank()) add(detail.status)
-                                        if (detail.year.isNotBlank()) add(detail.year)
-                                        if (detail.chapters.isNotEmpty()) {
-                                            val noun = when {
-                                                !isFilm -> "chapters"
-                                                detail.chapters.size == 1 -> "video"
-                                                else -> "videos"
+                                        val byline = detail.author.ifBlank { detail.artist }.ifBlank { info.author }
+                                        if (byline.isNotBlank()) {
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                text = byline,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = Paper.copy(alpha = 0.82f),
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        val meta = buildList {
+                                            if (detail.status.isNotBlank()) add(detail.status)
+                                            if (detail.year.isNotBlank()) add(detail.year)
+                                            if (detail.chapters.isNotEmpty()) {
+                                                val noun = when {
+                                                    !isFilm -> "chapters"
+                                                    detail.chapters.size == 1 -> "video"
+                                                    else -> "videos"
+                                                }
+                                                add("${detail.chapters.size} $noun")
                                             }
-                                            add("${detail.chapters.size} $noun")
+                                        }
+                                        if (meta.isNotEmpty()) {
+                                            Spacer(Modifier.height(8.dp))
+                                            Text(
+                                                text = meta.joinToString(" · "),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Muted,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (entry != null && entry.readCount > 0) {
+                                            Spacer(Modifier.height(10.dp))
+                                            ThinProgress(progress = entry.progress, color = tone, modifier = Modifier.fillMaxWidth())
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                text = "${entry.readCount} of ${entry.totalCount} $readWord",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Muted,
+                                            )
                                         }
                                     }
-                                    if (meta.isNotEmpty()) {
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            text = meta.joinToString(" · "),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Muted,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                }
+
+                                if (detail.genres.isNotEmpty()) {
+                                    Spacer(Modifier.height(14.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        detail.genres.take(12).forEach { genre ->
+                                            Surface(
+                                                shape = MaterialTheme.shapes.small,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = genre,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
                                     }
-                                    if (entry != null && entry.readCount > 0) {
-                                        Spacer(Modifier.height(10.dp))
-                                        ThinProgress(progress = entry.progress, color = tone, modifier = Modifier.fillMaxWidth())
-                                        Spacer(Modifier.height(5.dp))
-                                        Text(
-                                            text = "${entry.readCount} of ${entry.totalCount} $readWord",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Muted,
+                                }
+
+                                // ----- Actions -----
+                                Spacer(Modifier.height(18.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (nextChapter != null) {
+                                        Button(
+                                            onClick = {
+                                                library.cacheDetail(detail)
+                                                onOpenChapter(info.sourceId, info.id, nextChapter.id)
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isFilm) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.ArrowForward,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (hasProgress) (if (isFilm) "Continue watching" else "Continue reading") else (if (isFilm) "Start watching" else "Start reading"),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    FollowButton(
+                                        following = entry?.followed == true,
+                                        onToggle = { library.toggleFollow(detail) },
+                                    )
+                                    if (entry != null) {
+                                        Spacer(Modifier.width(8.dp))
+                                        EntryMenu(
+                                            entry = entry,
+                                            detail = detail,
+                                            downloads = downloads,
+                                            library = library,
+                                            onOpenChapter = onOpenChapter,
                                         )
                                     }
                                 }
-                            }
 
-                            if (detail.genres.isNotEmpty()) {
-                                Spacer(Modifier.height(14.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    detail.genres.take(12).forEach { genre ->
-                                        Surface(
-                                            shape = MaterialTheme.shapes.small,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                // ----- Description -----
+                                val description = detail.description.ifBlank { info.description }
+                                if (description.isNotBlank()) {
+                                    var expanded by remember(info.sourceId, info.id) { mutableStateOf(false) }
+                                    Spacer(Modifier.height(18.dp))
+                                    Text(
+                                        text = description,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                        color = Paper.copy(alpha = 0.86f),
+                                        maxLines = if (expanded) Int.MAX_VALUE else 5,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (description.length > 220) {
+                                        TextButton(
+                                            onClick = { expanded = !expanded },
+                                            contentPadding = PaddingValues(horizontal = 4.dp),
                                         ) {
                                             Text(
-                                                text = genre,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                maxLines = 1,
+                                                text = if (expanded) "Show less" else "Read more",
+                                                style = MaterialTheme.typography.labelLarge,
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
 
-                            // ----- Actions -----
-                            Spacer(Modifier.height(18.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (nextChapter != null) {
-                                    Button(
-                                        onClick = {
-                                            library.cacheDetail(detail)
-                                            onOpenChapter(info.sourceId, info.id, nextChapter.id)
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isFilm) Icons.Rounded.PlayArrow else Icons.AutoMirrored.Rounded.ArrowForward,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = if (hasProgress) (if (isFilm) "Continue watching" else "Continue reading") else (if (isFilm) "Start watching" else "Start reading"),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
-                                    Spacer(Modifier.width(8.dp))
-                                }
-                                FollowButton(
-                                    following = entry?.followed == true,
-                                    onToggle = { library.toggleFollow(detail) },
-                                )
-                                if (entry != null) {
-                                    Spacer(Modifier.width(8.dp))
-                                    EntryMenu(
-                                        entry = entry,
-                                        detail = detail,
-                                        downloads = downloads,
-                                        library = library,
-                                        onOpenChapter = onOpenChapter,
-                                    )
-                                }
-                            }
-
-                            // ----- Description -----
-                            val description = detail.description.ifBlank { info.description }
-                            if (description.isNotBlank()) {
-                                var expanded by remember(info.sourceId, info.id) { mutableStateOf(false) }
-                                Spacer(Modifier.height(18.dp))
+                        // ----- Chapter list -----
+                        item(key = "chapters_header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 Text(
-                                    text = description,
-                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                                    color = Paper.copy(alpha = 0.86f),
-                                    maxLines = if (expanded) Int.MAX_VALUE else 5,
-                                    overflow = TextOverflow.Ellipsis,
+                                    text = if (isFilm) "Videos" else "Chapters",
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = Paper,
+                                    modifier = Modifier.weight(1f),
                                 )
-                                if (description.length > 220) {
-                                    TextButton(
-                                        onClick = { expanded = !expanded },
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
-                                    ) {
-                                        Text(
-                                            text = if (expanded) "Show less" else "Read more",
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
-                                    }
-                                }
+                                Text(
+                                    text = "${detail.chapters.size}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Muted,
+                                )
                             }
                         }
-                    }
 
-                    // ----- Chapter list -----
-                    item(key = "chapters_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = if (isFilm) "Videos" else "Chapters",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = Paper,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${detail.chapters.size}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Muted,
-                            )
-                        }
-                    }
-
-                    if (detail.chapters.isEmpty()) {
-                        item(key = "chapters_empty") {
-                            InlineNotice(
-                                title = "Nothing to open yet",
-                                message = if (isFilm) "This title doesn't list any playable videos right now." else "This series doesn't list any readable chapters right now. Check back later.",
-                            )
-                        }
-                    } else {
-                        itemsIndexed(detail.chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
-                            val chapterState = entry?.chapter(chapter.id)
-                            val task = tasks[taskKey(info.sourceId, info.id, chapter.id)]
-                            ChapterRow(
-                                index = index,
-                                chapter = chapter,
-                                kind = info.kind,
-                                state = chapterState,
-                                task = task,
-                                isNext = hasProgress && chapter.id == nextChapter?.id,
-                                onOpen = {
-                                    library.cacheDetail(detail)
-                                    onOpenChapter(info.sourceId, info.id, chapter.id)
-                                },
-                                onToggleRead = {
-                                    if (entry == null) library.cacheDetail(detail)
-                                    library.setChapterRead(info.sourceId, info.id, chapter.id, !(chapterState?.read ?: false))
-                                },
-                                onDownload = {
-                                    if (entry == null) library.cacheDetail(detail)
-                                    downloads.enqueue(
-                                        sourceId = info.sourceId,
-                                        seriesId = info.id,
-                                        seriesTitle = info.title,
-                                        chapter = ChapterState.fromSummary(chapter),
-                                    )
-                                },
-                                onRetryDownload = {
-                                    val failed = task ?: return@ChapterRow
-                                    downloads.retry(failed)
-                                },
-                                onDeleteDownload = {
-                                    downloads.deleteChapter(info.sourceId, info.id, chapter.id)
-                                },
-                            )
+                        if (detail.chapters.isEmpty()) {
+                            item(key = "chapters_empty") {
+                                InlineNotice(
+                                    title = "Nothing to open yet",
+                                    message = if (isFilm) "This title doesn't list any playable videos right now." else "This series doesn't list any readable chapters right now. Check back later.",
+                                )
+                            }
+                        } else {
+                            itemsIndexed(detail.chapters, key = { _, chapter -> chapter.id }) { index, chapter ->
+                                val chapterState = entry?.chapter(chapter.id)
+                                val task = tasks[taskKey(info.sourceId, info.id, chapter.id)]
+                                ChapterRow(
+                                    index = index,
+                                    chapter = chapter,
+                                    kind = info.kind,
+                                    state = chapterState,
+                                    task = task,
+                                    isNext = hasProgress && chapter.id == nextChapter?.id,
+                                    onOpen = {
+                                        library.cacheDetail(detail)
+                                        onOpenChapter(info.sourceId, info.id, chapter.id)
+                                    },
+                                    onToggleRead = {
+                                        if (entry == null) library.cacheDetail(detail)
+                                        library.setChapterRead(info.sourceId, info.id, chapter.id, !(chapterState?.read ?: false))
+                                    },
+                                    onDownload = {
+                                        if (entry == null) library.cacheDetail(detail)
+                                        downloads.enqueue(
+                                            sourceId = info.sourceId,
+                                            seriesId = info.id,
+                                            seriesTitle = info.title,
+                                            chapter = ChapterState.fromSummary(chapter),
+                                        )
+                                    },
+                                    onRetryDownload = {
+                                        val failed = task ?: return@ChapterRow
+                                        downloads.retry(failed)
+                                    },
+                                    onDeleteDownload = {
+                                        downloads.deleteChapter(info.sourceId, info.id, chapter.id)
+                                    },
+                                )
+                            }
                         }
                     }
                 }

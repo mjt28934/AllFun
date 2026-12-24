@@ -1,5 +1,6 @@
 package com.lorebox.app.ui.library
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -91,6 +92,7 @@ import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Surface1
@@ -227,42 +229,52 @@ fun LibraryScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        when (tab) {
-            LibraryTab.FOLLOWING -> FollowingTab(
-                followed = followed,
-                kindKey = followingKindKey,
-                onKindKeyChange = { followingKindKey = it },
-                onOpenSeries = onOpenSeries,
-                onExplore = onExplore,
-                modifier = Modifier.weight(1f),
-            )
+        // Tabs crossfade (Material fade through) so switching shelves feels like one surface changing.
+        AnimatedContent(
+            targetState = tab,
+            transitionSpec = { Motion.fadeThrough() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            label = "libraryTab",
+        ) { shownTab ->
+            when (shownTab) {
+                LibraryTab.FOLLOWING -> FollowingTab(
+                    followed = followed,
+                    kindKey = followingKindKey,
+                    onKindKeyChange = { followingKindKey = it },
+                    onOpenSeries = onOpenSeries,
+                    onExplore = onExplore,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-            LibraryTab.DEVICE -> DeviceTab(
-                items = items,
-                downloaded = downloaded,
-                tasks = tasks,
-                query = query,
-                onQueryChange = { query = it },
-                filterKey = filterKey,
-                onFilterKeyChange = { filterKey = it },
-                sortKey = sortKey,
-                onSortKeyChange = { sortKey = it },
-                onAdd = onAdd,
-                onOpenLocal = onOpenLocal,
-                onMoreLocal = onMoreLocal,
-                onOpenSeries = onOpenSeries,
-                onRetryTask = onRetryTask,
-                onDismissTask = onDismissTask,
-                modifier = Modifier.weight(1f),
-            )
+                LibraryTab.DEVICE -> DeviceTab(
+                    items = items,
+                    downloaded = downloaded,
+                    tasks = tasks,
+                    query = query,
+                    onQueryChange = { query = it },
+                    filterKey = filterKey,
+                    onFilterKeyChange = { filterKey = it },
+                    sortKey = sortKey,
+                    onSortKeyChange = { sortKey = it },
+                    onAdd = onAdd,
+                    onOpenLocal = onOpenLocal,
+                    onMoreLocal = onMoreLocal,
+                    onOpenSeries = onOpenSeries,
+                    onRetryTask = onRetryTask,
+                    onDismissTask = onDismissTask,
+                    modifier = Modifier.fillMaxSize(),
+                )
 
-            LibraryTab.HISTORY -> HistoryTab(
-                rows = history,
-                onContinueSeries = onContinueSeries,
-                onOpenLocal = onOpenLocal,
-                onExplore = onExplore,
-                modifier = Modifier.weight(1f),
-            )
+                LibraryTab.HISTORY -> HistoryTab(
+                    rows = history,
+                    onContinueSeries = onContinueSeries,
+                    onOpenLocal = onOpenLocal,
+                    onExplore = onExplore,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

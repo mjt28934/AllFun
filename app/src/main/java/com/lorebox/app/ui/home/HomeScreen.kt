@@ -1,5 +1,6 @@
 package com.lorebox.app.ui.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -92,6 +92,7 @@ import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
 import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.LineSoft
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
 import com.lorebox.app.ui.theme.Surface1
@@ -165,7 +166,6 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     var tab by rememberSaveable { mutableStateOf(HomeTab.FOR_YOU) }
-    val tabKind = tab.kind
     val listState = rememberLazyListState()
 
     // Switching tabs starts at the top of the new tab, but coming back from a source or a series
@@ -178,18 +178,114 @@ fun HomeScreen(
         }
     }
 
-    // Which catalog shelves this tab shows: the For you mix across all kinds, or one kind's shelves.
-    val specs = remember(sources, tab) {
+    // Start loading every shelf on the selected tab; CatalogFeed skips the ones already loaded or in flight.
+    val loadSpecs = remember(sources, tab) {
         val kind = tab.kind
         if (kind == null) HomeShelves.forYou(sources) else HomeShelves.forKind(sources, kind)
     }
-    // How many sources belong to the selected kind tab (0 on "For you").
+    LaunchedEffect(tab, loadSpecs) {
+        loadSpecs.forEach { onLoadShelf(it, false) }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+        contentPadding = PaddingValues(bottom = 28.dp),
+    ) {
+        item(key = "header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = H_PAD.dp)
+                    .padding(top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrandRow(modifier = Modifier.weight(1f))
+                ThemeToggle(mode = themeMode, onToggle = onToggleTheme)
+            }
+        }
+
+        item(key = "search") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = H_PAD.dp)
+                    .padding(top = 18.dp),
+            ) {
+                SearchEntry(onClick = onOpenSearch)
+            }
+        }
+
+        stickyHeader(key = "tabs") {
+            HomeTabs(selected = tab, onSelect = { tab = it })
+        }
+
+        // The feed for the selected tab crossfades (Material fade through) while the header,
+        // search and tab chips above stay put.
+        item(key = "tab_content") {
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = { Motion.fadeThroughSnapSize() },
+                label = "homeTabContent",
+            ) { shownTab ->
+                HomeTabBody(
+                    tab = shownTab,
+                    items = items,
+                    entries = entries,
+                    sources = sources,
+                    shelves = shelves,
+                    addonCount = addonCount,
+                    onLoadShelf = onLoadShelf,
+                    onAddLocal = onAddLocal,
+                    onOpenLocal = onOpenLocal,
+                    onMoreLocal = onMoreLocal,
+                    onOpenSeries = onOpenSeries,
+                    onContinueSeries = onContinueSeries,
+                    onSeeAll = onSeeAll,
+                    onOpenAllSources = onOpenAllSources,
+                    onOpenSource = onOpenSource,
+                    onOpenAddons = onOpenAddons,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Everything below the sticky tab chips on Home for one tab: the greeting and shelves on
+ * "For you", or one content kind's shelf and catalogs. Kept separate so switching tabs can
+ * crossfade the old feed out and the new one in.
+ */
+@Composable
+private fun HomeTabBody(
+    tab: HomeTab,
+    items: List<LibraryItem>,
+    entries: List<SeriesEntry>,
+    sources: List<Source>,
+    shelves: Map<String, ShelfState>,
+    addonCount: Int,
+    onLoadShelf: (ShelfSpec, Boolean) -> Unit,
+    onAddLocal: () -> Unit,
+    onOpenLocal: (LibraryItem) -> Unit,
+    onMoreLocal: (LibraryItem) -> Unit,
+    onOpenSeries: (sourceId: String, seriesId: String) -> Unit,
+    onContinueSeries: (SeriesEntry) -> Unit,
+    onSeeAll: (LibraryRequest) -> Unit,
+    onOpenAllSources: (SourceKind?) -> Unit,
+    onOpenSource: (sourceId: String, sectionId: String?) -> Unit,
+    onOpenAddons: () -> Unit,
+) {
+    val tabKind = tab.kind
+
+    // Which catalog shelves this tab shows: the For you mix across all kinds, or one kind's shelves.
+    val specs = remember(sources, tab) {
+        if (tabKind == null) HomeShelves.forYou(sources) else HomeShelves.forKind(sources, tabKind)
+    }
+    // How many sources belong to this kind tab (0 on "For you").
     val kindSourceCount = remember(sources, tabKind) {
         if (tabKind == null) 0 else sources.count { it.info.kind == tabKind }
-    }
-    // Start loading every shelf on the tab; CatalogFeed skips the ones already loaded or in flight.
-    LaunchedEffect(tab, specs) {
-        specs.forEach { onLoadShelf(it, false) }
     }
 
     // Series worth continuing: started, still has something to read/watch, most recent first.
@@ -234,93 +330,57 @@ fun HomeScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
-        contentPadding = PaddingValues(bottom = 28.dp),
-    ) {
-        item(key = "header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = H_PAD.dp)
-                    .padding(top = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BrandRow(modifier = Modifier.weight(1f))
-                ThemeToggle(mode = themeMode, onToggle = onToggleTheme)
-            }
-        }
+    val retry: (ShelfSpec) -> Unit = { spec -> onLoadShelf(spec, true) }
+    val openShelfSource: (String, String?) -> Unit = { sourceId, sectionId -> onOpenSource(sourceId, sectionId) }
 
-        item(key = "search") {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (tabKind == null) {
+            // ---------- For you: your shelf, then one shelf per add-on across every kind ----------
+            val summary = remember(items, entries, continueRows) {
+                buildList {
+                    if (following.isNotEmpty()) add("${following.size} following")
+                    if (items.isNotEmpty()) add("${items.size} on device")
+                    if (continueRows.isNotEmpty()) add("${continueRows.size} in progress")
+                }.joinToString(" · ")
+            }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = H_PAD.dp)
-                    .padding(top = 18.dp),
+                    .padding(top = 22.dp),
             ) {
-                SearchEntry(onClick = onOpenSearch)
-            }
-        }
-
-        stickyHeader(key = "tabs") {
-            HomeTabs(selected = tab, onSelect = { tab = it })
-        }
-
-        val retry: (ShelfSpec) -> Unit = { spec -> onLoadShelf(spec, true) }
-        val openShelfSource: (String, String?) -> Unit = { sourceId, sectionId -> onOpenSource(sourceId, sectionId) }
-
-        if (tabKind == null) {
-            // ---------- For you: your shelf, then one shelf per add-on across every kind ----------
-            item(key = "greeting") {
-                val summary = remember(items, entries, continueRows) {
-                    buildList {
-                        if (following.isNotEmpty()) add("${following.size} following")
-                        if (items.isNotEmpty()) add("${items.size} on device")
-                        if (continueRows.isNotEmpty()) add("${continueRows.size} in progress")
-                    }.joinToString(" · ")
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = H_PAD.dp)
-                        .padding(top = 22.dp),
-                ) {
-                    Overline(greeting)
-                    Spacer(Modifier.height(8.dp))
+                Overline(greeting)
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = when {
+                        continueRows.isNotEmpty() -> "Welcome back."
+                        hasAnything -> "Your shelf is ready."
+                        else -> "Find your next story."
+                    },
+                    style = MaterialTheme.typography.displayLarge,
+                    color = Paper,
+                )
+                if (summary.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
                     Text(
-                        text = when {
-                            continueRows.isNotEmpty() -> "Welcome back."
-                            hasAnything -> "Your shelf is ready."
-                            else -> "Find your next story."
-                        },
-                        style = MaterialTheme.typography.displayLarge,
-                        color = Paper,
+                        text = summary,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Muted,
                     )
-                    if (summary.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Muted,
-                        )
-                    }
-                    if (specs.isNotEmpty()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Fresh titles from ${if (specs.map { HomeShelves.groupKey(it.source.info) }.distinct().size == 1) "your source" else "your sources"}, ready to open.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Muted,
-                        )
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    HorizontalDivider(color = Line)
                 }
+                if (specs.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Fresh titles from ${if (specs.map { HomeShelves.groupKey(it.source.info) }.distinct().size == 1) "your source" else "your sources"}, ready to open.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Muted,
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                HorizontalDivider(color = Line)
             }
 
-            continueItems(
+            ContinueItems(
                 rows = continueRows,
                 onContinueSeries = onContinueSeries,
                 onOpenLocal = onOpenLocal,
@@ -328,8 +388,7 @@ fun HomeScreen(
             )
 
             if (specs.isNotEmpty()) {
-                catalogShelves(
-                    keyPrefix = "foryou",
+                CatalogShelves(
                     specs = specs,
                     states = shelves,
                     onRetry = retry,
@@ -337,28 +396,25 @@ fun HomeScreen(
                     onOpenSource = openShelfSource,
                 )
             } else {
-                item(key = "no_catalogs_hint") {
-                    Text(
-                        text = "No catalogs yet. Install a Komikku extension, a Stremio add-on or a Lorebox plugin from Add-ons and its titles will show up right here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Muted,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 26.dp),
-                    )
-                }
+                Text(
+                    text = "No catalogs yet. Install a Komikku extension, a Stremio add-on or a Lorebox plugin from Add-ons and its titles will show up right here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = H_PAD.dp)
+                        .padding(top = 26.dp),
+                )
             }
 
-            updatesItems(
+            UpdatesItems(
                 updates = updates,
                 onOpenSeries = { onOpenSeries(it.sourceId, it.seriesId) },
                 onSeeAll = { onSeeAll(LibraryRequest(LibraryTab.FOLLOWING, null)) },
             )
 
             if (localItems.isNotEmpty()) {
-                deviceItems(
-                    keyPrefix = "device_all",
+                DeviceItems(
                     items = localItems,
                     onAddLocal = onAddLocal,
                     onOpenLocal = onOpenLocal,
@@ -366,43 +422,39 @@ fun HomeScreen(
                     seeAll = { onSeeAll(LibraryRequest(LibraryTab.DEVICE, null)) },
                 )
             } else {
-                item(key = "add_files") {
-                    AddFilesCard(
-                        onClick = onAddLocal,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 28.dp),
-                    )
-                }
+                AddFilesCard(
+                    onClick = onAddLocal,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = H_PAD.dp)
+                        .padding(top = 28.dp),
+                )
             }
 
-            item(key = "sources_card") {
-                if (sources.isNotEmpty()) {
-                    AllSourcesCard(
-                        count = sources.size,
-                        onClick = { onOpenAllSources(null) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 28.dp),
-                    )
-                } else {
-                    AddonsCard(
-                        addonCount = addonCount,
-                        onClick = onOpenAddons,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 28.dp),
-                    )
-                }
+            if (sources.isNotEmpty()) {
+                AllSourcesCard(
+                    count = sources.size,
+                    onClick = { onOpenAllSources(null) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = H_PAD.dp)
+                        .padding(top = 28.dp),
+                )
+            } else {
+                AddonsCard(
+                    addonCount = addonCount,
+                    onClick = onOpenAddons,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = H_PAD.dp)
+                        .padding(top = 28.dp),
+                )
             }
 
-            privacyFooter()
+            PrivacyFooter()
         } else {
             // ---------- One content kind: your shelf of that kind, then its catalog shelves ----------
-            continueItems(
+            ContinueItems(
                 rows = continueRows,
                 onContinueSeries = onContinueSeries,
                 onOpenLocal = onOpenLocal,
@@ -410,8 +462,7 @@ fun HomeScreen(
             )
 
             if (specs.isNotEmpty()) {
-                catalogShelves(
-                    keyPrefix = "kind_${tabKind.key}",
+                CatalogShelves(
                     specs = specs,
                     states = shelves,
                     onRetry = retry,
@@ -419,22 +470,19 @@ fun HomeScreen(
                     onOpenSource = openShelfSource,
                 )
             } else {
-                item(key = "browse_empty") {
-                    Text(
-                        text = "No ${tabKind.plural.lowercase()} titles yet. Install a Komikku extension, a Stremio add-on or a Lorebox plugin from Add-ons and they'll show up here.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Muted,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 22.dp),
-                    )
-                }
+                Text(
+                    text = "No ${tabKind.plural.lowercase()} titles yet. Install a Komikku extension, a Stremio add-on or a Lorebox plugin from Add-ons and they'll show up here.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = H_PAD.dp)
+                        .padding(top = 22.dp),
+                )
             }
 
             if (localItems.isNotEmpty()) {
-                deviceItems(
-                    keyPrefix = "kind_device",
+                DeviceItems(
                     items = localItems,
                     onAddLocal = onAddLocal,
                     onOpenLocal = onOpenLocal,
@@ -443,39 +491,37 @@ fun HomeScreen(
                 )
             }
 
-            updatesItems(
+            UpdatesItems(
                 updates = updates,
                 onOpenSeries = { onOpenSeries(it.sourceId, it.seriesId) },
                 onSeeAll = { onSeeAll(LibraryRequest(LibraryTab.FOLLOWING, tabKind.mediaKind)) },
             )
 
             if (kindSourceCount > 0) {
-                item(key = "sources_card") {
-                    AllSourcesCard(
-                        count = kindSourceCount,
-                        onClick = { onOpenAllSources(tabKind) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = H_PAD.dp)
-                            .padding(top = 28.dp),
-                    )
-                }
-            }
-
-            item(key = "addons_card") {
-                AddonsCard(
-                    addonCount = addonCount,
-                    onClick = onOpenAddons,
+                AllSourcesCard(
+                    count = kindSourceCount,
+                    onClick = { onOpenAllSources(tabKind) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = H_PAD.dp)
-                        .padding(top = 14.dp),
+                        .padding(top = 28.dp),
                 )
             }
-            privacyFooter()
+
+            AddonsCard(
+                addonCount = addonCount,
+                onClick = onOpenAddons,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = H_PAD.dp)
+                    .padding(top = 14.dp),
+            )
+
+            PrivacyFooter()
         }
     }
 }
+
 
 /** The content-kind chips that sit pinned under the search bar. */
 @Composable
@@ -499,17 +545,16 @@ private fun HomeTabs(selected: HomeTab, onSelect: (HomeTab) -> Unit) {
     }
 }
 
-// ---------- LazyColumn sections shared by the tabs ----------
+// ---------- Feed sections shared by the tabs ----------
 
-private fun LazyListScope.privacyFooter() {
-    item(key = "privacy_footer") {
-        PrivacyNote(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = H_PAD.dp)
-                .padding(top = 24.dp),
-        )
-    }
+@Composable
+private fun PrivacyFooter() {
+    PrivacyNote(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = H_PAD.dp)
+            .padding(top = 24.dp),
+    )
 }
 
 /**
@@ -517,8 +562,8 @@ private fun LazyListScope.privacyFooter() {
  * horizontal row of its covers. Loading shows placeholder covers; a source that fails keeps
  * its row (with a Try again button) so the rest of the feed is unaffected.
  */
-private fun LazyListScope.catalogShelves(
-    keyPrefix: String,
+@Composable
+private fun CatalogShelves(
     specs: List<ShelfSpec>,
     states: Map<String, ShelfState>,
     onRetry: (ShelfSpec) -> Unit,
@@ -530,38 +575,34 @@ private fun LazyListScope.catalogShelves(
         // A section the source answered with nothing in it is left out instead of showing an empty row.
         if (state != null && state.loaded && state.error == null && state.items.isEmpty()) return@forEach
 
-        item(key = "${keyPrefix}_${spec.key}_header") {
-            SectionHeader(
-                title = spec.title,
-                eyebrow = spec.sourceName,
-                trailing = "See all",
-                onTrailingClick = { onOpenSource(spec.sourceId, spec.sectionId) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 12.dp),
+        SectionHeader(
+            title = spec.title,
+            eyebrow = spec.sourceName,
+            trailing = "See all",
+            onTrailingClick = { onOpenSource(spec.sourceId, spec.sectionId) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 12.dp),
+        )
+        when {
+            state == null || (state.loading && state.items.isEmpty()) -> ShelfPlaceholderRow()
+
+            state.error != null && !state.loaded -> ShelfErrorRow(
+                spec = spec,
+                message = state.error,
+                onRetry = { onRetry(spec) },
             )
-        }
-        item(key = "${keyPrefix}_${spec.key}_row") {
-            when {
-                state == null || (state.loading && state.items.isEmpty()) -> ShelfPlaceholderRow()
 
-                state.error != null && !state.loaded -> ShelfErrorRow(
-                    spec = spec,
-                    message = state.error,
-                    onRetry = { onRetry(spec) },
-                )
-
-                else -> LazyRow(
-                    contentPadding = PaddingValues(horizontal = H_PAD.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    items(state.items, key = { "${spec.key}_${it.id}" }) { summary ->
-                        SeriesCard(
-                            summary = summary,
-                            onClick = { onOpenSeries(spec.sourceId, summary.id) },
-                            modifier = Modifier.width(SHELF_CARD_WIDTH),
-                        )
-                    }
+            else -> LazyRow(
+                contentPadding = PaddingValues(horizontal = H_PAD.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(state.items, key = { "${spec.key}_${it.id}" }) { summary ->
+                    SeriesCard(
+                        summary = summary,
+                        onClick = { onOpenSeries(spec.sourceId, summary.id) },
+                        modifier = Modifier.width(SHELF_CARD_WIDTH),
+                    )
                 }
             }
         }
@@ -689,7 +730,8 @@ private fun AllSourcesCard(count: Int, onClick: () -> Unit, modifier: Modifier =
     }
 }
 
-private fun LazyListScope.continueItems(
+@Composable
+private fun ContinueItems(
     rows: List<ContinueRow>,
     onContinueSeries: (SeriesEntry) -> Unit,
     onOpenLocal: (LibraryItem) -> Unit,
@@ -697,154 +739,141 @@ private fun LazyListScope.continueItems(
 ) {
     if (rows.isEmpty()) return
     val hero = rows.first()
-    item(key = "continue_hero") {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = H_PAD.dp)
-                .padding(top = 22.dp),
-        ) {
-            when (hero) {
-                is ContinueRow.Series -> ContinueSeriesHero(
-                    entry = hero.entry,
-                    onClick = { onContinueSeries(hero.entry) },
-                )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = H_PAD.dp)
+            .padding(top = 22.dp),
+    ) {
+        when (hero) {
+            is ContinueRow.Series -> ContinueSeriesHero(
+                entry = hero.entry,
+                onClick = { onContinueSeries(hero.entry) },
+            )
 
-                is ContinueRow.Local -> ContinueHero(
-                    item = hero.item,
-                    onClick = { onOpenLocal(hero.item) },
-                )
-            }
+            is ContinueRow.Local -> ContinueHero(
+                item = hero.item,
+                onClick = { onOpenLocal(hero.item) },
+            )
         }
     }
     val extraContinue = rows.drop(1)
     if (extraContinue.isNotEmpty()) {
-        item(key = "continue_header") {
-            SectionHeader(
-                title = "Jump back in",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 12.dp),
-            )
-        }
-        item(key = "continue_row") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = H_PAD.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(
-                    items = extraContinue,
-                    key = { row ->
-                        when (row) {
-                            is ContinueRow.Series -> "cont_s_${row.entry.key}"
-                            is ContinueRow.Local -> "cont_l_${row.item.id}"
-                        }
-                    },
-                ) { row ->
+        SectionHeader(
+            title = "Jump back in",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 26.dp, bottom = 12.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = H_PAD.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(
+                items = extraContinue,
+                key = { row ->
                     when (row) {
-                        is ContinueRow.Series -> SeriesMiniCard(
-                            entry = row.entry,
-                            onClick = { onContinueSeries(row.entry) },
-                        )
-
-                        is ContinueRow.Local -> ContinueMiniCard(
-                            item = row.item,
-                            onClick = { onOpenLocal(row.item) },
-                            onMore = { onMoreLocal(row.item) },
-                        )
+                        is ContinueRow.Series -> "cont_s_${row.entry.key}"
+                        is ContinueRow.Local -> "cont_l_${row.item.id}"
                     }
+                },
+            ) { row ->
+                when (row) {
+                    is ContinueRow.Series -> SeriesMiniCard(
+                        entry = row.entry,
+                        onClick = { onContinueSeries(row.entry) },
+                    )
+
+                    is ContinueRow.Local -> ContinueMiniCard(
+                        item = row.item,
+                        onClick = { onOpenLocal(row.item) },
+                        onMore = { onMoreLocal(row.item) },
+                    )
                 }
             }
         }
     }
 }
 
-private fun LazyListScope.updatesItems(
+@Composable
+private fun UpdatesItems(
     updates: List<SeriesEntry>,
     onOpenSeries: (SeriesEntry) -> Unit,
     onSeeAll: () -> Unit,
 ) {
     if (updates.isEmpty()) return
-    item(key = "updates_header") {
-        SectionHeader(
-            title = "Updates",
-            trailing = "Library",
-            onTrailingClick = onSeeAll,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 28.dp, bottom = 12.dp),
-        )
-    }
-    item(key = "updates_row") {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = H_PAD.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(updates, key = { "update_${it.key}" }) { entry ->
-                val tone = toneForKind(entry.kind)
-                val latestTitle = entry.chapters.maxByOrNull { it.publishedAt }?.title.orEmpty()
-                SeriesCard(
-                    title = entry.title,
-                    coverUrl = entry.coverUrl,
-                    kind = entry.kind,
-                    onClick = { onOpenSeries(entry) },
-                    modifier = Modifier.width(142.dp),
-                    subtitle = latestTitle.ifBlank { "${entry.totalCount} ${entry.chapterNoun}" },
-                    progress = entry.progress.takeIf { it > 0f },
-                    tag = "${entry.unreadCount} new",
-                    tagColor = tone,
-                    tagContent = AccentInk,
-                )
-            }
+    SectionHeader(
+        title = "Updates",
+        trailing = "Library",
+        onTrailingClick = onSeeAll,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = H_PAD.dp, end = H_PAD.dp, top = 28.dp, bottom = 12.dp),
+    )
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = H_PAD.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(updates, key = { "update_${it.key}" }) { entry ->
+            val tone = toneForKind(entry.kind)
+            val latestTitle = entry.chapters.maxByOrNull { it.publishedAt }?.title.orEmpty()
+            SeriesCard(
+                title = entry.title,
+                coverUrl = entry.coverUrl,
+                kind = entry.kind,
+                onClick = { onOpenSeries(entry) },
+                modifier = Modifier.width(142.dp),
+                subtitle = latestTitle.ifBlank { "${entry.totalCount} ${entry.chapterNoun}" },
+                progress = entry.progress.takeIf { it > 0f },
+                tag = "${entry.unreadCount} new",
+                tagColor = tone,
+                tagContent = AccentInk,
+            )
         }
     }
 }
 
-private fun LazyListScope.deviceItems(
-    keyPrefix: String,
+@Composable
+private fun DeviceItems(
     items: List<LibraryItem>,
     onAddLocal: () -> Unit,
     onOpenLocal: (LibraryItem) -> Unit,
     onMoreLocal: (LibraryItem) -> Unit,
     seeAll: () -> Unit,
 ) {
-    item(key = "${keyPrefix}_header") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = H_PAD.dp, end = H_PAD.dp, top = 28.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SectionHeader(
-                title = "On device",
-                trailing = "See all (${items.size})",
-                onTrailingClick = seeAll,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(10.dp))
-            IconCircleButton(
-                icon = Icons.Rounded.Add,
-                contentDescription = "Add files from this device",
-                onClick = onAddLocal,
-                tint = AccentInk,
-                background = Ember,
-                size = 36,
-            )
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = H_PAD.dp, end = H_PAD.dp, top = 28.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SectionHeader(
+            title = "On device",
+            trailing = "See all (${items.size})",
+            onTrailingClick = seeAll,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(10.dp))
+        IconCircleButton(
+            icon = Icons.Rounded.Add,
+            contentDescription = "Add files from this device",
+            onClick = onAddLocal,
+            tint = AccentInk,
+            background = Ember,
+            size = 36,
+        )
     }
-    item(key = "${keyPrefix}_row") {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = H_PAD.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            items(items, key = { "${keyPrefix}_${it.id}" }) { item ->
-                LibraryCard(
-                    item = item,
-                    onClick = { onOpenLocal(item) },
-                    onMore = { onMoreLocal(item) },
-                    modifier = Modifier.width(142.dp),
-                )
-            }
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = H_PAD.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        items(items, key = { it.id }) { item ->
+            LibraryCard(
+                item = item,
+                onClick = { onOpenLocal(item) },
+                onMore = { onMoreLocal(item) },
+                modifier = Modifier.width(142.dp),
+            )
         }
     }
 }

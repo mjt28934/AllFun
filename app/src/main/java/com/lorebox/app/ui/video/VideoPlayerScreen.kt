@@ -7,8 +7,11 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -96,6 +99,7 @@ import com.lorebox.app.ui.reader.PureBlack
 import com.lorebox.app.ui.reader.ReaderPlaceholder
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.MidnightArea
+import com.lorebox.app.ui.theme.Motion
 import com.lorebox.app.ui.theme.OnAccent
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
@@ -473,8 +477,8 @@ private fun VideoPlayerContent(
         // Top chrome
         AnimatedVisibility(
             visible = controlsVisible && error == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(Motion.Short4, easing = Motion.EmphasizedDecelerate)),
+            exit = fadeOut(tween(Motion.Short3, easing = Motion.StandardAccelerate)),
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Row(
@@ -520,8 +524,10 @@ private fun VideoPlayerContent(
         // Center transport controls
         AnimatedVisibility(
             visible = controlsVisible && error == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(Motion.Short4, easing = Motion.EmphasizedDecelerate)) +
+                scaleIn(tween(Motion.Medium2, easing = Motion.EmphasizedDecelerate), initialScale = 0.86f),
+            exit = fadeOut(tween(Motion.Short3, easing = Motion.StandardAccelerate)) +
+                scaleOut(tween(Motion.Short3, easing = Motion.StandardAccelerate), targetScale = 0.86f),
             modifier = Modifier.align(Alignment.Center),
         ) {
             val buffering = playbackState == Player.STATE_BUFFERING || playbackState == Player.STATE_IDLE
@@ -576,8 +582,8 @@ private fun VideoPlayerContent(
         // Bottom chrome
         AnimatedVisibility(
             visible = controlsVisible && error == null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(Motion.Short4, easing = Motion.EmphasizedDecelerate)),
+            exit = fadeOut(tween(Motion.Short3, easing = Motion.StandardAccelerate)),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
             Column(
