@@ -22,7 +22,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -49,10 +50,8 @@ import com.lorebox.app.data.MediaKind
 import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Ink
-import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
-import com.lorebox.app.ui.theme.Surface1
 import java.io.File
 
 @Composable
@@ -112,8 +111,8 @@ fun LibraryCard(
                 ) {
                     Icon(Icons.Rounded.Check, null, tint = AccentInk, modifier = Modifier.size(11.dp))
                     Text(
-                        "DONE",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.7.sp),
+                        "Done",
+                        style = MaterialTheme.typography.labelSmall,
                         color = AccentInk,
                     )
                 }
@@ -155,9 +154,10 @@ fun ContinueHero(
     modifier: Modifier = Modifier,
 ) {
     val tone = toneFor(item.kind)
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -185,10 +185,11 @@ fun ContinueHero(
                     Dot(tone)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (item.kind == MediaKind.VIDEO) "PICK UP WHERE YOU LEFT OFF" else "CONTINUE READING",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 1.15.sp),
+                        text = if (item.kind == MediaKind.VIDEO) "Pick up where you left off" else "Continue reading",
+                        style = MaterialTheme.typography.labelMedium,
                         color = tone,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Spacer(Modifier.height(7.dp))

@@ -6,7 +6,7 @@ Material You (dynamic colour from the wallpaper on Android 12+):
 
 | Home — light | Home — dark | Add-ons | Library |
 | --- | --- | --- | --- |
-| ![Home in light mode with dynamic Material You colours](artifacts/shots/my_home_light.png) | ![Home in dark mode with dynamic Material You colours](artifacts/shots/my_home_dark.png) | ![Add-ons tab with store search, catalog chips and extension cards](artifacts/shots/my_addons_light.png) | ![Library with Material 3 tabs and cover cards](artifacts/shots/my_library_light.png) |
+| ![Home in light mode with dynamic Material You colours](artifacts/shots/my_home_light.png) | ![Home in dark mode with dynamic Material You colours](artifacts/shots/my_home_dark.png) | ![Add-ons tab with store search, segmented filter and extension cards](artifacts/shots/my_addons_light.png) | ![Library with Material 3 tabs and cover cards](artifacts/shots/my_library_light.png) |
 
 Older screenshots from earlier builds, kept to show features (title shelves, readers, novel plugins); their theme predates the Material You refresh:
 
@@ -91,19 +91,19 @@ A ready-to-install debug build is attached to [AllFun 0.2 on GitHub Releases](ht
 The **Add-ons** tab (bottom dock) is the store. There is no separate store page to open: the two catalogs load right on the tab and each entry has its own **Install** button.
 
 - At the top is one search box that covers both catalogs at once — type an extension, source or plugin name (e.g. `MangaDex`, `Madara`, `Royal Road`, `wuxia`). While a search runs, every match is shown under its catalog heading, and a catalog with no matches steps aside when the other one has some.
-- The chips underneath narrow the list: **All**, **Komikku extensions** or **LNReader plugins**, then a language chip. Installed entries are always listed first. Extensions marked mixed or adult are hidden until you turn on **Show adult & mixed content**.
+- A segmented control underneath narrows the list to **All**, **Extensions** (Komikku) or **Plugins** (LNReader), and a **Language** dropdown picks one language. Installed entries are always listed first. Extensions marked mixed or adult are hidden until you turn on **Show adult & mixed content**.
 - With no search running, **All** shows the first ten cards of each catalog followed by a **Show all …** pill that opens that catalog's full list.
-- Below the lists are **Or add by address** (paste a Stremio addon's `manifest.json` link or a Lorebox plugin's base address), the **Installed** list for everything you've added, and **How add-ons work**.
+- Below the lists are **Add by address** (paste a Stremio addon's `manifest.json` link or a Lorebox plugin's base address), the **Installed** list for everything you've added, and **How add-ons work**.
 
 **Komikku extensions.** The extension catalog loads the live indexes of the [Keiyoushi](https://github.com/keiyoushi/extensions) and [Yuzono](https://github.com/komikku-app/extensions) repositories and merges them by package name.
 
-- Tap **Install** to download that extension's APK from its repository's GitHub release. The APK is kept in the app's private storage and loaded directly, never installed as a system package. Its titles appear on Home as a shelf (one per extension, even when it has many language sources), and all of its sources are listed in Search and under **All sources**, tagged **KOMIKKU**.
+- Tap **Install** to download that extension's APK from its repository's GitHub release. The APK is kept in the app's private storage and loaded directly, never installed as a system package. Its titles appear on Home as a shelf (one per extension, even when it has many language sources), and all of its sources are listed in Search and under **All sources**, tagged **Komikku**.
 - Installing **MangaDex** adds 62 language sources; browsing Popular or Latest, searching, opening a series and reading its chapters all run through the extension.
 - Remove it again from the **Remove** button on its card (in the list or under Installed); the APK is deleted and its sources disappear from Home and Search. Series you already follow from it stay in your library.
 
 **LNReader plugins.** The plugin catalog reads the index that the [LNReader plugin repository](https://github.com/LNReader/lnreader-plugins) publishes (the `plugins` branch) and lists the plugins in it — several hundred, in many languages.
 
-- Tap **Install** to download that plugin's single JavaScript file into the app's private storage. Lorebox starts it once to check that it runs, then it becomes a novel source: its *Popular* (or *Latest*) shelf appears on Home under **For you** and **Books & novels**, and the source is listed in Search and under **All sources**, tagged **LNREADER**. Browse, search inside the source, open a novel (cover, author, status, genres, summary, chapter list) and read chapters in the book reader.
+- Tap **Install** to download that plugin's single JavaScript file into the app's private storage. Lorebox starts it once to check that it runs, then it becomes a novel source: its *Popular* (or *Latest*) shelf appears on Home under **For you** and **Books & novels**, and the source is listed in Search and under **All sources**, tagged **LNReader**. Browse, search inside the source, open a novel (cover, author, status, genres, summary, chapter list) and read chapters in the book reader.
 - Plugins are started lazily on the device when a source is used and talk to their website through Lorebox's own network stack — one plugin never sees another plugin's data.
 - When a plugin can't do something (a chapter is encrypted with AES, the site only serves a protobuf/gRPC API, or asks for a browser check or captcha), the source shows a readable message saying so. **How add-ons work** at the bottom of the tab repeats this before you install.
 - Remove a plugin with **Remove** on its card; its script and saved data are deleted. Novels you already follow stay in your library.

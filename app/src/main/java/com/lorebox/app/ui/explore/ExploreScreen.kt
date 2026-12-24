@@ -35,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lorebox.app.data.SourceInfo
 import com.lorebox.app.data.SourceOrigin
 import com.lorebox.app.ui.components.iconForKind
@@ -177,11 +176,11 @@ fun SourceCard(info: SourceInfo, onClick: () -> Unit) {
 @Composable
 fun OriginTag(origin: SourceOrigin, modifier: Modifier = Modifier) {
     val label = when (origin) {
-        SourceOrigin.BUILTIN -> "BUILT IN"
-        SourceOrigin.PLUGIN -> "PLUGIN"
-        SourceOrigin.STREMIO -> "STREMIO"
-        SourceOrigin.KOMIKKU -> "KOMIKKU"
-        SourceOrigin.LNREADER -> "LNREADER"
+        SourceOrigin.BUILTIN -> "Built in"
+        SourceOrigin.PLUGIN -> "Plugin"
+        SourceOrigin.STREMIO -> "Stremio"
+        SourceOrigin.KOMIKKU -> "Komikku"
+        SourceOrigin.LNREADER -> "LNReader"
     }
     val tone = when (origin) {
         SourceOrigin.BUILTIN -> MaterialTheme.colorScheme.onSurfaceVariant
@@ -198,8 +197,8 @@ fun OriginTag(origin: SourceOrigin, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             maxLines = 1,
         )
     }

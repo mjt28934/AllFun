@@ -30,12 +30,12 @@ import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -501,9 +501,10 @@ private fun StreamPicker(
 @Composable
 private fun PlayableStreamRow(stream: StreamOption, onClick: () -> Unit) {
     val tone = toneForKind(com.lorebox.app.data.SourceKind.FILM)
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -546,9 +547,10 @@ private fun PlayableStreamRow(stream: StreamOption, onClick: () -> Unit) {
 
 @Composable
 private fun ExternalStreamRow(stream: StreamOption, onClick: () -> Unit) {
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
         Row(
             modifier = Modifier.padding(14.dp),
@@ -594,7 +596,10 @@ private fun ExternalStreamRow(stream: StreamOption, onClick: () -> Unit) {
 
 @Composable
 private fun UnsupportedStreamRow(stream: StreamOption) {
-    OutlinedCard(modifier = Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Row(
             modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,

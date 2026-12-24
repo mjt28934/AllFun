@@ -115,7 +115,7 @@ fun ItemActionsSheet(
                     Text(item.detailLine, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(9.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SmallTag(item.kind.label.uppercase(), tone)
+                        SmallTag(item.kind.label, tone)
                         FormatChip(item.format, Muted)
                     }
                 }

@@ -36,9 +36,10 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -65,7 +66,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lorebox.app.data.LibraryItem
 import com.lorebox.app.data.MediaKind
 import com.lorebox.app.data.SourceKind
@@ -208,8 +208,8 @@ fun LibraryScreen(
                 if (items.isNotEmpty()) AddPillButton(onClick = onAdd)
             }
             Spacer(Modifier.height(20.dp))
-            Text("Your library", style = MaterialTheme.typography.displayMedium.copy(fontSize = 32.sp), color = Paper)
-            Spacer(Modifier.height(5.dp))
+            Text("Your library", style = MaterialTheme.typography.headlineMedium, color = Paper)
+            Spacer(Modifier.height(4.dp))
             val summary = remember(items, followed, history) {
                 buildList {
                     if (followed.isNotEmpty()) add("${followed.size} following")
@@ -217,7 +217,7 @@ fun LibraryScreen(
                     if (followed.isEmpty() && items.isEmpty()) add("Nothing here yet")
                 }.joinToString(" · ")
             }
-            Text(summary, style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text(summary, style = MaterialTheme.typography.bodyLarge, color = Muted)
             Spacer(Modifier.height(14.dp))
             LibrarySegments(
                 selected = tab,
@@ -601,7 +601,10 @@ private fun DownloadTaskRow(
 ) {
     val failed = task.state == DownloadState.FAILED
     val tone = if (failed) Ember else Tide
-    ElevatedCard(modifier = modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -753,9 +756,10 @@ private fun HistorySeriesRow(entry: SeriesEntry, onClick: () -> Unit) {
 @Composable
 private fun HistoryLocalRow(item: LibraryItem, onClick: () -> Unit) {
     val tone = toneFor(item.kind)
-    ElevatedCard(
+    Card(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
     Row(
         modifier = Modifier
@@ -848,8 +852,8 @@ private fun SortButton(current: SortMode, onSelect: (SortMode) -> Unit) {
             onDismissRequest = { expanded = false },
         ) {
             Text(
-                text = "SORT BY",
-                style = MaterialTheme.typography.labelSmall,
+                text = "Sort by",
+                style = MaterialTheme.typography.labelMedium,
                 color = Muted,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )

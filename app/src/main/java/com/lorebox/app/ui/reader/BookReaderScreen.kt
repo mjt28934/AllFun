@@ -607,7 +607,7 @@ fun BookReader(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     text = "Chapter ${chapterIndex + 1} / $chapterCount",
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = palette.secondary,
                 )
                 Spacer(Modifier.height(5.dp))
@@ -646,7 +646,7 @@ fun BookReader(
                 Text("Reading settings", style = MaterialTheme.typography.headlineSmall, color = Paper)
                 Spacer(Modifier.height(20.dp))
 
-                Text("TEXT SIZE", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = Muted)
+                Text("Text size", style = MaterialTheme.typography.labelMedium, color = Muted)
                 Spacer(Modifier.height(10.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     FontStepButton(label = "A", small = true, enabled = fontSize > MIN_FONT_SIZE) {
@@ -673,7 +673,7 @@ fun BookReader(
                 }
 
                 Spacer(Modifier.height(24.dp))
-                Text("READING THEME", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp), color = Muted)
+                Text("Reading theme", style = MaterialTheme.typography.labelMedium, color = Muted)
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     BookPalettes.forEach { option ->

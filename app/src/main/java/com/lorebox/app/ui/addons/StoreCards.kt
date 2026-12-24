@@ -1,30 +1,24 @@
 package com.lorebox.app.ui.addons
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,15 +29,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.lorebox.app.data.source.InstalledAddon
@@ -51,21 +40,11 @@ import com.lorebox.app.data.source.komikku.ContentWarning
 import com.lorebox.app.data.source.komikku.KomikkuExtension
 import com.lorebox.app.data.source.komikku.KomikkuStore
 import com.lorebox.app.data.source.lnreader.LnReaderPlugin
-import com.lorebox.app.ui.components.ChipButton
 import com.lorebox.app.ui.components.SearchField
-import com.lorebox.app.ui.theme.AccentInk
-import com.lorebox.app.ui.theme.Ember
-import com.lorebox.app.ui.theme.Gold
-import com.lorebox.app.ui.theme.Line
-import com.lorebox.app.ui.theme.Muted
-import com.lorebox.app.ui.theme.Paper
-import com.lorebox.app.ui.theme.Surface1
-import com.lorebox.app.ui.theme.Surface2
-import com.lorebox.app.ui.theme.Tide
 
 /**
  * Building blocks for the two catalog lists that sit directly on the Add-ons tab: the search
- * field, filter chips, install pills and one card per Komikku extension / LNReader plugin.
+ * field, install pills and one card per Komikku extension / LNReader plugin.
  */
 
 @Composable
@@ -81,11 +60,6 @@ internal fun StoreSearchField(
         placeholder = placeholder,
         modifier = modifier,
     )
-}
-
-@Composable
-internal fun StoreFilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    ChipButton(label = label, selected = selected, onClick = onClick)
 }
 
 @Composable
@@ -161,9 +135,9 @@ private fun WarningChip(warning: ContentWarning) {
         contentColor = if (nsfw) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
     ) {
         Text(
-            text = warning.label.uppercase(),
+            text = warning.label,
             style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
             maxLines = 1,
         )
     }
@@ -183,8 +157,11 @@ internal fun ExtensionCard(
         extension.versionName.isNotBlank() &&
         installedAddon.version != extension.versionName
 
-    ElevatedCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 ExtensionIcon(extension)
                 Spacer(Modifier.width(12.dp))
@@ -230,8 +207,13 @@ internal fun ExtensionCard(
             }
 
             val sourceNames = sourceNamesSummary(extension)
-            if (sourceNames.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+            val singleMatchingSource = extension.sources
+                .map { it.name.trim() }
+                .distinct()
+                .singleOrNull()
+                ?.equals(extension.name.trim(), ignoreCase = true) == true
+            if (sourceNames.isNotBlank() && !singleMatchingSource) {
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Sources: $sourceNames",
                     style = MaterialTheme.typography.bodySmall,
@@ -327,8 +309,11 @@ internal fun LnPluginCard(
         plugin.version.isNotBlank() &&
         installedAddon.version != plugin.version
 
-    ElevatedCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 16.dp, bottom = 8.dp)) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 14.dp, bottom = 4.dp)) {
             Row(verticalAlignment = Alignment.Top) {
                 PluginIcon(plugin)
                 Spacer(Modifier.width(12.dp))

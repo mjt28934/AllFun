@@ -1,6 +1,5 @@
 package com.lorebox.app.ui.addons
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,17 +22,31 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +62,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -69,14 +80,10 @@ import com.lorebox.app.ui.components.ConfirmDialog
 import com.lorebox.app.ui.components.iconForKind
 import com.lorebox.app.ui.components.toneForKind
 import com.lorebox.app.ui.explore.ScreenTopBar
-import com.lorebox.app.ui.theme.AccentInk
 import com.lorebox.app.ui.theme.Ember
 import com.lorebox.app.ui.theme.Gold
-import com.lorebox.app.ui.theme.Line
 import com.lorebox.app.ui.theme.Muted
 import com.lorebox.app.ui.theme.Paper
-import com.lorebox.app.ui.theme.Surface1
-import com.lorebox.app.ui.theme.Surface2
 import com.lorebox.app.ui.theme.Tide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -317,23 +324,6 @@ fun AddonsScreen(
             ScreenTopBar(title = "Add-ons", subtitle = "Extensions, Stremio addons & plugins", onBack = onBack)
         }
 
-        item(key = "intro") {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 8.dp),
-            ) {
-                Text("Add a source", style = MaterialTheme.typography.headlineMedium, color = Paper)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Search the extension and plugin stores right here, or paste the address of a Stremio addon (its manifest.json link) or a Lorebox plugin (its base address). Lorebox checks it right away, then adds it to Home.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Muted,
-                )
-            }
-        }
-
         item(key = "search") {
             StoreSearchField(
                 value = query,
@@ -342,33 +332,34 @@ fun AddonsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 14.dp),
+                    .padding(top = 8.dp),
             )
         }
 
         item(key = "kinds") {
-            LazyRow(
+            SingleChoiceSegmentedButtonRow(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
                     .padding(top = 12.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                item(key = "kind_all") {
-                    StoreFilterPill(label = "All", selected = kind == StoreKind.ALL, onClick = { selectKind(StoreKind.ALL) })
-                }
-                item(key = "kind_komikku") {
-                    StoreFilterPill(
-                        label = "Komikku extensions",
-                        selected = kind == StoreKind.KOMIKKU,
-                        onClick = { selectKind(StoreKind.KOMIKKU) },
-                    )
-                }
-                item(key = "kind_lnreader") {
-                    StoreFilterPill(
-                        label = "LNReader plugins",
-                        selected = kind == StoreKind.LNREADER,
-                        onClick = { selectKind(StoreKind.LNREADER) },
+                StoreKind.entries.forEachIndexed { index, option ->
+                    SegmentedButton(
+                        selected = kind == option,
+                        onClick = { selectKind(option) },
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = StoreKind.entries.size),
+                        icon = { SegmentedButtonDefaults.Icon(active = kind == option) },
+                        label = {
+                            Text(
+                                text = when (option) {
+                                    StoreKind.ALL -> "All"
+                                    StoreKind.KOMIKKU -> "Extensions"
+                                    StoreKind.LNREADER -> "Plugins"
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
@@ -376,81 +367,51 @@ fun AddonsScreen(
 
         if (languageOptions.isNotEmpty()) {
             item(key = "languages") {
-                LazyRow(
+                LanguageFilter(
+                    language = language,
+                    options = languageOptions,
+                    onSelect = { language = it },
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
                         .padding(top = 10.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item(key = "lang_all") {
-                        StoreFilterPill(label = "All languages", selected = language == null, onClick = { language = null })
-                    }
-                    items(languageOptions, key = { "lang_$it" }) { label ->
-                        StoreFilterPill(
-                            label = label,
-                            selected = language == label,
-                            onClick = { language = if (language == label) null else label },
-                        )
-                    }
-                }
+                )
             }
         }
 
         if (showExtensions) {
             item(key = "adult_toggle") {
-                Row(
+                Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(top = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Show adult & mixed content",
-                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = Paper,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = "Off: only extensions marked safe are listed.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Muted,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = showAdult, onCheckedChange = { showAdult = it })
+                    ListItem(
+                        headlineContent = {
+                            Text("Show adult & mixed content", style = MaterialTheme.typography.titleSmall)
+                        },
+                        supportingContent = { Text("Off: only extensions marked safe are listed.") },
+                        trailingContent = {
+                            Switch(checked = showAdult, onCheckedChange = { showAdult = it })
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
                 }
             }
         }
 
         status?.let { current ->
             item(key = "status") {
-                Row(
+                StatusBanner(
+                    text = current.text,
+                    isError = current.isError,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(top = 12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    if (!current.isError) {
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = Tide,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(16.dp),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                    }
-                    Text(
-                        text = current.text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (current.isError) Ember else Paper.copy(alpha = 0.85f),
-                    )
-                }
+                )
             }
         }
 
@@ -620,19 +581,35 @@ fun AddonsScreen(
 
         // ---- add by address ----------------------------------------------------------------
         item(key = "manual_header") {
-            Text(
-                text = "Or add by address",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = Paper,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 26.dp, bottom = 4.dp),
-            )
+                    .padding(top = 26.dp),
+            ) {
+                StoreSectionHeader(
+                    title = "Add by address",
+                    countText = "",
+                    tone = MaterialTheme.colorScheme.primary,
+                    icon = Icons.Rounded.Link,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Paste the address of a Stremio addon (its manifest.json link) or a Lorebox plugin (its base address). Lorebox checks it right away, then adds it to Home.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Muted,
+                    modifier = Modifier.padding(start = 48.dp, end = 4.dp),
+                )
+            }
         }
 
         item(key = "url_field") {
-            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .padding(top = 12.dp),
+            ) {
                 UrlField(
                     value = url,
                     onValueChange = {
@@ -647,62 +624,38 @@ fun AddonsScreen(
 
         urlMessage?.let { text ->
             item(key = "url_message") {
-                Row(
+                StatusBanner(
+                    text = text,
+                    isError = urlMessageIsError,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .padding(top = 10.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    if (!urlMessageIsError) {
-                        Icon(
-                            Icons.Rounded.CheckCircle,
-                            contentDescription = null,
-                            tint = Ember,
-                            modifier = Modifier
-                                .padding(top = 1.dp)
-                                .size(16.dp),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                    }
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (urlMessageIsError) Ember else Paper.copy(alpha = 0.85f),
-                    )
-                }
+                )
             }
         }
 
         // ---- installed ---------------------------------------------------------------------
         item(key = "installed_header") {
-            Row(
+            StoreSectionHeader(
+                title = "Installed",
+                countText = addons.size.toString(),
+                tone = MaterialTheme.colorScheme.primary,
+                icon = Icons.Rounded.CheckCircle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp)
-                    .padding(top = 28.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Installed",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = Paper,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = addons.size.toString(),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Muted,
-                )
-            }
+                    .padding(top = 26.dp, bottom = 8.dp),
+            )
         }
 
         if (addons.isEmpty()) {
             item(key = "installed_empty") {
-                ElevatedCard(
+                Card(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Text(
@@ -770,25 +723,115 @@ private fun StoreSectionHeader(
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(32.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(tone.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = tone, modifier = Modifier.size(20.dp))
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             color = Paper,
             modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        Text(
-            text = countText,
-            style = MaterialTheme.typography.labelLarge,
-            color = Muted,
+        if (countText.isNotBlank()) {
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.labelLarge,
+                color = Muted,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageFilter(
+    language: String?,
+    options: List<String>,
+    onSelect: (String?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = language ?: "All languages",
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text("Language") },
+            leadingIcon = { Icon(Icons.Rounded.Language, contentDescription = null) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            shape = MaterialTheme.shapes.extraLarge,
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true),
         )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("All languages") },
+                onClick = {
+                    onSelect(null)
+                    expanded = false
+                },
+                leadingIcon = if (language == null) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null) }
+                } else {
+                    null
+                },
+            )
+            options.forEach { label ->
+                DropdownMenuItem(
+                    text = { Text(label) },
+                    onClick = {
+                        onSelect(label)
+                        expanded = false
+                    },
+                    leadingIcon = if (language == label) {
+                        { Icon(Icons.Rounded.Check, contentDescription = null) }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusBanner(text: String, isError: Boolean, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer,
+        contentColor = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = if (isError) Icons.Rounded.ErrorOutline else Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(text = text, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
@@ -808,7 +851,10 @@ private fun StoreErrorCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ElevatedCard(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = title,
@@ -831,7 +877,10 @@ private fun StoreErrorCard(
 
 @Composable
 private fun StoreEmptyCard(title: String, message: String, modifier: Modifier = Modifier) {
-    ElevatedCard(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = title,
@@ -918,8 +967,11 @@ private fun AddonCard(
         isLnReader -> "LNReader plugin"
         else -> "Lorebox plugin"
     }
-    ElevatedCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp)) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
@@ -982,7 +1034,7 @@ private fun AddonCard(
                     Icon(
                         Icons.Rounded.ErrorOutline,
                         contentDescription = null,
-                        tint = Ember,
+                        tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier
                             .padding(top = 1.dp)
                             .size(15.dp),
@@ -991,7 +1043,7 @@ private fun AddonCard(
                     Text(
                         text = "Not working right now: $loadError",
                         style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
-                        color = Ember,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
             }
@@ -1022,7 +1074,10 @@ private fun AddonCard(
 
 @Composable
 private fun HowCard(modifier: Modifier = Modifier) {
-    ElevatedCard(modifier = modifier) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(
                 text = "How add-ons work",

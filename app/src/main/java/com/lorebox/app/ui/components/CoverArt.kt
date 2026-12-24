@@ -88,8 +88,8 @@ fun KindBadge(kind: MediaKind, modifier: Modifier = Modifier) {
     ) {
         Icon(iconFor(kind), contentDescription = null, tint = tone, modifier = Modifier.size(12.dp))
         Text(
-            text = kind.label.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+            text = kind.label,
+            style = MaterialTheme.typography.labelSmall,
             color = Paper,
         )
     }

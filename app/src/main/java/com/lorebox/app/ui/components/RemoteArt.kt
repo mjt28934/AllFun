@@ -20,7 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoStories
-import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -145,7 +145,7 @@ private fun CoverFallback(title: String, kind: SourceKind) {
 
 fun iconForKind(kind: SourceKind) = when (kind) {
     SourceKind.COMIC -> Icons.Rounded.AutoStories
-    SourceKind.NOVEL -> Icons.Rounded.MenuBook
+    SourceKind.NOVEL -> Icons.AutoMirrored.Rounded.MenuBook
     SourceKind.FILM -> Icons.Rounded.Movie
 }
 
@@ -162,8 +162,8 @@ fun KindTag(kind: SourceKind, modifier: Modifier = Modifier) {
     ) {
         Icon(iconForKind(kind), contentDescription = null, tint = tone, modifier = Modifier.size(12.dp))
         Text(
-            text = kind.label.uppercase(),
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.8.sp),
+            text = kind.label,
+            style = MaterialTheme.typography.labelSmall,
             color = tone,
         )
     }
@@ -174,7 +174,7 @@ fun KindTag(kind: SourceKind, modifier: Modifier = Modifier) {
 fun CoverTag(text: String, modifier: Modifier = Modifier, color: Color = Ink.copy(alpha = 0.78f), contentColor: Color = Paper) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, letterSpacing = 0.5.sp),
+        style = MaterialTheme.typography.labelSmall,
         color = contentColor,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
